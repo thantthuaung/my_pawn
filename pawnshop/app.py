@@ -11,27 +11,44 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from pawnshop import db, paths
+from pawnshop import ui as ui_package
 from pawnshop.repo import Repo
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.main_window import MainWindow
 from pawnshop.ui.store import Store
 
-# Segoe UI on Windows (Inter or Helvetica Neue elsewhere), then Burmese fonts
-# for names: Myanmar Text on Windows, Myanmar Sangam MN on the Mac.
+# Found from the package, not this file, so they are also found in the
+# PyInstaller build (pawnshop.spec copies them there).
+UI_DIR = Path(ui_package.__file__).parent
+THEME = UI_DIR / "theme.qss"
+FONT_DIR = UI_DIR / "fonts"  # Inter, with its licence (SIL Open Font License)
+
+# Inter (bundled) for everything; Inter has no Burmese letters, so Burmese names
+# fall back to Myanmar Text on Windows or Myanmar Sangam MN on the Mac. Segoe UI
+# and Helvetica Neue are only used if Inter could not be loaded.
 FONT_FAMILIES = [
-    "Segoe UI", "Inter", "Helvetica Neue", "Myanmar Text", "Myanmar Sangam MN", "Noto Sans Myanmar",
+    "Inter", "Segoe UI", "Helvetica Neue", "Myanmar Text", "Myanmar Sangam MN", "Noto Sans Myanmar",
 ]
-THEME = Path(__file__).parent / "ui" / "theme.qss"
 
 log = logging.getLogger("pawnshop")
 
 
+def load_fonts() -> None:
+    """Add the bundled Inter font files to the app (once)."""
+    if "Inter" in QFontDatabase.families():
+        return
+    for path in sorted(FONT_DIR.glob("*.ttf")):
+        if QFontDatabase.addApplicationFont(str(path)) < 0:
+            log.warning("Could not load the font %s", path)
+
+
 def apply_style(app: QApplication) -> None:
+    load_fonts()
     installed = set(QFontDatabase.families())
     font = QFont()
     font.setFamilies([family for family in FONT_FAMILIES if family in installed] or FONT_FAMILIES)
@@ -81,12 +98,12 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(sys.argv[:1])
     app.setApplicationName(paths.APP_NAME)
-    apply_style(app)
 
     db_path = paths.sample_db_path() if args.sample else paths.real_db_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
     log_path = db_path.with_suffix(".log")
     setup_error_log(log_path)
+    apply_style(app)  # after the log, so a font that fails to load is written there
 
     if args.sample and not db_path.exists():
         QMessageBox.information(None, s.APP_TITLE, s.NO_SAMPLE_DATABASE)
@@ -107,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     if len(QGuiApplication.screens()) > 1:
         show_boss_screen(boss)
-    log.info("Started with %s", db_path)
+    log.info("Started with %s, font %s", db_path, QFontInfo(app.font()).family())
     code = app.exec()
     conn.close()
     return code

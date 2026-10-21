@@ -246,7 +246,8 @@ class Card(QFrame):
             self.title = label(title, "h2")
             heading.addWidget(self.title)
             if subtitle:
-                heading.addWidget(label(subtitle, "secondary", wrap=True))
+                self.subtitle = label(subtitle, "secondary", wrap=True)
+                heading.addWidget(self.subtitle)
             self.body.addLayout(heading)
 
 

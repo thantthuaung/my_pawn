@@ -51,6 +51,16 @@ STRIP_TITLE = "Receipts for the boss to write"
 STRIP_SUBTITLE = "The same list shows on the boss's screen. Staff never write on the paper."
 STRIP_EMPTY = "Nothing waiting. The tray is empty."
 STRIP_MORE = "+{n} more →"
+STRIP_SHOW = "Show"
+STRIP_HIDE = "Hide"
+
+
+def strip_bar(n: int) -> str:
+    """The slim bar on short windows: 3 receipts for the boss"""
+    return "1 receipt for the boss" if n == 1 else f"{n} receipts for the boss"
+
+
+
 JOB_NUMBER = "No. {n}"
 JOB_FROM_DAY = "from {date}"
 BOX = "Box {code}"

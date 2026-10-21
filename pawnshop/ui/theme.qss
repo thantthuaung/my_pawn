@@ -1,6 +1,11 @@
 /* Pawn shop theme: spec section 7 and the approved mockups in design/mockup/.
    Background #F3F4F6 · cards #FFFFFF with border #DDE2E8 · accent #16233F
-   text #141821 · secondary text #566070 · accent tint (7% accent on white) #EFF0F2 */
+   text #141821 · secondary text #566070 · accent tint (7% accent on white) #EFF0F2
+
+   Font: Inter, bundled in fonts/ (app.py loads it). The mockups' weight 800
+   (ExtraBold) is written as 900 here: on the Mac, Qt reports Inter ExtraBold as
+   900 and would pick Bold for 800. Nothing heavier is bundled, so 900 picks
+   ExtraBold on Windows too. */
 
 QWidget {
     font-size: 16px;
@@ -162,6 +167,45 @@ QLabel[role="countBadge"][empty="true"] {
     color: #3B4453;
 }
 
+/* Short windows: the strip as one slim bar, "3 receipts for the boss · Show" */
+QFrame#stripBar {
+    background: #FFFFFF;
+    border: 1px solid #DDE2E8;
+    border-radius: 12px;
+}
+
+QFrame#stripBar:hover {
+    border-color: #9AA3B2;
+}
+
+QFrame#stripBar:focus {
+    border: 2px solid #9DB6F0;
+}
+
+QLabel#barIcon {
+    background: #FDF1E3;
+    border-radius: 8px;
+}
+
+QLabel[role="barText"] {
+    font-weight: 700;
+}
+
+QLabel[role="barText"][empty="true"] {
+    font-weight: 400;
+    color: #566070;
+}
+
+QLabel[role="barDot"] {
+    color: #566070;
+}
+
+QLabel[role="barAction"] {
+    color: #1B4AA8;
+    font-weight: 600;
+    text-decoration: underline;
+}
+
 QLabel[role="stripEmpty"] {
     padding: 16px;
     border: 1px dashed #C9D0DA;
@@ -189,7 +233,7 @@ QLabel[role="num"] {
     background: #16233F;
     color: #FFFFFF;
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="jobName"] {
@@ -215,7 +259,7 @@ QLabel[role="writeCaption"] {
 
 QLabel[role="writeLine"] {
     font-size: 24px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 /* Loan summary, receipt check */
@@ -319,12 +363,12 @@ QLabel[role="rowValue"][emphasis="bold"] {
 }
 
 QLabel[role="rowValue"][emphasis="strong"] {
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="rowValue"][emphasis="big"] {
     font-size: 18px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="rowDetail"] {
@@ -358,7 +402,7 @@ QLabel[role="totalCaption"] {
 
 QLabel[role="total"] {
     font-size: 46px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
     color: #141821;
 }
 
@@ -430,7 +474,7 @@ QLabel[role="fetchCaption"] {
 
 QLabel[role="fetchCode"] {
     font-size: 60px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="trayCaption"] {
@@ -440,7 +484,7 @@ QLabel[role="trayCaption"] {
 
 QLabel[role="trayNumber"] {
     font-size: 44px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="trayLine"] {
@@ -887,7 +931,7 @@ QLabel#bossIconBox {
 QLabel[role="bossTitle"] {
     color: #FFFFFF;
     font-size: 44px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="bossSubtitle"],
@@ -908,7 +952,7 @@ QLabel[role="bossPill"] {
     background: #F5B759;
     color: #1F1300;
     font-size: 30px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="bossPill"][done="true"] {
@@ -924,7 +968,7 @@ QFrame#bossEmpty {
 QLabel[role="bossEmptyTitle"] {
     color: #FFFFFF;
     font-size: 44px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="bossEmptyHint"] {
@@ -951,12 +995,12 @@ QLabel[role="bossNumber"] {
     background: #16233F;
     color: #FFFFFF;
     font-size: 36px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="bossName"] {
     font-size: 32px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="bossBox"] {
@@ -973,7 +1017,7 @@ QLabel[chip][variant="boss"] {
 QLabel[role="bossNewest"] {
     color: #7A3A05;
     font-size: 18px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QLabel[role="bossDay"] {
@@ -1006,5 +1050,5 @@ QLabel[role="bossWriteCaption"] {
 
 QLabel[role="bossLine"] {
     font-size: 50px;
-    font-weight: 800;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }

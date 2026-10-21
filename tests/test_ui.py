@@ -1,9 +1,11 @@
 """Counter screen and Boss screen, used the way staff would use them (drawn off screen)."""
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtGui import QFontInfo
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
@@ -304,7 +306,10 @@ def test_given_back_check_on_the_strip(shop):
     loan = shop.add_loan(date(2026, 9, 10), 455_000)
     shop.repo.renew(loan.id, today=TODAY, months_paid=2, expected_total=27_500)
     shop.store.jobs_changed.emit()
-    [card] = shop.counter.strip.cards
+    strip = shop.counter.strip
+    QTest.mouseClick(strip.bar, Qt.MouseButton.LeftButton)  # 1280×800: open the slim bar
+    shop.settle()
+    [card] = strip.cards
     card.given_back_button.click()
     assert card.confirm.question.text() == "Does the paper now end with 10 Nov 2026 · 455,000?"
     card.confirm.no_button.click()
@@ -315,10 +320,15 @@ def test_given_back_check_on_the_strip(shop):
     card.confirm.yes_button.click()
     shop.settle()
     assert shop.repo.open_write_jobs() == []
-    assert shop.counter.strip.cards == []
-    assert shop.counter.strip.empty.isVisible()
+    assert strip.cards == []
+    assert strip.bar.isVisible()  # back to the slim bar, which says the tray is empty
+    assert strip.bar_text.text() == "Nothing waiting. The tray is empty."
     assert shop.boss.pill.text() == "All done"
     assert shop.boss.empty.isVisible()
+
+    shop.window.resize(1280, 1100)  # a tall window shows the full, empty strip
+    shop.settle()
+    assert strip.empty.isVisible()
 
 
 def test_renew_and_partial_are_blocked_while_receipt_with_boss(shop):
@@ -399,10 +409,81 @@ def test_strip_is_one_row_and_counts_the_cards_out_of_view(shop):
     shop.store.jobs_changed.emit()
     shop.settle()
     strip = shop.counter.strip
+    strip.expand()
+    shop.settle()
     assert len(strip.cards) == 5
     assert len({card.y() for card in strip.cards}) == 1  # one row
     assert strip.more.text() == "+2 more →"  # 3 fit at 1280 wide
     assert len(shop.boss.cards) == 5  # the boss screen shows everything
+
+
+def add_receipts(shop, count):
+    for number in range(count):
+        loan = shop.add_loan(date(2026, 8, 10), 300_000, code=f"R-{number}", name=f"Receipt {number}")
+        shop.repo.renew(loan.id, today=TODAY, months_paid=2, expected_total=18_000)
+    shop.store.jobs_changed.emit()
+    shop.settle()
+
+
+def test_short_window_shows_the_receipts_as_a_slim_bar(shop):
+    add_receipts(shop, 3)
+    strip = shop.counter.strip
+    assert strip.bar.isVisible() and not strip.panel.isVisible()
+    assert strip.bar_text.text() == "3 receipts for the boss"
+    assert strip.bar_show.text() == "Show"
+    assert strip.bar.height() <= 50
+
+    QTest.mouseClick(strip.bar, Qt.MouseButton.LeftButton)
+    shop.settle()
+    assert strip.panel.isVisible() and not strip.bar.isVisible()
+    assert strip.hide_button.isVisible()
+    assert len(strip.cards) == 3
+
+    strip.hide_button.click()
+    shop.settle()
+    assert strip.bar.isVisible() and not strip.panel.isVisible()
+
+
+def test_tall_window_keeps_the_full_strip(shop):
+    add_receipts(shop, 3)
+    shop.window.resize(1280, 1100)
+    shop.settle()
+    strip = shop.counter.strip
+    assert strip.panel.isVisible() and not strip.bar.isVisible()
+    assert not strip.hide_button.isVisible()
+    assert shop.counter.find_card.subtitle.isVisible()
+    shop.window.resize(1280, 800)
+    shop.settle()
+    assert strip.bar.isVisible()
+    assert not shop.counter.find_card.subtitle.isVisible()
+
+
+def test_customer_cards_fit_at_minimum_size_with_receipts_waiting(shop):
+    add_receipts(shop, 3)
+    loans = [
+        shop.add_loan(date(2026, 9, 10), 455_000, code=f"C-{n}", name=name)
+        for n, name in enumerate(["U Kyaw Min", "Daw Hnin Wai", "Ko Zaw Lin"])
+    ]
+    c = shop.counter
+    c.date_input.set_value(loans[0].pawn_date)
+    c.amount_input.set_value(455_000)
+    c.search_button.click()
+    shop.settle()
+    assert len(c.result_cards) == 3
+    for card in c.result_cards:  # all three, without scrolling
+        assert fully_visible(shop.window, card)
+
+
+def test_inter_is_bundled_and_used(qapp):
+    assert QFontInfo(qapp.font()).family() == "Inter"
+    names = sorted(path.name for path in app_module.FONT_DIR.iterdir())
+    assert names == [
+        "Inter-Bold.ttf", "Inter-ExtraBold.ttf", "Inter-Medium.ttf",
+        "Inter-Regular.ttf", "Inter-SemiBold.ttf", "LICENSE.txt",
+    ]
+    spec = (Path(__file__).parent.parent / "pawnshop.spec").read_text(encoding="utf-8")
+    assert '(str(UI / "fonts"), "pawnshop/ui/fonts")' in spec  # PyInstaller copies them
+    assert '(str(UI / "theme.qss"), "pawnshop/ui")' in spec
 
 
 def test_boss_screen_marks_the_newest_and_older_days(shop):

@@ -165,16 +165,31 @@ class JobCard(QFrame):
         self.on_resize()
 
 
-class JobStrip(QFrame):
-    """One row of cards, oldest first. More than fit: scroll sideways, "+n more"."""
+class JobStrip(QWidget):
+    """The receipts for the boss to write, oldest first.
+
+    Full strip: one row of cards; more than fit scroll sideways, with "+n more".
+    Short windows (`compact`): a slim bar with the count instead, so the search
+    and the customer cards fit. Clicking the bar opens the full strip, and its
+    Hide link closes it again.
+    """
 
     MIN_CARD_WIDTH = 360  # cards share the row, like the mockup's grid; never narrower than this
 
     def __init__(self, store: Store):
         super().__init__()
-        self.setObjectName("strip")
         self.store = store
-        layout = QVBoxLayout(self)
+        self.compact = False
+        self.expanded = False  # the bar was opened in a short window
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.bar = self._build_bar()
+        outer.addWidget(self.bar)
+        self.panel = QFrame()
+        self.panel.setObjectName("strip")
+        outer.addWidget(self.panel)
+        layout = QVBoxLayout(self.panel)
         layout.setContentsMargins(24, 16, 24, 16)
         layout.setSpacing(12)
 
@@ -201,6 +216,8 @@ class JobStrip(QFrame):
         header.addLayout(heading, 1)
         self.more = label("", "secondaryStrong")
         header.addWidget(self.more, 0, Qt.AlignmentFlag.AlignBottom)
+        self.hide_button = button(s.STRIP_HIDE, "link")
+        header.addWidget(self.hide_button, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(header)
 
         self.empty = label(s.STRIP_EMPTY, "stripEmpty")
@@ -218,9 +235,62 @@ class JobStrip(QFrame):
         self.cards: list[JobCard] = []
         self._seen: set[int] | None = None  # job ids already shown, to spot the one just added
         self._fresh: int | None = None
+        self.bar.clicked.connect(self.expand)
+        self.hide_button.clicked.connect(self.collapse)
         store.jobs_changed.connect(self.refresh)
         store.day_changed.connect(self.refresh)
         self.refresh()
+
+    def _build_bar(self) -> ClickableCard:
+        """3 receipts for the boss · Show"""
+        bar = ClickableCard("stripBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(8, 6, 16, 6)
+        row.setSpacing(10)
+        tray = QLabel()
+        tray.setObjectName("barIcon")
+        tray.setFixedSize(32, 32)
+        tray.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tray.setPixmap(icons.pixmap("tray", TONES["warning"], 18))
+        row.addWidget(tray)
+        self.bar_text = label("", "barText")
+        row.addWidget(self.bar_text)
+        self.bar_dot = label("·", "barDot")
+        row.addWidget(self.bar_dot)
+        self.bar_show = label(s.STRIP_SHOW, "barAction")
+        row.addWidget(self.bar_show)
+        row.addStretch()
+        return bar
+
+    def set_compact(self, compact: bool) -> None:
+        if compact != self.compact:
+            self.compact = compact
+            self._show_mode()
+
+    def expand(self) -> None:
+        if self.cards:
+            self.expanded = True
+            self._show_mode()
+            self.hide_button.setFocus()  # Tab goes on to the first Given back
+
+    def collapse(self) -> None:
+        self.expanded = False
+        self._show_mode()
+        self.bar.setFocus()
+
+    def is_full(self) -> bool:
+        """The full strip is showing, not the bar."""
+        return not self.compact or (self.expanded and bool(self.cards))
+
+    def _show_mode(self) -> None:
+        if not self.cards:
+            self.expanded = False  # nothing left to show: back to the bar
+        full = self.is_full()
+        self.panel.setVisible(full)
+        self.bar.setVisible(not full)
+        self.hide_button.setVisible(full and self.compact)
+        if full:
+            self._fit()
 
     def refresh(self) -> None:
         jobs = self.store.repo.open_write_jobs()  # oldest first
@@ -237,11 +307,22 @@ class JobStrip(QFrame):
         self.row.addStretch()
         self.empty.setVisible(not jobs)
         self.scroll.setVisible(bool(jobs))
+
+        self.bar_text.setText(s.strip_bar(len(jobs)) if jobs else s.STRIP_EMPTY)
+        set_prop(self.bar_text, "empty", not jobs)
+        self.bar_dot.setVisible(bool(jobs))
+        self.bar_show.setVisible(bool(jobs))
+        self.bar.setFocusPolicy(Qt.FocusPolicy.StrongFocus if jobs else Qt.FocusPolicy.NoFocus)
+        self.bar.setCursor(Qt.CursorShape.PointingHandCursor if jobs else Qt.CursorShape.ArrowCursor)
+        self._show_mode()
         self._fit()
 
     def _available(self) -> int:
-        margins = self.layout().contentsMargins()  # contentsRect() is already inside the border
-        return self.contentsRect().width() - margins.left() - margins.right()
+        """Width for the cards: inside the panel's border and margins (worked out
+        from this widget's width, as the panel may be hidden or not resized yet)."""
+        self.panel.ensurePolished()
+        margins = self.panel.layout().contentsMargins()
+        return self.width() - 2 * self.panel.frameWidth() - margins.left() - margins.right()
 
     def card_width(self) -> int:
         """As many cards as fit side by side share the row."""
@@ -303,10 +384,10 @@ class CounterScreen(QWidget):
         self._quote_total: int | None = None
         self._confirm_detail = ""
         self._action: tuple[str, object] | None = None
+        self.compact = False  # a short window: see _set_compact
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 20, 32, 20)
-        outer.setSpacing(20)
+        self.outer = QVBoxLayout(self)
+        outer = self.outer
         self.strip = JobStrip(store)
         outer.addWidget(self.strip)
         columns = QHBoxLayout()
@@ -318,6 +399,37 @@ class CounterScreen(QWidget):
         store.jobs_changed.connect(self._data_changed)
         store.loans_changed.connect(self._data_changed)
         store.day_changed.connect(self._day_changed)
+        self._apply_spacing()
+
+    # ------------------------------------------------------- short windows
+
+    SHORT = 900  # below this height (1280×800 gives about 730) the screen is "compact"
+
+    def _set_compact(self, compact: bool) -> None:
+        """Short windows: the receipts strip becomes a slim bar and the spacing
+        tightens, so the search and the customer cards fit without scrolling.
+        Tall windows keep the full strip and the mockup's spacing."""
+        if compact == self.compact:
+            return
+        self.compact = compact
+        self.strip.set_compact(compact)
+        self._apply_spacing()
+        if self._last_search:
+            self._show_results()  # the customer cards take the new spacing
+
+    def _apply_spacing(self) -> None:
+        compact = self.compact
+        gap = 12 if compact else 20
+        self.outer.setContentsMargins(32, gap, 32, gap)
+        self.outer.setSpacing(gap)
+        self.left_layout.setSpacing(gap)
+        padding = 18 if compact else 24
+        for card in (self.find_card, self.pick_card):
+            card.body.setContentsMargins(24, padding, 24, padding)
+        self.find_card.body.setSpacing(10 if compact else 14)
+        self.pick_card.body.setSpacing(8 if compact else 14)
+        self.find_card.subtitle.setVisible(not compact)  # the field labels say it too
+        self.cards_layout.setSpacing(8 if compact else 10)
 
     # ---------------------------------------------------------- left column
 
@@ -325,9 +437,10 @@ class CounterScreen(QWidget):
         column = QWidget()
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(20)
+        self.left_layout = layout
 
         find = Card(s.FIND_TITLE, s.FIND_HINT)
+        self.find_card = find
         self.date_input = DateInput(self.store.today())
         self.amount_input = MoneyInput()
         inputs = QHBoxLayout()
@@ -343,6 +456,7 @@ class CounterScreen(QWidget):
         layout.addWidget(find)
 
         pick = Card(s.PICK_TITLE)
+        self.pick_card = pick
         self.pick_prompt = label(s.PICK_WAITING, "secondary", wrap=True)
         pick.body.addWidget(self.pick_prompt)
         self.no_match = Notice("warning")
@@ -409,8 +523,8 @@ class CounterScreen(QWidget):
         card = ClickableCard("loanCard")
         card.loan_id = loan.id
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(4)
+        layout.setContentsMargins(18, 12 if self.compact else 16, 18, 12 if self.compact else 16)
+        layout.setSpacing(2 if self.compact else 4)
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(label(loan.customer_name, "cardName", wrap=True), 1)
@@ -531,6 +645,7 @@ class CounterScreen(QWidget):
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self._arrange(self.stack.width() >= self.WIDE)
+        self._set_compact(self.height() < self.SHORT)
 
     def _fill_loan(self) -> None:
         self._lines = self.store.repo.receipt_lines(self.loan.id)
