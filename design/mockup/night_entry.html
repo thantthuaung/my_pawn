@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Night entry</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F3F4F6}
+a{color:#1B4AA8}a:hover{color:#123A85}
+*{box-sizing:border-box}
+button,input,select,textarea{font-family:inherit}
+input:focus,select:focus,textarea:focus{outline:3px solid #9DB6F0;outline-offset:1px}
+button:focus-visible,a:focus-visible{outline:3px solid #9DB6F0;outline-offset:2px}
+button:disabled{cursor:not-allowed}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F3F4F6; color: #141821; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE2E8">
+<div style="max-width: 1440px; margin: 0 auto; padding: 12px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
+<div style="display: flex; align-items: center; gap: 12px; margin-right: 8px">
+<div style="width: 40px; height: 40px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="6"></circle><path d="M9 3h6l-3 5z"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column">
+<span style="font-size: 17px; font-weight: 700; line-height: 1.2">[Shop name]</span>
+<span style="font-size: 13px; color: #566070">Pawn counter</span>
+</div>
+</div>
+<nav aria-label="Sections" style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto">
+<a href="Main.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">Counter</a>
+<a href="NightEntry.dc.html" aria-current="page" style="height: 44px; padding: 0 18px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Night entry</a>
+<a href="Reports.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Reports</a>
+<a href="Admin.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Admin</a>
+</nav>
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="font-size: 15px; color: #3B4453; font-weight: 500">Wed 21 Oct 2026</span>
+<sc-if value="{{unlocked}}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{onLock}}" style="height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Lock</button>
+</sc-if>
+</div>
+</div>
+</header>
+
+<sc-if value="{{locked}}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 1440px; margin: 0 auto; padding: 72px 32px; display: flex; justify-content: center">
+<form onSubmit="{{onUnlock}}" style="width: 100%; max-width: 420px; background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 16px">
+<div style="width: 56px; height: 56px; border-radius: 14px; background: {{tint}}; color: {{accent}}; display: flex; align-items: center; justify-content: center">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+</div>
+<h1 style="margin: 0; font-size: 24px; font-weight: 700">Night entry is locked</h1>
+<p style="margin: 0; font-size: 16px; color: #566070">Enter the password to open it.</p>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ne-pw" style="font-size: 14px; font-weight: 600; color: #3B4453">Password</label>
+<input id="ne-pw" type="password" value="{{pw}}" onChange="{{onPw}}" style="height: 52px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 18px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<sc-if value="{{pwError}}" hint-placeholder-val="{{ false }}">
+<span role="alert" style="font-size: 14px; font-weight: 600; color: #B42318">Type the password first.</span>
+</sc-if>
+<button type="submit" style="height: 52px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Unlock</button>
+</form>
+</main>
+</sc-if>
+
+<sc-if value="{{unlocked}}" hint-placeholder-val="{{ true }}">
+<main style="max-width: 1440px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 700">Night entry</h1>
+<p style="margin: 0; font-size: 16px; color: #566070">Type in today's receipts. Tab moves to the next box, Enter adds the loan.</p>
+</div>
+
+<sc-if value="{{savedShow}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 12px; background: #EAF5EF; color: #145A3A; font-size: 16px; font-weight: 600">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+{{savedText}}</div>
+</sc-if>
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Add a loan</h2>
+<form onSubmit="{{onAdd}}" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 16px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ne-date" style="font-size: 14px; font-weight: 600; color: #3B4453">Date on the receipt</label>
+<input id="ne-date" type="text" value="{{date}}" onChange="{{onDate}}" placeholder="e.g. 21 Oct 2026" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ne-code" style="font-size: 14px; font-weight: 600; color: #3B4453">Item code (box)</label>
+<input id="ne-code" type="text" value="{{code}}" onChange="{{onCode}}" placeholder="e.g. B-16" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+<sc-if value="{{dupShow}}" hint-placeholder-val="{{ false }}">
+<span role="alert" style="font-size: 14px; font-weight: 600; color: #7A3A05">{{dupText}}</span>
+</sc-if>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ne-name" style="font-size: 14px; font-weight: 600; color: #3B4453">Name</label>
+<input id="ne-name" type="text" value="{{name}}" onChange="{{onName}}" placeholder="Customer's name" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ne-address" style="font-size: 14px; font-weight: 600; color: #3B4453">Address</label>
+<input id="ne-address" type="text" value="{{address}}" onChange="{{onAddress}}" placeholder="House no., street, township" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ne-amount" style="font-size: 14px; font-weight: 600; color: #3B4453">Amount</label>
+<div style="display: flex; align-items: stretch; border: 1px solid #C9D0DA; border-radius: 10px; overflow: hidden; background: #FFFFFF">
+<input id="ne-amount" type="text" value="{{amount}}" onChange="{{onAmount}}" placeholder="e.g. 500,000" style="flex: 1 1 auto; min-width: 0; height: 48px; padding: 0 14px; border: none; font-size: 17px; color: #141821; background: transparent">
+<span style="display: flex; align-items: center; padding: 0 14px; background: #F3F4F6; color: #3B4453; font-weight: 600; border-left: 1px solid #DDE2E8">Ks</span>
+</div>
+<span style="align-self: flex-start; font-size: 14px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: {{rateBg}}; color: {{rateFg}}">{{rateText}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ne-desc" style="font-size: 14px; font-weight: 600; color: #3B4453">Item description and weight</label>
+<input id="ne-desc" type="text" value="{{desc}}" onChange="{{onDesc}}" placeholder="e.g. Gold chain · 8 pè" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+</div>
+<sc-if value="{{errShow}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">{{err}}</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<button type="submit" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; cursor: pointer">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+Add loan</button>
+<button type="button" onClick="{{onClear}}" style="height: 52px; padding: 0 20px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Clear boxes</button>
+</div>
+</form>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Tonight's entries</h2>
+<p style="margin: 0; font-size: 15px; color: #566070">{{countText}}</p>
+</div>
+<button type="button" onClick="{{onSave}}" disabled="{{saveDisabled}}" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{saveBg}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">{{saveLabel}}</button>
+</div>
+<sc-if value="{{hasEntries}}" hint-placeholder-val="{{ true }}">
+<div style="overflow-x: auto; border: 1px solid #EEF0F3; border-radius: 12px">
+<div role="table" aria-label="Tonight's entries" style="min-width: 1040px">
+<div role="row" style="display: grid; grid-template-columns: 44px 120px 96px minmax(140px, 1.1fr) minmax(200px, 1.6fr) 120px 64px minmax(180px, 1.4fr) 56px; align-items: center; background: #F6F7F9; font-size: 13px; font-weight: 600; color: #566070">
+<span role="columnheader" style="padding: 12px 14px">#</span>
+<span role="columnheader" style="padding: 12px 14px">Date</span>
+<span role="columnheader" style="padding: 12px 14px">Item code</span>
+<span role="columnheader" style="padding: 12px 14px">Name</span>
+<span role="columnheader" style="padding: 12px 14px">Address</span>
+<span role="columnheader" style="padding: 12px 14px; text-align: right">Amount</span>
+<span role="columnheader" style="padding: 12px 14px">Rate</span>
+<span role="columnheader" style="padding: 12px 14px">Description</span>
+<span role="columnheader" style="padding: 12px 14px"></span>
+</div>
+<sc-for list="{{entries}}" as="e" hint-placeholder-count="3">
+<div role="row" style="display: grid; grid-template-columns: 44px 120px 96px minmax(140px, 1.1fr) minmax(200px, 1.6fr) 120px 64px minmax(180px, 1.4fr) 56px; align-items: center; border-top: 1px solid #EEF0F3; font-size: 15px">
+<span role="cell" style="padding: 12px 14px; color: #566070">{{e.n}}</span>
+<span role="cell" style="padding: 12px 14px">{{e.date}}</span>
+<span role="cell" style="padding: 12px 14px; font-weight: 700">{{e.code}}</span>
+<span role="cell" style="padding: 12px 14px; font-weight: 600">{{e.name}}</span>
+<span role="cell" style="padding: 12px 14px; color: #3B4453">{{e.address}}</span>
+<span role="cell" style="padding: 12px 14px; text-align: right; font-weight: 600">{{e.amountText}}</span>
+<span role="cell" style="padding: 12px 14px">{{e.rateText}}</span>
+<span role="cell" style="padding: 12px 14px; color: #3B4453">{{e.desc}}</span>
+<span role="cell" style="padding: 6px 8px; display: flex; justify-content: flex-end">
+<button type="button" onClick="{{e.remove}}" aria-label="{{e.removeLabel}}" style="width: 40px; height: 40px; border-radius: 10px; border: 1px solid #DDE2E8; background: #FFFFFF; color: #3B4453; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg>
+</button>
+</span>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{noEntries}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 28px; border: 1px dashed #C9D0DA; border-radius: 12px; text-align: center; font-size: 16px; color: #566070">Loans you add show here until you save them.</p>
+</sc-if>
+</section>
+
+</main>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#16233F","options":["#16233F","#0F5B4A","#7A3E00","#1E4FAF"]},"startLocked":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      locked: !!props.startLocked,
+      pw: '',
+      pwError: false,
+      date: '21 Oct 2026',
+      code: '',
+      name: '',
+      address: '',
+      amount: '',
+      desc: '',
+      err: '',
+      savedText: '',
+      entries: [
+        { date: '21 Oct 2026', code: 'A-31', name: 'Daw Su Su', address: '89 Anawrahta Road, Lanmadaw', amount: 150000, desc: 'Gold earrings · 4 pè' },
+        { date: '21 Oct 2026', code: 'B-15', name: 'U Thein Naing', address: '22 Strand Road, Botahtaung', amount: 800000, desc: 'Gold chain · 1 kyattha 2 pè' },
+        { date: '21 Oct 2026', code: 'C-08', name: 'Ma Ei Phyu', address: '41 Bo Aung Kyaw Street, Kyauktada', amount: 2400000, desc: 'Two gold bangles · 2 kyattha' }
+      ]
+    };
+  }
+
+  componentDidUpdate(prev) {
+    if (prev.startLocked !== this.props.startLocked) {
+      this.setState({ locked: !!this.props.startLocked, pw: '', pwError: false });
+    }
+  }
+
+  renderVals() {
+    const accent = this.props.accent ?? '#16233F';
+    const tint = 'color-mix(in srgb, ' + accent + ' 8%, #FFFFFF)';
+    const s = this.state;
+    const set = (o) => this.setState(o);
+
+    const money = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const parseAmt = (v) => {
+      const d = String(v || '').replace(/\D/g, '');
+      return d ? parseInt(d, 10) : 0;
+    };
+    const fmtTyped = (v) => {
+      const d = String(v || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      return d ? Number(d).toLocaleString('en-US') : '';
+    };
+    const rateFor = (a) => (a <= 2000000 ? 3 : 2.5);
+    const bandShort = (r) => (r === 3 ? '2,000,000 or less' : 'over 2,000,000');
+
+    const USED = ['B-14', 'C-07', 'A-05', 'C-11', 'B-07', 'A-09', 'C-03', 'A-14', 'B-11', 'A-27'];
+    const codeNorm = s.code.trim().toUpperCase();
+    const taken = USED.concat(s.entries.map((e) => e.code));
+    const dup = !!codeNorm && taken.indexOf(codeNorm) >= 0;
+    const amt = parseAmt(s.amount);
+    const rate = amt ? rateFor(amt) : 0;
+
+    const clearBoxes = { code: '', name: '', address: '', amount: '', desc: '', err: '' };
+
+    const onAdd = (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      const missing = [];
+      if (!s.date.trim()) missing.push('date');
+      if (!codeNorm) missing.push('item code');
+      if (!s.name.trim()) missing.push('name');
+      if (!s.address.trim()) missing.push('address');
+      if (!amt) missing.push('amount');
+      if (!s.desc.trim()) missing.push('description');
+      if (missing.length) {
+        set({ err: 'Still needed: ' + missing.join(', ') + '.' });
+        return;
+      }
+      if (dup) {
+        set({ err: codeNorm + ' is already used by another loan. Check the box code.' });
+        return;
+      }
+      const added = { date: s.date.trim(), code: codeNorm, name: s.name.trim(), address: s.address.trim(), amount: amt, desc: s.desc.trim() };
+      set(Object.assign({}, clearBoxes, { entries: s.entries.concat([added]), savedText: '' }));
+    };
+
+    const n = s.entries.length;
+    const total = s.entries.reduce((sum, e) => sum + e.amount, 0);
+    const entries = s.entries.map((e, i) => ({
+      n: i + 1,
+      date: e.date,
+      code: e.code,
+      name: e.name,
+      address: e.address,
+      amountText: money(e.amount),
+      rateText: rateFor(e.amount) + '%',
+      desc: e.desc,
+      removeLabel: 'Remove ' + e.code + ' ' + e.name,
+      remove: () => set({ entries: s.entries.filter((x, j) => j !== i) })
+    }));
+
+    const unlocked = !s.locked;
+
+    return {
+      accent: accent,
+      tint: tint,
+      locked: s.locked,
+      unlocked: unlocked,
+      pw: s.pw,
+      pwError: s.pwError,
+      onPw: (e) => set({ pw: e.target.value, pwError: false }),
+      onUnlock: (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        if (!s.pw.trim()) set({ pwError: true });
+        else set({ locked: false, pw: '', pwError: false });
+      },
+      onLock: () => set({ locked: true, pw: '', pwError: false }),
+
+      date: s.date,
+      code: s.code,
+      name: s.name,
+      address: s.address,
+      amount: s.amount,
+      desc: s.desc,
+      onDate: (e) => set({ date: e.target.value, err: '' }),
+      onCode: (e) => set({ code: e.target.value.toUpperCase(), err: '' }),
+      onName: (e) => set({ name: e.target.value, err: '' }),
+      onAddress: (e) => set({ address: e.target.value, err: '' }),
+      onAmount: (e) => set({ amount: fmtTyped(e.target.value), err: '' }),
+      onDesc: (e) => set({ desc: e.target.value, err: '' }),
+      onAdd: onAdd,
+      onClear: () => set(clearBoxes),
+      dupShow: dup,
+      dupText: codeNorm + ' is already used by another loan.',
+      rateText: rate ? rate + '% · ' + bandShort(rate) : 'Rate is set from the amount',
+      rateBg: rate ? '#E3ECFB' : '#F3F4F6',
+      rateFg: rate ? '#1B4AA8' : '#566070',
+      errShow: !!s.err,
+      err: s.err,
+
+      savedShow: !!s.savedText,
+      savedText: s.savedText,
+      entries: entries,
+      hasEntries: n > 0,
+      noEntries: n === 0,
+      countText: n ? n + ' waiting to save · ' + money(total) + ' Ks lent' : 'Nothing waiting to save.',
+      saveLabel: n ? 'Save ' + n + (n > 1 ? ' loans' : ' loan') : 'Nothing to save',
+      saveDisabled: n === 0,
+      saveBg: n ? accent : '#8A93A1',
+      onSave: () => set({ savedText: 'Saved ' + n + (n > 1 ? ' loans' : ' loan') + ' · ' + money(total) + ' Ks lent.', entries: [] })
+    };
+  }
+}
+</script>
+</body>
+</html>

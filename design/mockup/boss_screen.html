@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Boss screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1828}
+a{color:#9DB6F0}a:hover{color:#C7D6F7}
+*{box-sizing:border-box}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0F1828; color: #FFFFFF; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; padding: 40px 48px; display: flex; flex-direction: column; gap: 32px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px">
+<div style="display: flex; align-items: center; gap: 20px; min-width: 0">
+<div style="width: 72px; height: 72px; flex: none; border-radius: 18px; background: #F5B759; color: #1F1300; display: flex; align-items: center; justify-content: center">
+<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5"></path><path d="M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<h1 style="margin: 0; font-size: 44px; font-weight: 800; line-height: 1.1">Receipts to write</h1>
+<p style="margin: 0; font-size: 22px; color: #C7CFDC">Write the line on each receipt, then hand it back to the pawn counter.</p>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 20px">
+<span style="font-size: 22px; color: #C7CFDC; font-weight: 500">Wed 21 Oct 2026</span>
+<span style="height: 68px; padding: 0 28px; border-radius: 999px; background: {{pillBg}}; color: {{pillFg}}; font-size: 30px; font-weight: 800; display: flex; align-items: center">{{countText}}</span>
+</div>
+</header>
+
+<sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1 1 auto; min-height: 420px; border: 3px dashed #3A4659; border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 40px">
+<svg width="88" height="88" viewBox="0 0 24 24" fill="none" stroke="#7FD1A3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+<span style="font-size: 44px; font-weight: 800">Nothing to write right now</span>
+<span style="font-size: 24px; color: #C7CFDC">New receipts appear here as soon as the counter collects a renewal or partial payment.</span>
+</div>
+</sc-if>
+
+<sc-if value="{{hasItems}}" hint-placeholder-val="{{ true }}">
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 24px">
+<sc-for list="{{items}}" as="i" hint-placeholder-count="3">
+<div style="background: #FFFFFF; color: #141821; border-radius: 22px; padding: 28px; display: flex; flex-direction: column; gap: 20px; border: {{i.border}}">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px">
+<div style="display: flex; align-items: center; gap: 18px; min-width: 0">
+<span style="width: 72px; height: 72px; flex: none; border-radius: 999px; background: #16233F; color: #FFFFFF; font-size: 36px; font-weight: 800; display: flex; align-items: center; justify-content: center">{{i.num}}</span>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 32px; font-weight: 800; line-height: 1.15">{{i.name}}</span>
+<span style="font-size: 22px; color: #3B4453">Box {{i.code}}</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none">
+<span style="font-size: 18px; font-weight: 700; padding: 6px 14px; border-radius: 999px; background: {{i.typeBg}}; color: {{i.typeFg}}">{{i.type}}</span>
+<sc-if value="{{i.isNew}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 18px; font-weight: 800; color: #7A3A05">Newest</span>
+</sc-if>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 18px; font-weight: 600; color: #566070">First line on the paper</span>
+<span style="font-size: 26px; font-weight: 700">{{i.first}}</span>
+</div>
+<div style="border-radius: 16px; background: #FFF4E2; padding: 18px 22px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 18px; font-weight: 700; color: #7A3A05">Write this line</span>
+<span style="font-size: 50px; font-weight: 800; line-height: 1.1; letter-spacing: -0.01em">{{i.write}}</span>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"showEmpty":{"editor":"boolean","default":false},"$preview":{"width":1600,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const TYPES = {
+      renew: { label: 'Renew', bg: '#EDE7F8', fg: '#5A3A9A' },
+      partial: { label: 'Partial payment', bg: '#FDF1E3', fg: '#7A3A05' }
+    };
+    const LIST = [
+      { num: 1, name: 'Ko Aung', code: 'A-03', type: 'renew', first: '2 Aug 2026 · 300,000', write: '2 Nov 2026 · 300,000', isNew: false },
+      { num: 2, name: 'Daw Mya Mya', code: 'B-21', type: 'partial', first: '5 Jul 2026 · 800,000', write: '21 Oct 2026 · 500,000', isNew: false },
+      { num: 3, name: 'U Kyaw Min', code: 'B-14', type: 'renew', first: '10 Sep 2026 · 455,000', write: '10 Nov 2026 · 455,000', isNew: true }
+    ];
+    const empty = !!this.props.showEmpty;
+    const list = empty ? [] : LIST;
+    return {
+      isEmpty: empty,
+      hasItems: !empty,
+      countText: list.length ? list.length + ' waiting' : 'All done',
+      pillBg: list.length ? '#F5B759' : '#7FD1A3',
+      pillFg: list.length ? '#1F1300' : '#0B2A1A',
+      items: list.map((x) => ({
+        num: x.num,
+        name: x.name,
+        code: x.code,
+        type: TYPES[x.type].label,
+        typeBg: TYPES[x.type].bg,
+        typeFg: TYPES[x.type].fg,
+        first: x.first,
+        write: x.write,
+        isNew: x.isNew,
+        border: x.isNew ? '5px solid #F5B759' : '5px solid #FFFFFF'
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

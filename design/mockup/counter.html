@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Counter screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F3F4F6}
+a{color:#1B4AA8}a:hover{color:#123A85}
+*{box-sizing:border-box}
+button,input{font-family:inherit}
+input:focus{outline:3px solid #9DB6F0;outline-offset:1px}
+button:focus-visible,a:focus-visible{outline:3px solid #9DB6F0;outline-offset:2px}
+button:disabled{cursor:not-allowed}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F3F4F6; color: #141821; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE2E8">
+<div style="max-width: 1440px; margin: 0 auto; padding: 12px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
+<div style="display: flex; align-items: center; gap: 12px; margin-right: 8px">
+<div style="width: 40px; height: 40px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="6"></circle><path d="M9 3h6l-3 5z"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column">
+<span style="font-size: 17px; font-weight: 700; line-height: 1.2">[Shop name]</span>
+<span style="font-size: 13px; color: #566070">Pawn counter</span>
+</div>
+</div>
+<nav aria-label="Sections" style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto">
+<a href="Main.dc.html" aria-current="page" style="height: 44px; padding: 0 18px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 8px">Counter</a>
+<a href="NightEntry.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Night entry</a>
+<a href="Reports.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Reports</a>
+<a href="Admin.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Admin</a>
+</nav>
+<div style="font-size: 15px; color: #3B4453; font-weight: 500">{{todayLong}}</div>
+</div>
+</header>
+
+<main style="max-width: 1440px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+
+<section aria-label="Receipts for the boss to write" style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 14px">
+<div style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #FDF1E3; color: #7A3A05; display: flex; align-items: center; justify-content: center">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5"></path><path d="M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 10px">Receipts for the boss to write <span style="min-width: 30px; height: 30px; padding: 0 9px; border-radius: 999px; background: {{trayBadgeBg}}; color: {{trayBadgeFg}}; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">{{trayCount}}</span></h2>
+<p style="margin: 0; font-size: 15px; color: #566070">The same list shows on the boss's screen. Staff never write on the paper.</p>
+</div>
+</div>
+<sc-if value="{{trayEmpty}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 16px; border: 1px dashed #C9D0DA; border-radius: 12px; text-align: center; font-size: 16px; color: #566070">Nothing waiting. The tray is empty.</p>
+</sc-if>
+<sc-if value="{{trayHas}}" hint-placeholder-val="{{ true }}">
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px">
+<sc-for list="{{tray}}" as="t" hint-placeholder-count="2">
+<div style="border: {{t.border}}; background: {{t.bg}}; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+<span style="width: 34px; height: 34px; flex: none; border-radius: 999px; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 800; display: flex; align-items: center; justify-content: center">{{t.num}}</span>
+<span style="font-size: 17px; font-weight: 700">{{t.name}} · {{t.code}}</span>
+</div>
+<span style="flex: none; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: {{t.typeBg}}; color: {{t.typeFg}}">{{t.typeLabel}}</span>
+</div>
+<span style="font-size: 14px; color: #566070">First line on the paper: <strong style="color: #141821">{{t.first}}</strong></span>
+<div style="border-radius: 10px; background: #F6F7F9; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Boss writes</span>
+<span style="font-size: 24px; font-weight: 800; line-height: 1.2">{{t.write}}</span>
+</div>
+<sc-if value="{{t.notAsking}}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{t.ask}}" style="height: 46px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+Given back</button>
+</sc-if>
+<sc-if value="{{t.asking}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="Check the receipt" style="border: 2px solid {{accent}}; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #FFFFFF">
+<span style="font-size: 15px; font-weight: 600">Does the paper now end with {{t.write}}?</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" onClick="{{t.cancel}}" style="flex: 1 1 110px; height: 44px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 15px; font-weight: 600; cursor: pointer">No, back to boss</button>
+<button type="button" onClick="{{t.giveBack}}" style="flex: 1 1 140px; height: 44px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Yes, given back</button>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
+
+<div style="flex: 1 1 340px; max-width: 440px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px">
+<h2 style="margin: 0 0 4px; font-size: 20px; font-weight: 700">1 · Find the loan</h2>
+<p style="margin: 0 0 18px; font-size: 15px; color: #566070">Type the first line on the receipt: the original date and amount.</p>
+<form onSubmit="{{onSearch}}" style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pawn-date" style="font-size: 14px; font-weight: 600; color: #3B4453">Original date</label>
+<input id="pawn-date" type="text" value="{{dateText}}" onChange="{{onDate}}" placeholder="e.g. 10 Sep 2026" style="height: 52px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 18px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pawn-amount" style="font-size: 14px; font-weight: 600; color: #3B4453">Original amount</label>
+<div style="display: flex; align-items: stretch; border: 1px solid #C9D0DA; border-radius: 10px; overflow: hidden; background: #FFFFFF">
+<input id="pawn-amount" type="text" value="{{amountText}}" onChange="{{onAmount}}" placeholder="e.g. 455,000" style="flex: 1 1 auto; min-width: 0; height: 50px; padding: 0 14px; border: none; font-size: 18px; color: #141821; background: transparent">
+<span style="display: flex; align-items: center; padding: 0 14px; background: #F3F4F6; color: #3B4453; font-weight: 600; border-left: 1px solid #DDE2E8">Ks</span>
+</div>
+</div>
+<button type="submit" style="height: 52px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+Search</button>
+</form>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">2 · Pick the customer</h2>
+<sc-if value="{{showPrompt}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 15px; color: #566070">Matching loans show here after you search.</p>
+</sc-if>
+<sc-if value="{{showNoMatch}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; gap: 12px; padding: 14px 16px; border-radius: 12px; background: #FDF1E3; color: #7A3A05">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5"></path><path d="M12 16h.01"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<strong style="font-size: 16px">{{noMatchText}}</strong>
+<span style="font-size: 15px">Check the date and amount on the first line of the receipt.</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{showResults}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<p style="margin: 0; font-size: 15px; color: #3B4453; font-weight: 600">{{matchText}}</p>
+<p style="margin: 0; font-size: 14px; color: #566070">Ask the customer's name and address first, then choose.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{results}}" as="r" hint-placeholder-count="3">
+<button type="button" onClick="{{r.pick}}" aria-pressed="{{r.pressed}}" style="text-align: left; width: 100%; border-radius: 12px; border: {{r.border}}; background: {{r.bg}}; padding: {{r.pad}}; display: flex; flex-direction: column; gap: 4px; cursor: pointer; color: #141821">
+<span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%">
+<span style="font-size: 17px; font-weight: 700">{{r.name}}</span>
+<span style="font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: {{r.chipBg}}; color: {{r.chipFg}}">{{r.chip}}</span>
+</span>
+<span style="font-size: 15px; color: #3B4453">{{r.address}}</span>
+<span style="font-size: 14px; color: #566070">{{r.desc}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</section>
+
+</div>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<sc-if value="{{noSel}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px dashed #C9D0DA; border-radius: 16px; padding: 56px 32px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#566070" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"></path><path d="M9 8h6"></path><path d="M9 12h6"></path></svg>
+<h2 style="margin: 0; font-size: 22px; font-weight: 700">No customer chosen yet</h2>
+<p style="margin: 0; font-size: 16px; color: #566070; max-width: 440px">Search with the first line of the receipt, check the name and address, then pick the matching loan.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{hasSel}}" hint-placeholder-val="{{ true }}">
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<h2 style="margin: 0; font-size: 28px; font-weight: 700; line-height: 1.2">{{sel.name}}</h2>
+<span style="font-size: 16px; color: #3B4453">{{sel.address}}</span>
+<span style="font-size: 15px; color: #566070">{{sel.desc}}</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+<span style="font-size: 14px; font-weight: 700; padding: 5px 12px; border-radius: 999px; background: {{sel.chipBg}}; color: {{sel.chipFg}}">{{sel.chip}}</span>
+<span style="font-size: 14px; color: #566070">{{sel.forfeitText}}</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+<div style="background: #F6F7F9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Original</span>
+<span style="font-size: 17px; font-weight: 700">{{sel.origText}}</span>
+</div>
+<div style="background: #F6F7F9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Current amount</span>
+<span style="font-size: 17px; font-weight: 700">{{sel.currentText}}</span>
+</div>
+<div style="background: #F6F7F9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Rate</span>
+<span style="font-size: 17px; font-weight: 700">{{sel.rateText}}</span>
+<span style="font-size: 13px; color: #566070">{{sel.bandText}}</span>
+</div>
+<div style="background: #F6F7F9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Counting from</span>
+<span style="font-size: 17px; font-weight: 700">{{sel.startText}}</span>
+</div>
+</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"></path><path d="M9 8h6"></path><path d="M9 12h6"></path></svg>
+<h3 style="margin: 0; font-size: 18px; font-weight: 700">Check the receipt</h3>
+</div>
+<p style="margin: 0; font-size: 15px; color: #566070">{{sel.checkHint}}</p>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{sel.history}}" as="h" hint-placeholder-count="2">
+<li style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 12px 14px; border-radius: 10px; border: {{h.border}}; background: {{h.bg}}">
+<span style="font-size: 17px; font-weight: 700; min-width: 210px">{{h.line}}</span>
+<span style="font-size: 15px; color: #3B4453; flex: 1 1 auto">{{h.label}}</span>
+<sc-if value="{{h.isLast}}" hint-placeholder-val="{{ false }}">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: #145A3A">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+Last line on the paper</span>
+</sc-if>
+<sc-if value="{{h.isPending}}" hint-placeholder-val="{{ false }}">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: #7A3A05">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5"></path><path d="M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"></path></svg>
+Waiting for the boss to write</span>
+</sc-if>
+</li>
+</sc-for>
+</ol>
+</section>
+
+<sc-if value="{{showSelDone}}" hint-placeholder-val="{{ false }}">
+<section role="status" style="background: #ECEEF1; border-radius: 16px; padding: 24px; display: flex; gap: 14px; align-items: flex-start">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3B4453" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5"></path><path d="M12 16h.01"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<strong style="font-size: 18px">{{sel.doneText}}</strong>
+<span style="font-size: 16px; color: #3B4453">Nothing to collect. If the customer has this receipt in hand, check you picked the right name.</span>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{showCollect}}" hint-placeholder-val="{{ true }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">3 · Collect</h2>
+<div role="group" aria-label="What is the customer doing?" style="display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #EEF0F3; border-radius: 12px">
+<button type="button" onClick="{{setRedeem}}" aria-pressed="{{isRedeem}}" style="height: 44px; padding: 0 18px; border-radius: 9px; border: none; background: {{segRedeem.bg}}; color: {{segRedeem.fg}}; font-size: 16px; font-weight: 600; cursor: pointer">Redeem</button>
+<button type="button" onClick="{{setRenew}}" aria-pressed="{{isRenew}}" style="height: 44px; padding: 0 18px; border-radius: 9px; border: none; background: {{segRenew.bg}}; color: {{segRenew.fg}}; font-size: 16px; font-weight: 600; cursor: pointer">Renew</button>
+<button type="button" onClick="{{setPartial}}" aria-pressed="{{isPartial}}" style="height: 44px; padding: 0 18px; border-radius: 9px; border: none; background: {{segPartial.bg}}; color: {{segPartial.fg}}; font-size: 16px; font-weight: 600; cursor: pointer">Partial payment</button>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch">
+
+<div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Counting from</span>
+<span style="font-size: 16px; font-weight: 600">{{sel.startText}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Today</span>
+<span style="font-size: 16px; font-weight: 600">{{todayText}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Time passed</span>
+<span style="font-size: 16px; font-weight: 600">{{sel.spanText}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<div style="display: flex; justify-content: space-between; gap: 16px">
+<span style="font-size: 15px; color: #566070">Months owed</span>
+<span style="font-size: 16px; font-weight: 700">{{sel.chargedText}}</span>
+</div>
+<span style="font-size: 13px; color: #566070">{{sel.why}}</span>
+</div>
+<sc-if value="{{isRenew}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<span id="renew-for" style="font-size: 15px; color: #566070">Renew for</span>
+<div role="group" aria-labelledby="renew-for" style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{renewOptions}}" as="o" hint-placeholder-count="2">
+<button type="button" onClick="{{o.pick}}" aria-pressed="{{o.on}}" style="height: 44px; padding: 0 16px; border-radius: 10px; border: {{o.border}}; background: {{o.bg}}; color: {{o.fg}}; font-size: 15px; font-weight: 600; cursor: pointer">{{o.label}}</button>
+</sc-for>
+</div>
+<span style="font-size: 13px; color: #566070">{{renewNote}}</span>
+</div>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<div style="display: flex; justify-content: space-between; gap: 16px">
+<span style="font-size: 15px; color: #566070">Interest (exact)</span>
+<span style="font-size: 16px; font-weight: 600">{{interestText}}</span>
+</div>
+<span style="font-size: 13px; color: #566070">{{formula}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px">
+<span style="font-size: 15px; color: #566070">Interest to collect</span>
+<span style="font-size: 18px; font-weight: 800">{{roundedText}}</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: {{roundBg}}; color: {{roundFg}}">{{roundLabel}}</span>
+<span style="font-size: 13px; color: #566070">Rounded to the nearest 500 Ks</span>
+</div>
+</div>
+<sc-if value="{{isRedeem}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Loan amount</span>
+<span style="font-size: 16px; font-weight: 700">{{sel.currentText}}</span>
+</div>
+</sc-if>
+<sc-if value="{{isRenew}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<div style="display: flex; justify-content: space-between; gap: 16px">
+<span style="font-size: 15px; color: #566070">New date on the receipt</span>
+<span style="font-size: 16px; font-weight: 800">{{newDateText}}</span>
+</div>
+<span style="font-size: 13px; color: #566070">{{newDateWhy}}</span>
+</div>
+</sc-if>
+<sc-if value="{{isPartial}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<label for="pay-off" style="font-size: 15px; color: #566070">Paying off the loan</label>
+<div style="display: flex; align-items: stretch; border: 1px solid #C9D0DA; border-radius: 10px; overflow: hidden; background: #FFFFFF">
+<input id="pay-off" type="text" value="{{payStr}}" onChange="{{onPay}}" placeholder="Amount" style="flex: 1 1 auto; min-width: 0; height: 48px; padding: 0 14px; border: none; font-size: 18px; font-weight: 600; color: #141821; background: transparent">
+<span style="display: flex; align-items: center; padding: 0 14px; background: #F3F4F6; color: #3B4453; font-weight: 600; border-left: 1px solid #DDE2E8">Ks</span>
+</div>
+<sc-if value="{{payErrShow}}" hint-placeholder-val="{{ false }}">
+<span role="alert" style="font-size: 14px; font-weight: 600; color: #B42318">{{payErrText}}</span>
+</sc-if>
+</div>
+<sc-if value="{{payOk}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">New loan amount</span>
+<span style="font-size: 16px; font-weight: 700">{{newAmtText}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">New date on the receipt</span>
+<span style="font-size: 16px; font-weight: 700">{{todayText}} (today)</span>
+</div>
+<sc-if value="{{rateChangeShow}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #FDF1E3; color: #7A3A05; font-size: 14px; font-weight: 600">{{rateChangeText}}</div>
+</sc-if>
+</sc-if>
+</sc-if>
+<sc-if value="{{isUpdate}}" hint-placeholder-val="{{ true }}">
+<div style="margin-top: 14px; display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 12px; background: #FDF1E3; color: #7A3A05">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M3 13h5l2 3h4l2-3h5"></path><path d="M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<strong style="font-size: 15px">The boss writes on the receipt, not you.</strong>
+<span style="font-size: 14px">After collecting, the receipt goes in the boss's tray and shows in the list at the top.</span>
+</div>
+</div>
+</sc-if>
+</div>
+
+<div style="flex: 1 1 280px; min-width: 0; border-radius: 14px; background: {{tint}}; padding: 22px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 15px; font-weight: 600; color: #3B4453">Total to collect</span>
+<span style="font-size: 46px; font-weight: 800; line-height: 1.05; letter-spacing: -0.02em; color: #141821">{{totalText}} <span style="font-size: 22px; font-weight: 600; color: #3B4453; letter-spacing: 0">Ks</span></span>
+<span style="align-self: flex-start; font-size: 14px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: {{roundBg}}; color: {{roundFg}}">{{roundTotal}}</span>
+<p style="margin: 0; font-size: 15px; color: #3B4453">{{afterText}}</p>
+<sc-if value="{{inReview}}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{onCollect}}" disabled="{{collectDisabled}}" style="margin-top: auto; min-height: 56px; padding: 12px 18px; border-radius: 12px; border: none; background: {{btnBg}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">{{collectLabel}}</button>
+</sc-if>
+<sc-if value="{{inConfirm}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="Confirm payment" style="margin-top: auto; background: #FFFFFF; border: 2px solid {{accent}}; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<strong style="font-size: 17px">{{confirmTitle}}</strong>
+<span style="font-size: 15px; color: #3B4453">{{confirmSub}}</span>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px">
+<button type="button" onClick="{{onBack}}" style="flex: 1 1 120px; height: 48px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Go back</button>
+<button type="button" onClick="{{onYes}}" style="flex: 1 1 170px; height: 48px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; cursor: pointer">Yes, money collected</button>
+</div>
+</div>
+</sc-if>
+</div>
+
+</div>
+</section>
+</sc-if>
+
+</sc-if>
+
+<sc-if value="{{inDone}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: center; gap: 12px">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#145A3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+<h2 style="margin: 0; font-size: 24px; font-weight: 700; color: #145A3A">{{done.title}}</h2>
+</div>
+<p style="margin: 0; font-size: 16px; color: #3B4453">{{done.collected}}</p>
+<sc-if value="{{done.isRedeem}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 24px; border-radius: 14px; background: {{tint}}; border: 2px solid {{accent}}">
+<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5"></path><path d="M12 13v8"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600; color: #3B4453">Fetch the item from box</span>
+<span style="font-size: 60px; font-weight: 800; line-height: 1; letter-spacing: 0.02em">{{done.code}}</span>
+</div>
+</div>
+<p style="margin: 0; font-size: 16px; color: #3B4453">Keep the receipt. Check the item matches: {{done.desc}}.</p>
+</sc-if>
+<sc-if value="{{done.isUpdate}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 24px; border-radius: 14px; background: #FDF1E3; border: 2px solid #D9A066">
+<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#7A3A05" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5"></path><path d="M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 16px; font-weight: 700; color: #7A3A05">Put the receipt in the boss's tray</span>
+<span style="font-size: 44px; font-weight: 800; line-height: 1.05; color: #141821">No. {{done.num}} in the list</span>
+<span style="font-size: 16px; color: #3B4453">The boss will write <strong style="color: #141821">{{done.write}}</strong></span>
+</div>
+</div>
+<p style="margin: 0; font-size: 16px; color: #3B4453">Don't write on the receipt. When the boss gives it back, check the new line, then press <strong>Given back</strong> in the list at the top.</p>
+</sc-if>
+<div>
+<button type="button" onClick="{{onNext}}" style="height: 52px; padding: 0 24px; border-radius: 12px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Next customer</button>
+</div>
+</section>
+</sc-if>
+
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#16233F","options":["#16233F","#0F5B4A","#7A3E00","#1E4FAF"]},"startAction":{"editor":"enum","options":["redeem","renew","partial"],"default":"renew"},"startStage":{"editor":"enum","options":["review","done"],"default":"review"},"startLoan":{"editor":null,"default":"A"},"startMonths":{"editor":null,"default":null},"$preview":{"width":1280,"height":1300}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = this.makeState(props);
+  }
+
+  componentDidMount() {
+    if (this.props.startStage === 'done') this.autoConfirm();
+  }
+
+  componentDidUpdate(prev) {
+    const p = this.props;
+    if (prev.startAction !== p.startAction || prev.startStage !== p.startStage || prev.startLoan !== p.startLoan || prev.startMonths !== p.startMonths) {
+      this.setState(this.makeState(p), () => {
+        if (p.startStage === 'done') this.autoConfirm();
+      });
+    }
+  }
+
+  autoConfirm() {
+    const v = this.renderVals();
+    if (v && typeof v.onYes === 'function') v.onYes();
+  }
+
+  makeState(props) {
+    const acts = ['redeem', 'renew', 'partial'];
+    const sm = parseInt(props.startMonths, 10);
+    return {
+      dateText: '10 Sep 2026',
+      amountText: '455,000',
+      query: { date: '10 Sep 2026', amount: '455,000' },
+      selectedId: props.startLoan === 'B' ? 'B' : 'A',
+      action: acts.indexOf(props.startAction) >= 0 ? props.startAction : 'renew',
+      renewPick: sm > 0 ? sm : 'all',
+      payOff: { A: '200,000', B: '100,000' },
+      stage: 'review',
+      done: null,
+      ask: null,
+      nextNum: 3,
+      tray: [
+        { id: 't1', num: 1, loanId: null, name: 'Ko Aung', code: 'A-03', type: 'renew', first: '2 Aug 2026 · 300,000', write: '2 Nov 2026 · 300,000', fresh: false },
+        { id: 't2', num: 2, loanId: null, name: 'Daw Mya Mya', code: 'B-21', type: 'partial', first: '5 Jul 2026 · 800,000', write: '21 Oct 2026 · 500,000', fresh: false }
+      ],
+      loans: [
+        {
+          id: 'A', name: 'U Kyaw Min', address: 'No. 12, 34th Street, Kyauktada',
+          item: 'Gold bangle', weight: '1 kyattha 4 pè', code: 'B-14', status: 'active',
+          origAmount: 455000, currentAmount: 455000, start: [2026, 8, 10],
+          history: [ { d: [2026, 8, 10], amt: 455000, label: 'Pawned' } ]
+        },
+        {
+          id: 'B', name: 'Daw Hnin Wai', address: '56 Bogyoke Road, Pabedan',
+          item: 'Gold chain', weight: '8 pè', code: 'C-07', status: 'active',
+          origAmount: 455000, currentAmount: 215000, start: [2026, 8, 25],
+          history: [
+            { d: [2026, 8, 10], amt: 455000, label: 'Pawned' },
+            { d: [2026, 8, 25], amt: 215000, label: 'Partial payment · paid 253,500' }
+          ]
+        },
+        {
+          id: 'C', name: 'Ko Zaw Lin', address: '7 Mahabandoola Road, Latha',
+          item: 'Gold ring', weight: '3 pè 2 yway', code: 'A-22', status: 'done',
+          origAmount: 455000, currentAmount: 455000, start: [2026, 8, 10], closed: [2026, 9, 2],
+          doneText: 'Redeemed on 2 Oct 2026 · paid 468,500 Ks',
+          history: [
+            { d: [2026, 8, 10], amt: 455000, label: 'Pawned' },
+            { d: [2026, 9, 2], amt: 0, label: 'Redeemed · paid 468,500' }
+          ]
+        }
+      ]
+    };
+  }
+
+  renderVals() {
+    const accent = this.props.accent ?? '#16233F';
+    const tint = 'color-mix(in srgb, ' + accent + ' 7%, #FFFFFF)';
+    const s = this.state;
+    const set = (o) => this.setState(o);
+
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const TODAY = [2026, 9, 21];
+    const utc = (a) => Date.UTC(a[0], a[1], a[2]);
+    const addMonths = (a, n) => {
+      const t = a[1] + n;
+      const y = a[0] + Math.floor(t / 12);
+      const m = ((t % 12) + 12) % 12;
+      const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      return [y, m, Math.min(a[2], last)];
+    };
+    const fmtDate = (a) => a[2] + ' ' + MON[a[1]] + ' ' + a[0];
+    const money = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const parseAmt = (v) => {
+      const d = String(v || '').replace(/\D/g, '');
+      return d ? parseInt(d, 10) : 0;
+    };
+    const fmtTyped = (v) => {
+      const d = String(v || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      return d ? Number(d).toLocaleString('en-US') : '';
+    };
+    const rateFor = (a) => (a <= 2000000 ? 3 : 2.5);
+    const bandShort = (r) => (r === 3 ? '2,000,000 or less' : 'over 2,000,000');
+    const bandSentence = (r) => (r === 3 ? '2,000,000 or less' : 'over 2,000,000');
+    const fmtMonths = (x) => {
+      const w = Math.floor(x);
+      return x - w > 0 ? (w ? w + '½' : '½') : String(w);
+    };
+    const plural = (n) => fmtMonths(n) + (n === 1 ? ' month' : ' months');
+    const charge = (start, end) => {
+      let m = (end[0] - start[0]) * 12 + (end[1] - start[1]);
+      if (utc(addMonths(start, m)) > utc(end)) m -= 1;
+      if (m < 0) m = 0;
+      const left = Math.round((utc(end) - utc(addMonths(start, m))) / 86400000);
+      if (m === 0) return { m: m, left: left, charged: 1, why: 'The first month is always charged in full.' };
+      const extra = left <= 1 ? 0 : (left <= 10 ? 0.5 : 1);
+      const why = left <= 1 ? 'Leftover 0–1 day is free.' : (left <= 10 ? 'Leftover 2–10 days count as half a month.' : 'Leftover 11 or more days count as a full month.');
+      return { m: m, left: left, charged: m + extra, why: why };
+    };
+    const spanOf = (c) => {
+      const parts = [];
+      if (c.m) parts.push(c.m + (c.m > 1 ? ' months' : ' month'));
+      if (c.left) parts.push(c.left + (c.left > 1 ? ' days' : ' day'));
+      return parts.length ? parts.join(' ') : 'Same day';
+    };
+    const round500 = (x) => {
+      const base = Math.floor(x / 1000) * 1000;
+      const rem = Math.round((x - base) * 100) / 100;
+      if (rem < 250) return base;
+      if (rem < 750) return base + 500;
+      return base + 1000;
+    };
+    const roundInfo = (exact) => {
+      const r = round500(exact);
+      const diff = Math.round((r - exact) * 100) / 100;
+      if (diff > 0) return { value: r, chip: 'Rounded up ' + money(diff), total: 'Interest rounded up ' + money(diff) + ' Ks', bg: '#FDF1E3', fg: '#7A3A05' };
+      if (diff < 0) return { value: r, chip: 'Rounded down ' + money(-diff), total: 'Interest rounded down ' + money(-diff) + ' Ks', bg: '#E3ECFB', fg: '#1B4AA8' };
+      return { value: r, chip: 'No rounding needed', total: 'No rounding needed', bg: '#ECEEF1', fg: '#3B4453' };
+    };
+    const hasPending = (l) => l.history.some((h) => h.pending);
+    const chipOf = (l) => {
+      if (l.status === 'done') return { chip: 'Done', bg: '#ECEEF1', fg: '#3B4453' };
+      if (hasPending(l)) return { chip: 'Receipt with boss', bg: '#FDF1E3', fg: '#7A3A05' };
+      return { chip: 'Active', bg: '#E3ECFB', fg: '#1B4AA8' };
+    };
+    const TYPES = {
+      renew: { label: 'Renew', bg: '#EDE7F8', fg: '#5A3A9A' },
+      partial: { label: 'Partial payment', bg: '#FDF1E3', fg: '#7A3A05' }
+    };
+
+    const onDate = (e) => set({ dateText: e.target.value });
+    const onAmount = (e) => set({ amountText: fmtTyped(e.target.value) });
+    const onSearch = (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      set({ query: { date: s.dateText, amount: s.amountText }, selectedId: null, stage: 'review', action: 'redeem', renewPick: 'all', done: null });
+    };
+
+    const q = s.query;
+    const qDate = q ? String(q.date || '').trim().replace(/\s+/g, ' ') : '';
+    const qAmt = q ? parseAmt(q.amount) : 0;
+    const match = !!q && /^0?10 sep(t|tember)? 2026$/i.test(qDate) && qAmt === 455000;
+    const showResults = !!q && match;
+    const noMatchText = (!qDate || !qAmt) ? 'Type both the date and the amount first.' : 'No loan found for ' + qDate + ' and ' + money(qAmt) + '.';
+
+    const results = s.loans.map((l) => {
+      const picked = s.selectedId === l.id;
+      const c = chipOf(l);
+      return {
+        name: l.name,
+        address: l.address,
+        desc: l.item + ' · ' + l.weight,
+        chip: c.chip,
+        chipBg: c.bg,
+        chipFg: c.fg,
+        pressed: picked,
+        border: picked ? '2px solid ' + accent : '1px solid #DDE2E8',
+        bg: picked ? tint : '#FFFFFF',
+        pad: picked ? '15px 17px' : '16px 18px',
+        pick: () => set({ selectedId: l.id, stage: 'review', action: 'redeem', renewPick: 'all', done: null })
+      };
+    });
+
+    const L = showResults ? s.loans.find((l) => l.id === s.selectedId) : null;
+
+    let sel = {
+      name: '', address: '', desc: '', code: '', chip: '', chipBg: '#ECEEF1', chipFg: '#3B4453',
+      forfeitText: '', origText: '', currentText: '', rateText: '', bandText: '', startText: '',
+      checkHint: '', history: [], spanText: '', chargedText: '', why: '', doneText: ''
+    };
+    let v = {
+      totalText: '0', afterText: '', collectLabel: '', collectDisabled: true,
+      interestText: '', formula: '', roundedText: '', roundLabel: '', roundTotal: '', roundBg: '#ECEEF1', roundFg: '#3B4453',
+      renewOptions: [], renewNote: '', newDateText: '', newDateWhy: '',
+      payStr: '', onPay: () => {}, payErrShow: false, payErrText: '', payOk: false,
+      newAmtText: '', rateChangeShow: false, rateChangeText: '',
+      confirmTitle: '', confirmSub: '', onYes: () => {}
+    };
+
+    if (L) {
+      const active = L.status === 'active';
+      const pending = hasPending(L);
+      const rate = rateFor(L.currentAmount);
+      const c = charge(L.start, TODAY);
+      const ch = chipOf(L);
+      let lastWritten = -1;
+      L.history.forEach((h, i) => { if (!h.pending) lastWritten = i; });
+      const origLine = fmtDate(L.history[0].d) + ' · ' + money(L.origAmount);
+      const isRenew = s.action === 'renew';
+      const isPartial = s.action === 'partial';
+
+      const whole = Math.floor(c.charged);
+      const hasHalf = c.charged !== whole;
+      const pick = s.renewPick;
+      const partialRenew = typeof pick === 'number' && pick >= 1 && pick < c.charged;
+      const renewMonths = partialRenew ? pick : c.charged;
+      const monthsPaying = isRenew ? renewMonths : c.charged;
+      const exact = Math.round(L.currentAmount * rate * monthsPaying) / 100;
+      const ri = roundInfo(exact);
+      const renewDate = Number.isInteger(renewMonths) ? addMonths(L.start, renewMonths) : TODAY;
+
+      sel = {
+        name: L.name,
+        address: L.address,
+        desc: L.item + ' · ' + L.weight,
+        code: L.code,
+        chip: ch.chip,
+        chipBg: ch.bg,
+        chipFg: ch.fg,
+        forfeitText: active ? 'Forfeits ' + fmtDate(addMonths(L.start, 12)) : 'Closed ' + fmtDate(L.closed),
+        origText: origLine,
+        currentText: money(L.currentAmount) + ' Ks',
+        rateText: rate + '%',
+        bandText: 'for ' + bandShort(rate),
+        startText: fmtDate(L.start),
+        checkHint: !active ? 'This loan is closed.' : (pending ? 'The newest line is still with the boss. Until he writes it, the paper should end with the green line.' : 'Each visit adds a line to the paper. The last line should read exactly like the green one.'),
+        history: L.history.map((h, i) => {
+          const last = active && i === lastWritten;
+          return {
+            line: fmtDate(h.d) + (h.amt ? ' · ' + money(h.amt) : ''),
+            label: h.label,
+            isLast: last,
+            isPending: !!h.pending,
+            bg: h.pending ? '#FFF8F0' : (last ? '#EAF5EF' : '#F6F7F9'),
+            border: h.pending ? '1px dashed #D9A066' : (last ? '1px solid #9FD3B5' : '1px solid #EEF0F3')
+          };
+        }),
+        spanText: spanOf(c),
+        chargedText: plural(c.charged),
+        why: c.why,
+        doneText: L.doneText || ''
+      };
+
+      const opts = [];
+      for (let k = 1; k <= whole; k++) {
+        const isAll = !hasHalf && k === whole;
+        opts.push({ key: isAll ? 'all' : k, label: plural(k) + (isAll ? ' · all' : '') });
+      }
+      if (hasHalf) opts.push({ key: 'all', label: 'All ' + plural(c.charged) });
+      const renewOptions = opts.map((o) => {
+        const on = o.key === 'all' ? !partialRenew : (partialRenew && pick === o.key);
+        return {
+          label: o.label,
+          on: on,
+          bg: on ? accent : '#FFFFFF',
+          fg: on ? '#FFFFFF' : '#141821',
+          border: on ? '1px solid ' + accent : '1px solid #C9D0DA',
+          pick: () => set({ renewPick: o.key, stage: 'review' })
+        };
+      });
+      const renewNote = partialRenew
+        ? 'Paying ' + plural(pick) + ' of the ' + plural(c.charged) + ' owed.'
+        : 'Paying all ' + plural(c.charged) + ' owed.';
+      const newDateWhy = partialRenew
+        ? plural(pick) + ' from ' + fmtDate(L.start) + '. The rest is still owed, counted from this date.'
+        : (hasHalf ? 'Includes a half month, so the new date is today.' : plural(whole) + ' from ' + fmtDate(L.start) + ', not today.');
+
+      const payStr = s.payOff[L.id] ?? '';
+      const pay = parseAmt(payStr);
+      const newAmt = L.currentAmount - pay;
+      const payValid = pay > 0 && pay < L.currentAmount;
+      const newRate = payValid ? rateFor(newAmt) : rate;
+      const writeAmt = isPartial ? newAmt : L.currentAmount;
+      const writeDate = isRenew ? renewDate : TODAY;
+      const writeLine = fmtDate(writeDate) + ' · ' + money(writeAmt);
+      let total = ri.value;
+      if (s.action === 'redeem') total = L.currentAmount + ri.value;
+      if (isPartial && payValid) total = ri.value + pay;
+      const totalText = money(total);
+
+      let afterText = '';
+      let collectLabel = '';
+      let confirmSub = '';
+      if (s.action === 'redeem') {
+        afterText = 'Take the receipt back. The loan is marked Done and the box code appears.';
+        collectLabel = 'Collect ' + totalText + ' Ks and release item';
+        confirmSub = 'The loan will be marked Done and the item released.';
+      } else if (isRenew) {
+        afterText = 'The receipt goes to the boss, who writes ' + writeLine + '.';
+        collectLabel = 'Collect ' + totalText + ' Ks and renew';
+        confirmSub = 'The new date ' + fmtDate(renewDate) + ' is saved now. Then put the receipt in the boss\'s tray.';
+      } else {
+        afterText = payValid
+          ? 'From today the loan is ' + money(newAmt) + ' Ks at ' + newRate + '%. The receipt goes to the boss, who writes ' + writeLine + '.'
+          : 'Type how much of the loan they are paying off.';
+        collectLabel = 'Collect ' + totalText + ' Ks and update loan';
+        confirmSub = 'From today the loan becomes ' + money(newAmt) + ' Ks at ' + newRate + '%. Then put the receipt in the boss\'s tray.';
+      }
+
+      const onYes = () => {
+        let updated;
+        let added = null;
+        const paid = totalText;
+        if (s.action === 'redeem') {
+          updated = Object.assign({}, L, {
+            status: 'done',
+            closed: TODAY,
+            doneText: 'Redeemed on ' + fmtDate(TODAY) + ' · paid ' + paid + ' Ks',
+            history: L.history.concat([ { d: TODAY, amt: 0, label: 'Redeemed · paid ' + paid } ])
+          });
+        } else if (isRenew) {
+          updated = Object.assign({}, L, {
+            start: renewDate,
+            history: L.history.concat([ { d: renewDate, amt: L.currentAmount, label: 'Renewed ' + plural(renewMonths) + ' · paid ' + paid, pending: true } ])
+          });
+        } else {
+          updated = Object.assign({}, L, {
+            currentAmount: newAmt,
+            start: TODAY,
+            history: L.history.concat([ { d: TODAY, amt: newAmt, label: 'Partial payment · paid ' + paid, pending: true } ])
+          });
+        }
+        if (s.action !== 'redeem') {
+          added = { id: 't' + s.nextNum, num: s.nextNum, loanId: L.id, name: L.name, code: L.code, type: s.action, first: origLine, write: writeLine, fresh: true };
+        }
+        const isRedeemNow = s.action === 'redeem';
+        set({
+          stage: 'done',
+          loans: s.loans.map((l) => (l.id === L.id ? updated : l)),
+          tray: added ? s.tray.map((x) => Object.assign({}, x, { fresh: false })).concat([added]) : s.tray,
+          nextNum: added ? s.nextNum + 1 : s.nextNum,
+          ask: null,
+          done: {
+            title: isRedeemNow ? 'Saved. Loan marked Done.' : (isRenew ? 'Saved. Loan renewed for ' + plural(renewMonths) + '.' : 'Saved. Partial payment recorded.'),
+            collected: 'Collected ' + paid + ' Ks from ' + L.name + '.',
+            isRedeem: isRedeemNow,
+            isUpdate: !isRedeemNow,
+            code: L.code,
+            desc: L.item + ' · ' + L.weight,
+            num: added ? added.num : '',
+            write: writeLine
+          }
+        });
+      };
+
+      v = {
+        totalText: totalText,
+        afterText: afterText,
+        collectLabel: collectLabel,
+        collectDisabled: isPartial && !payValid,
+        interestText: money(exact) + ' Ks',
+        formula: money(L.currentAmount) + ' × ' + rate + '% × ' + fmtMonths(monthsPaying),
+        roundedText: money(ri.value) + ' Ks',
+        roundLabel: ri.chip,
+        roundTotal: ri.total,
+        roundBg: ri.bg,
+        roundFg: ri.fg,
+        renewOptions: renewOptions,
+        renewNote: renewNote,
+        newDateText: fmtDate(renewDate),
+        newDateWhy: newDateWhy,
+        payStr: payStr,
+        onPay: (e) => {
+          const next = Object.assign({}, s.payOff);
+          next[L.id] = fmtTyped(e.target.value);
+          set({ payOff: next, stage: 'review' });
+        },
+        payErrShow: isPartial && !payValid,
+        payErrText: pay <= 0 ? 'Type how much of the loan they are paying off.' : 'That covers the whole loan. Use Redeem instead.',
+        payOk: payValid,
+        newAmtText: money(newAmt) + ' Ks at ' + newRate + '%',
+        rateChangeShow: payValid && newRate !== rate,
+        rateChangeText: 'The new amount is ' + bandSentence(newRate) + ', so the rate goes ' + (newRate > rate ? 'up' : 'down') + ' from ' + rate + '% to ' + newRate + '%.',
+        confirmTitle: 'Collect ' + totalText + ' Ks from ' + L.name + '?',
+        confirmSub: confirmSub,
+        onYes: onYes
+      };
+    }
+
+    const tray = s.tray.map((t) => {
+      const asking = s.ask === t.id;
+      return {
+        num: t.num,
+        name: t.name,
+        code: t.code,
+        typeLabel: TYPES[t.type].label,
+        typeBg: TYPES[t.type].bg,
+        typeFg: TYPES[t.type].fg,
+        first: t.first,
+        write: t.write,
+        bg: t.fresh ? tint : '#FFFFFF',
+        border: t.fresh ? '2px solid ' + accent : '1px solid #DDE2E8',
+        asking: asking,
+        notAsking: !asking,
+        ask: () => set({ ask: t.id }),
+        cancel: () => set({ ask: null }),
+        giveBack: () => {
+          const loans = t.loanId
+            ? s.loans.map((l) => (l.id !== t.loanId ? l : Object.assign({}, l, { history: l.history.map((h) => Object.assign({}, h, { pending: false })) })))
+            : s.loans;
+          set({ tray: s.tray.filter((x) => x.id !== t.id), loans: loans, ask: null });
+        }
+      };
+    });
+
+    const hasSel = !!L;
+    const inDone = s.stage === 'done' && !!s.done;
+    const seg = (a) => (s.action === a ? { bg: accent, fg: '#FFFFFF' } : { bg: 'transparent', fg: '#3B4453' });
+    const setAction = (a) => () => set({ action: a, stage: 'review', renewPick: 'all' });
+    const emptyDone = { title: '', collected: '', isRedeem: false, isUpdate: false, code: '', desc: '', num: '', write: '' };
+
+    return {
+      accent: accent,
+      tint: tint,
+      todayLong: 'Wed 21 Oct 2026',
+      todayText: fmtDate(TODAY),
+
+      trayCount: s.tray.length,
+      trayEmpty: s.tray.length === 0,
+      trayHas: s.tray.length > 0,
+      trayBadgeBg: s.tray.length ? '#7A3A05' : '#ECEEF1',
+      trayBadgeFg: s.tray.length ? '#FFFFFF' : '#3B4453',
+      tray: tray,
+
+      dateText: s.dateText,
+      amountText: s.amountText,
+      onDate: onDate,
+      onAmount: onAmount,
+      onSearch: onSearch,
+      showPrompt: !q,
+      showNoMatch: !!q && !match,
+      showResults: showResults,
+      noMatchText: noMatchText,
+      matchText: s.loans.length + ' loans match ' + qDate + ' · ' + money(qAmt),
+      results: results,
+
+      noSel: !hasSel,
+      hasSel: hasSel,
+      showSelDone: hasSel && L.status === 'done' && !inDone,
+      showCollect: hasSel && L.status === 'active' && !inDone,
+      sel: sel,
+      segRedeem: seg('redeem'),
+      segRenew: seg('renew'),
+      segPartial: seg('partial'),
+      setRedeem: setAction('redeem'),
+      setRenew: setAction('renew'),
+      setPartial: setAction('partial'),
+      isRedeem: s.action === 'redeem',
+      isRenew: s.action === 'renew',
+      isPartial: s.action === 'partial',
+      isUpdate: s.action !== 'redeem',
+      inReview: s.stage === 'review',
+      inConfirm: s.stage === 'confirm',
+      inDone: inDone,
+      done: s.done || emptyDone,
+
+      totalText: v.totalText,
+      afterText: v.afterText,
+      collectLabel: v.collectLabel,
+      collectDisabled: v.collectDisabled,
+      btnBg: v.collectDisabled ? '#8A93A1' : accent,
+      interestText: v.interestText,
+      formula: v.formula,
+      roundedText: v.roundedText,
+      roundLabel: v.roundLabel,
+      roundTotal: v.roundTotal,
+      roundBg: v.roundBg,
+      roundFg: v.roundFg,
+      renewOptions: v.renewOptions,
+      renewNote: v.renewNote,
+      newDateText: v.newDateText,
+      newDateWhy: v.newDateWhy,
+      payStr: v.payStr,
+      onPay: v.onPay,
+      payErrShow: v.payErrShow,
+      payErrText: v.payErrText,
+      payOk: v.payOk,
+      newAmtText: v.newAmtText,
+      rateChangeShow: v.rateChangeShow,
+      rateChangeText: v.rateChangeText,
+      confirmTitle: v.confirmTitle,
+      confirmSub: v.confirmSub,
+      onCollect: () => set({ stage: 'confirm' }),
+      onBack: () => set({ stage: 'review' }),
+      onYes: v.onYes,
+      onNext: () => set({ selectedId: null, stage: 'review', action: 'redeem', renewPick: 'all', dateText: '', amountText: '', query: null, done: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

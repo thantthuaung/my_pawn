@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F3F4F6}
+a{color:#1B4AA8}a:hover{color:#123A85}
+*{box-sizing:border-box}
+button,input,select,textarea{font-family:inherit}
+input:focus,select:focus,textarea:focus{outline:3px solid #9DB6F0;outline-offset:1px}
+button:focus-visible,a:focus-visible{outline:3px solid #9DB6F0;outline-offset:2px}
+button:disabled{cursor:not-allowed}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F3F4F6; color: #141821; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE2E8">
+<div style="max-width: 1440px; margin: 0 auto; padding: 12px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
+<div style="display: flex; align-items: center; gap: 12px; margin-right: 8px">
+<div style="width: 40px; height: 40px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="6"></circle><path d="M9 3h6l-3 5z"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column">
+<span style="font-size: 17px; font-weight: 700; line-height: 1.2">[Shop name]</span>
+<span style="font-size: 13px; color: #566070">Pawn counter</span>
+</div>
+</div>
+<nav aria-label="Sections" style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto">
+<a href="Main.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">Counter</a>
+<a href="NightEntry.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Night entry</a>
+<a href="Reports.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Reports</a>
+<a href="Admin.dc.html" aria-current="page" style="height: 44px; padding: 0 18px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Admin</a>
+</nav>
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="font-size: 15px; color: #3B4453; font-weight: 500">Wed 21 Oct 2026</span>
+<sc-if value="{{unlocked}}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{onLock}}" style="height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Lock</button>
+</sc-if>
+</div>
+</div>
+</header>
+
+<sc-if value="{{locked}}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 1440px; margin: 0 auto; padding: 72px 32px; display: flex; justify-content: center">
+<form onSubmit="{{onUnlock}}" style="width: 100%; max-width: 420px; background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 16px">
+<div style="width: 56px; height: 56px; border-radius: 14px; background: {{tint}}; color: {{accent}}; display: flex; align-items: center; justify-content: center">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+</div>
+<h1 style="margin: 0; font-size: 24px; font-weight: 700">Admin is locked</h1>
+<p style="margin: 0; font-size: 16px; color: #566070">Enter the password to open it.</p>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ad-pw" style="font-size: 14px; font-weight: 600; color: #3B4453">Password</label>
+<input id="ad-pw" type="password" value="{{pw}}" onChange="{{onPw}}" style="height: 52px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 18px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<sc-if value="{{pwError}}" hint-placeholder-val="{{ false }}">
+<span role="alert" style="font-size: 14px; font-weight: 600; color: #B42318">Type the password first.</span>
+</sc-if>
+<button type="submit" style="height: 52px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Unlock</button>
+</form>
+</main>
+</sc-if>
+
+<sc-if value="{{unlocked}}" hint-placeholder-val="{{ true }}">
+<main style="max-width: 1440px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 700">Admin</h1>
+<p style="margin: 0; font-size: 16px; color: #566070">Every change made here is saved in the change log, with the reason.</p>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
+
+<nav aria-label="Admin tools" style="flex: 1 1 240px; max-width: 300px; background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="6">
+<button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="text-align: left; border: none; border-radius: 10px; padding: 12px 14px; background: {{t.bg}}; color: {{t.fg}}; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 16px; font-weight: 600">{{t.label}}</span>
+<span style="font-size: 13px; color: {{t.sub}}">{{t.desc}}</span>
+</span>
+<sc-if value="{{t.hasBadge}}" hint-placeholder-val="{{ false }}">
+<span style="min-width: 28px; height: 28px; padding: 0 8px; border-radius: 999px; background: #FDF1E3; color: #7A3A05; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{t.badge}}</span>
+</sc-if>
+</button>
+</sc-for>
+</nav>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<sc-if value="{{tabEdit}}" hint-placeholder-val="{{ true }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Edit a loan</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end">
+<div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 6px">
+<label for="ad-q" style="font-size: 14px; font-weight: 600; color: #3B4453">Search by name, address or item code</label>
+<input id="ad-q" type="text" value="{{q}}" onChange="{{onQ}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+</div>
+<sc-if value="{{editMatch}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px; border-radius: 12px; border: 2px solid {{accent}}; background: {{tint}}">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 16px; font-weight: 700">Daw Hnin Wai · C-07</span>
+<span style="font-size: 14px; color: #3B4453">56 Bogyoke Road, Pabedan · pawned 10 Sep 2026 · 455,000</span>
+</div>
+<span style="font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #E3ECFB; color: #1B4AA8">Active</span>
+</div>
+</sc-if>
+<sc-if value="{{editNoMatch}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 15px; color: #566070">No loan matches. Try part of a name, the street, or the box code.</p>
+</sc-if>
+</section>
+
+<sc-if value="{{editMatch}}" hint-placeholder-val="{{ true }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px">
+<div style="background: #F6F7F9; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Original (on the receipt)</span>
+<span style="font-size: 16px; font-weight: 700">10 Sep 2026 · 455,000</span>
+</div>
+<div style="background: #F6F7F9; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Counting from</span>
+<span style="font-size: 16px; font-weight: 700">25 Sep 2026</span>
+</div>
+<div style="background: #F6F7F9; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Rate</span>
+<span style="font-size: 16px; font-weight: 700">{{editRate}}</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 16px">
+<sc-for list="{{fields}}" as="f" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="{{f.id}}" style="font-size: 14px; font-weight: 600; color: #3B4453">{{f.label}}</label>
+<input id="{{f.id}}" type="text" value="{{f.value}}" onChange="{{f.onChange}}" style="height: 50px; padding: 0 14px; border: {{f.border}}; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+</sc-for>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ad-status" style="font-size: 14px; font-weight: 600; color: #3B4453">Status</label>
+<select id="ad-status" value="{{status}}" onChange="{{onStatus}}" style="height: 50px; padding: 0 12px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+<option value="Active">Active</option>
+<option value="Done">Done</option>
+<option value="Forfeited">Forfeited</option>
+</select>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ad-reason" style="font-size: 14px; font-weight: 600; color: #3B4453">Reason for this change (required)</label>
+<textarea id="ad-reason" rows="2" value="{{reason}}" onChange="{{onReason}}" placeholder="e.g. Address typed short at night entry" style="padding: 12px 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 16px; color: #141821; background: #FFFFFF; width: 100%; resize: vertical"></textarea>
+</div>
+<sc-if value="{{editMsgShow}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">{{editMsg}}</div>
+</sc-if>
+<sc-if value="{{editSaved}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="padding: 12px 14px; border-radius: 10px; background: #EAF5EF; color: #145A3A; font-size: 15px; font-weight: 600">Saved. The change is in the change log.</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" onClick="{{onSaveEdit}}" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Save changes</button>
+<button type="button" onClick="{{onUndo}}" style="height: 52px; padding: 0 20px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Undo my edits</button>
+</div>
+</section>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{tabLost}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Lost receipt</h2>
+<p style="margin: 0; font-size: 15px; color: #566070">Check the customer against the book first. Then mark the loan so the counter knows it is handled by hand.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ad-lost-q" style="font-size: 14px; font-weight: 600; color: #3B4453">Search by name, address or item code</label>
+<input id="ad-lost-q" type="text" value="{{lostQ}}" onChange="{{onLostQ}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<sc-if value="{{lostMatch}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px; border-radius: 12px; border: 2px solid {{accent}}; background: {{tint}}">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 16px; font-weight: 700">U Win Htut · B-11</span>
+<span style="font-size: 14px; color: #3B4453">34 Pyay Road, Kamayut · pawned 12 Oct 2026 · 300,000 · Gold ring · 5 pè</span>
+</div>
+<span style="font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: {{lostChipBg}}; color: {{lostChipFg}}">{{lostChip}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ad-lost-note" style="font-size: 14px; font-weight: 600; color: #3B4453">How did you check it is them? (required)</label>
+<textarea id="ad-lost-note" rows="3" value="{{lostNote}}" onChange="{{onLostNote}}" placeholder="e.g. Matched name, address and item description in the book" style="padding: 12px 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 16px; color: #141821; background: #FFFFFF; width: 100%; resize: vertical"></textarea>
+</div>
+<sc-if value="{{lostErr}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">Write how you checked the customer first.</div>
+</sc-if>
+<sc-if value="{{lostDone}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="padding: 12px 14px; border-radius: 10px; background: #EAF5EF; color: #145A3A; font-size: 15px; font-weight: 600">Marked. The counter will show “Receipt lost” for this loan, and your note is in the change log.</div>
+</sc-if>
+<div>
+<button type="button" onClick="{{onMarkLost}}" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Mark receipt as lost</button>
+</div>
+</sc-if>
+<sc-if value="{{lostNoMatch}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 15px; color: #566070">No loan matches. Try part of a name, the street, or the box code.</p>
+</sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{tabForfeit}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Forfeit items</h2>
+<p style="margin: 0; font-size: 15px; color: #566070">These loans are past their 1-year date. Once forfeited, the item belongs to the shop.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{forfeitRows}}" as="x" hint-placeholder-count="2">
+<label style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 12px; border: 1px solid #DDE2E8; background: #FFFFFF; cursor: pointer">
+<input type="checkbox" checked="{{x.checked}}" disabled="{{x.locked}}" onChange="{{x.toggle}}" style="width: 22px; height: 22px; flex: none; accent-color: {{accent}}">
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0">
+<span style="font-size: 16px; font-weight: 700">{{x.name}} · {{x.code}}</span>
+<span style="font-size: 14px; color: #3B4453">{{x.detail}}</span>
+</span>
+<span style="font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: {{x.chipBg}}; color: {{x.chipFg}}">{{x.chip}}</span>
+</label>
+</sc-for>
+</div>
+<sc-if value="{{forfeitDone}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="padding: 12px 14px; border-radius: 10px; background: #EAF5EF; color: #145A3A; font-size: 15px; font-weight: 600">{{forfeitDoneText}}</div>
+</sc-if>
+<sc-if value="{{forfeitOpen}}" hint-placeholder-val="{{ true }}">
+<div>
+<button type="button" onClick="{{onForfeit}}" disabled="{{forfeitDisabled}}" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{forfeitBg}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">{{forfeitLabel}}</button>
+</div>
+</sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{tabRates}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Rates</h2>
+<p style="margin: 0; font-size: 15px; color: #566070">Monthly interest, set by the loan amount.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; max-width: 560px">
+<sc-for list="{{rateRows}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-radius: 12px; background: #F6F7F9">
+<label for="{{r.id}}" style="font-size: 16px; font-weight: 600">{{r.band}}</label>
+<div style="display: flex; align-items: stretch; width: 140px; border: 1px solid #C9D0DA; border-radius: 10px; overflow: hidden; background: #FFFFFF">
+<input id="{{r.id}}" type="text" value="{{r.value}}" onChange="{{r.onChange}}" style="flex: 1 1 auto; min-width: 0; height: 46px; padding: 0 12px; border: none; font-size: 18px; font-weight: 700; color: #141821; background: transparent; text-align: right">
+<span style="display: flex; align-items: center; padding: 0 12px; background: #F3F4F6; color: #3B4453; font-weight: 600; border-left: 1px solid #DDE2E8">%</span>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="padding: 12px 14px; border-radius: 10px; background: #FDF1E3; color: #7A3A05; font-size: 15px; font-weight: 600; max-width: 560px">New rates apply to new loans only. Loans already saved keep the rate they were given.</div>
+<div style="padding: 14px 16px; border-radius: 12px; background: #F6F7F9; max-width: 560px; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 16px; font-weight: 700">Rounding</span>
+<span style="font-size: 15px; color: #3B4453">Interest is rounded to the nearest 500 Ks. Under 250 rounds down, 250 and up rounds up to 500. Under 750 rounds down to 500, 750 and up rounds up to the next 1,000.</span>
+</div>
+<sc-if value="{{ratesSaved}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="padding: 12px 14px; border-radius: 10px; background: #EAF5EF; color: #145A3A; font-size: 15px; font-weight: 600; max-width: 560px">Saved. New loans use these rates from now on.</div>
+</sc-if>
+<div>
+<button type="button" onClick="{{onSaveRates}}" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Save rates</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{tabBackup}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Backup</h2>
+<p style="margin: 0; font-size: 15px; color: #566070">Back up every night after entry. All the shop's records are in one file.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px">
+<div style="background: #F6F7F9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Last backup</span>
+<span style="font-size: 16px; font-weight: 700">{{lastBackup}}</span>
+<span style="font-size: 14px; color: #3B4453">{{lastBackupFile}}</span>
+</div>
+<div style="background: #F6F7F9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">Backup folder</span>
+<span style="font-size: 16px; font-weight: 700">E:\PawnShopBackup</span>
+<span style="font-size: 14px; color: #3B4453">USB drive</span>
+</div>
+</div>
+<sc-if value="{{backupDone}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="padding: 12px 14px; border-radius: 10px; background: #EAF5EF; color: #145A3A; font-size: 15px; font-weight: 600">Backup saved to the USB drive.</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" onClick="{{onBackup}}" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Back up now</button>
+<button type="button" style="height: 52px; padding: 0 20px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Change folder</button>
+</div>
+<div style="margin-top: 8px; padding: 18px; border-radius: 12px; border: 1px solid #F3C3BE; background: #FEF3F2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 16px; font-weight: 700; color: #912018">Restore from a backup</span>
+<span style="font-size: 14px; color: #6E1A13">Replaces all current records with the backup file. Back up first.</span>
+</div>
+<button type="button" style="height: 48px; padding: 0 18px; border-radius: 10px; border: 1px solid #B42318; background: #FFFFFF; color: #B42318; font-size: 16px; font-weight: 600; cursor: pointer">Choose backup file…</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{tabLog}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Change log</h2>
+<p style="margin: 0; font-size: 15px; color: #566070">Every change made in Admin, newest first. Entries cannot be edited or deleted.</p>
+</div>
+<div style="overflow-x: auto; border: 1px solid #EEF0F3; border-radius: 12px">
+<div role="table" aria-label="Change log" style="min-width: 900px">
+<div role="row" style="display: grid; grid-template-columns: 170px minmax(170px, 1.1fr) 140px minmax(220px, 1.5fr) minmax(220px, 1.5fr); background: #F6F7F9; font-size: 13px; font-weight: 600; color: #566070">
+<span role="columnheader" style="padding: 12px 14px">When</span>
+<span role="columnheader" style="padding: 12px 14px">Loan</span>
+<span role="columnheader" style="padding: 12px 14px">What changed</span>
+<span role="columnheader" style="padding: 12px 14px">Before → after</span>
+<span role="columnheader" style="padding: 12px 14px">Reason</span>
+</div>
+<sc-for list="{{log}}" as="l" hint-placeholder-count="4">
+<div role="row" style="display: grid; grid-template-columns: 170px minmax(170px, 1.1fr) 140px minmax(220px, 1.5fr) minmax(220px, 1.5fr); border-top: 1px solid #EEF0F3; font-size: 15px; background: {{l.bg}}">
+<span role="cell" style="padding: 12px 14px; color: #3B4453">{{l.when}}</span>
+<span role="cell" style="padding: 12px 14px; font-weight: 600">{{l.loan}}</span>
+<span role="cell" style="padding: 12px 14px">{{l.what}}</span>
+<span role="cell" style="padding: 12px 14px">{{l.change}}</span>
+<span role="cell" style="padding: 12px 14px; color: #3B4453">{{l.reason}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+</sc-if>
+
+</div>
+</div>
+
+</main>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#16233F","options":["#16233F","#0F5B4A","#7A3E00","#1E4FAF"]},"startLocked":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":1100}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      locked: !!props.startLocked,
+      pw: '',
+      pwError: false,
+      tab: 'edit',
+      q: 'Hnin',
+      form: { code: 'C-07', name: 'Daw Hnin Wai', address: '56 Bogyoke Road, Pabedan', current: '215,000', desc: 'Gold chain · 8 pè' },
+      status: 'Active',
+      reason: '',
+      editMsg: '',
+      editSaved: false,
+      lostQ: 'Win Htut',
+      lostNote: '',
+      lostErr: false,
+      lostDone: false,
+      picks: { B07: true, A14: true },
+      forfeitDone: false,
+      rates: { r3: '3', r25: '2.5' },
+      ratesSaved: false,
+      backupDone: false,
+      log: [
+        { when: '21 Oct 2026 · 9:15 PM', loan: 'C-07 · Daw Hnin Wai', what: 'Address', change: '56 Bogyoke Rd → 56 Bogyoke Road, Pabedan', reason: 'Typed short at night entry', fresh: false },
+        { when: '19 Oct 2026 · 8:40 PM', loan: 'A-27 · Daw Thin Thin', what: 'Receipt lost', change: 'No → Yes', reason: 'Matched name, address and item in the book', fresh: false },
+        { when: '18 Oct 2026 · 7:05 PM', loan: 'A-02 · U Hla Maung', what: 'Status', change: 'Active → Forfeited', reason: 'Past the 1-year date', fresh: false },
+        { when: '15 Oct 2026 · 8:20 PM', loan: 'B-09 · Ma Nwe Ni', what: 'Current amount', change: '400,000 → 350,000', reason: 'Partial payment typed wrong at the counter', fresh: false }
+      ]
+    };
+  }
+
+  componentDidUpdate(prev) {
+    if (prev.startLocked !== this.props.startLocked) {
+      this.setState({ locked: !!this.props.startLocked, pw: '', pwError: false });
+    }
+  }
+
+  renderVals() {
+    const accent = this.props.accent ?? '#16233F';
+    const tint = 'color-mix(in srgb, ' + accent + ' 8%, #FFFFFF)';
+    const s = this.state;
+    const set = (o) => this.setState(o);
+    const NOW = '21 Oct 2026 · just now';
+
+    const parseAmt = (v) => {
+      const d = String(v || '').replace(/\D/g, '');
+      return d ? parseInt(d, 10) : 0;
+    };
+    const fmtTyped = (v) => {
+      const d = String(v || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      return d ? Number(d).toLocaleString('en-US') : '';
+    };
+    const rateFor = (a) => (a <= 2000000 ? 3 : 2.5);
+    const addLog = (rows) => rows.map((r) => Object.assign({ when: NOW, fresh: true }, r)).concat(s.log);
+
+    const FORFEIT = [
+      { key: 'B07', name: 'Ko Min Thu', code: 'B-07', detail: '120,000 Ks · 1-year date was 3 Oct 2026 (18 days ago)' },
+      { key: 'A14', name: 'Daw Aye Aye', code: 'A-14', detail: '90,000 Ks · 1-year date was 19 Oct 2026 (2 days ago)' }
+    ];
+    const pickedCount = FORFEIT.filter((f) => s.picks[f.key]).length;
+    const forfeitLeft = s.forfeitDone ? 0 : FORFEIT.length;
+
+    const TABS = [
+      { key: 'edit', label: 'Edit a loan', desc: 'Fix any detail' },
+      { key: 'lost', label: 'Lost receipt', desc: 'Mark it and add a note' },
+      { key: 'forfeit', label: 'Forfeit items', desc: 'Past the 1-year date', badge: forfeitLeft },
+      { key: 'rates', label: 'Rates', desc: 'For new loans' },
+      { key: 'backup', label: 'Backup', desc: 'Save or restore records' },
+      { key: 'log', label: 'Change log', desc: 'Every admin change' }
+    ];
+    const tabs = TABS.map((t) => {
+      const on = s.tab === t.key;
+      return {
+        label: t.label,
+        desc: t.desc,
+        on: on,
+        bg: on ? accent : 'transparent',
+        fg: on ? '#FFFFFF' : '#141821',
+        sub: on ? '#E6E9F0' : '#566070',
+        hasBadge: !!t.badge,
+        badge: t.badge || '',
+        pick: () => set({ tab: t.key })
+      };
+    });
+
+    const ORIG = { code: 'C-07', name: 'Daw Hnin Wai', address: '56 Bogyoke Road, Pabedan', current: '215,000', desc: 'Gold chain · 8 pè' };
+    const DEFS = [
+      { key: 'code', label: 'Item code (box)' },
+      { key: 'name', label: 'Name' },
+      { key: 'address', label: 'Address' },
+      { key: 'current', label: 'Current amount (Ks)' },
+      { key: 'desc', label: 'Description and weight' }
+    ];
+    const fields = DEFS.map((d) => ({
+      id: 'ad-' + d.key,
+      label: d.label,
+      value: s.form[d.key],
+      border: s.form[d.key] !== ORIG[d.key] ? '2px solid ' + accent : '1px solid #C9D0DA',
+      onChange: (e) => {
+        const f = Object.assign({}, s.form);
+        const raw = e.target.value;
+        f[d.key] = d.key === 'current' ? fmtTyped(raw) : (d.key === 'code' ? raw.toUpperCase() : raw);
+        set({ form: f, editSaved: false, editMsg: '' });
+      }
+    }));
+    const currentAmt = parseAmt(s.form.current);
+    const editRate = currentAmt ? rateFor(currentAmt) + '% · set from the current amount' : 'Type the current amount';
+
+    const onSaveEdit = () => {
+      const changed = DEFS.filter((d) => s.form[d.key] !== ORIG[d.key]).map((d) => ({ what: d.label, change: ORIG[d.key] + ' → ' + s.form[d.key] }));
+      if (s.status !== 'Active') changed.push({ what: 'Status', change: 'Active → ' + s.status });
+      if (!changed.length) {
+        set({ editMsg: 'Nothing has changed yet.', editSaved: false });
+        return;
+      }
+      if (!s.reason.trim()) {
+        set({ editMsg: 'Type the reason for this change.', editSaved: false });
+        return;
+      }
+      const loan = s.form.code + ' · ' + s.form.name;
+      set({
+        log: addLog(changed.map((c) => ({ loan: loan, what: c.what, change: c.change, reason: s.reason.trim() }))),
+        editSaved: true,
+        editMsg: '',
+        reason: ''
+      });
+    };
+
+    const editMatch = /hnin|c-07|bogyoke/i.test(s.q.trim()) && !!s.q.trim();
+    const lostMatch = /win|htut|b-11|pyay/i.test(s.lostQ.trim()) && !!s.lostQ.trim();
+
+    const forfeitRows = FORFEIT.map((f) => {
+      const done = s.forfeitDone && s.picks[f.key];
+      return {
+        name: f.name,
+        code: f.code,
+        detail: f.detail,
+        checked: !!s.picks[f.key],
+        locked: s.forfeitDone,
+        chip: done ? 'Forfeited' : 'Past date',
+        chipBg: done ? '#ECEEF1' : '#FEF3F2',
+        chipFg: done ? '#3B4453' : '#912018',
+        toggle: () => {
+          const p = Object.assign({}, s.picks);
+          p[f.key] = !p[f.key];
+          set({ picks: p });
+        }
+      };
+    });
+
+    const RATE_DEFS = [
+      { key: 'r3', band: '2,000,000 or less' },
+      { key: 'r25', band: 'Over 2,000,000' }
+    ];
+    const rateRows = RATE_DEFS.map((r) => ({
+      id: 'ad-rate-' + r.key,
+      band: r.band,
+      value: s.rates[r.key],
+      onChange: (e) => {
+        const next = Object.assign({}, s.rates);
+        next[r.key] = e.target.value.replace(/[^0-9.]/g, '');
+        set({ rates: next, ratesSaved: false });
+      }
+    }));
+
+    return {
+      accent: accent,
+      tint: tint,
+      locked: s.locked,
+      unlocked: !s.locked,
+      pw: s.pw,
+      pwError: s.pwError,
+      onPw: (e) => set({ pw: e.target.value, pwError: false }),
+      onUnlock: (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        if (!s.pw.trim()) set({ pwError: true });
+        else set({ locked: false, pw: '', pwError: false });
+      },
+      onLock: () => set({ locked: true, pw: '', pwError: false }),
+
+      tabs: tabs,
+      tabEdit: s.tab === 'edit',
+      tabLost: s.tab === 'lost',
+      tabForfeit: s.tab === 'forfeit',
+      tabRates: s.tab === 'rates',
+      tabBackup: s.tab === 'backup',
+      tabLog: s.tab === 'log',
+
+      q: s.q,
+      onQ: (e) => set({ q: e.target.value }),
+      editMatch: editMatch,
+      editNoMatch: !editMatch,
+      fields: fields,
+      editRate: editRate,
+      status: s.status,
+      onStatus: (e) => set({ status: e.target.value, editSaved: false, editMsg: '' }),
+      reason: s.reason,
+      onReason: (e) => set({ reason: e.target.value, editMsg: '' }),
+      editMsgShow: !!s.editMsg,
+      editMsg: s.editMsg,
+      editSaved: s.editSaved,
+      onSaveEdit: onSaveEdit,
+      onUndo: () => set({ form: Object.assign({}, ORIG), status: 'Active', reason: '', editMsg: '', editSaved: false }),
+
+      lostQ: s.lostQ,
+      onLostQ: (e) => set({ lostQ: e.target.value }),
+      lostMatch: lostMatch,
+      lostNoMatch: !lostMatch,
+      lostNote: s.lostNote,
+      onLostNote: (e) => set({ lostNote: e.target.value, lostErr: false }),
+      lostErr: s.lostErr,
+      lostDone: s.lostDone,
+      lostChip: s.lostDone ? 'Receipt lost' : 'Active',
+      lostChipBg: s.lostDone ? '#FDF1E3' : '#E3ECFB',
+      lostChipFg: s.lostDone ? '#7A3A05' : '#1B4AA8',
+      onMarkLost: () => {
+        if (s.lostDone) return;
+        if (!s.lostNote.trim()) {
+          set({ lostErr: true });
+          return;
+        }
+        set({ lostDone: true, lostErr: false, log: addLog([ { loan: 'B-11 · U Win Htut', what: 'Receipt lost', change: 'No → Yes', reason: s.lostNote.trim() } ]) });
+      },
+
+      forfeitRows: forfeitRows,
+      forfeitDone: s.forfeitDone,
+      forfeitOpen: !s.forfeitDone,
+      forfeitDoneText: 'Marked ' + pickedCount + (pickedCount === 1 ? ' item' : ' items') + ' as forfeited. They are in the change log.',
+      forfeitLabel: pickedCount ? 'Mark ' + pickedCount + (pickedCount === 1 ? ' item' : ' items') + ' as forfeited' : 'Tick the items to forfeit',
+      forfeitDisabled: pickedCount === 0,
+      forfeitBg: pickedCount ? accent : '#8A93A1',
+      onForfeit: () => {
+        const rows = FORFEIT.filter((f) => s.picks[f.key]).map((f) => ({ loan: f.code + ' · ' + f.name, what: 'Status', change: 'Active → Forfeited', reason: 'Past the 1-year date' }));
+        if (!rows.length) return;
+        set({ forfeitDone: true, log: addLog(rows) });
+      },
+
+      rateRows: rateRows,
+      ratesSaved: s.ratesSaved,
+      onSaveRates: () => set({
+        ratesSaved: true,
+        log: addLog([ { loan: 'All new loans', what: 'Rates', change: '3% / 2.5% → ' + s.rates.r3 + '% / ' + s.rates.r25 + '%', reason: 'Rates updated in Admin' } ])
+      }),
+
+      backupDone: s.backupDone,
+      lastBackup: s.backupDone ? 'Wed 21 Oct 2026 · just now' : 'Tue 20 Oct 2026 · 9:42 PM',
+      lastBackupFile: s.backupDone ? 'pawnshop_2026-10-21.db' : 'pawnshop_2026-10-20.db',
+      onBackup: () => set({ backupDone: true }),
+
+      log: s.log.map((l) => ({ when: l.when, loan: l.loan, what: l.what, change: l.change, reason: l.reason, bg: l.fresh ? '#EAF5EF' : '#FFFFFF' }))
+    };
+  }
+}
+</script>
+</body>
+</html>
