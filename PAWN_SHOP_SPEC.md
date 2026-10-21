@@ -1,0 +1,482 @@
+# Pawn Shop Counter App: Build Instructions
+
+You are helping me build a desktop app for a small pawn shop in Myanmar. This file is the full specification. Read all of it before writing any code.
+
+## 0. How to work with me
+
+- I am a student developer. I write code on a **Mac in VS Code**, but the app will run on a **Windows PC** in the shop. Everything must work on both.
+- Build in the **phases in section 9**. After each phase: run the tests, show me the results, explain in plain English what you built and how I can try it, then **stop and wait** for me before starting the next phase.
+- The business rules in section 3 come from the shop owner. **Do not change or "improve" them.** If a rule is unclear, or two rules conflict, ask me instead of guessing.
+- Keep it simple: no web server, no internet, no user accounts, no cloud. One desktop program and one database file.
+- Put all money calculations in one pure Python module with no Qt imports, so they can be tested on their own.
+
+## 1. What the shop does today
+
+1. A customer brings gold. Staff weigh it and agree on a loan amount.
+2. Staff hand-write a paper receipt: item description with weight, date and amount. The customer's name and address are taken for checking but are **not** written on the receipt.
+3. At night, staff type the day's loans into the system.
+4. When the customer comes back with the receipt, staff look the loan up by the date and amount on the receipt, ask for the name and address to confirm, and calculate what to collect.
+5. The customer can **redeem** (pay everything and take the item), **renew** (pay interest only) or make a **partial payment** (pay interest plus part of the loan).
+6. **Only the boss may write on the paper receipt.** Staff never write on it.
+
+## 2. Tech stack
+
+- Python 3.12 (same version on Mac and Windows).
+- **PySide6** (Qt Widgets) for the interface, styled with one Qt stylesheet (`theme.qss`).
+- **SQLite** through the standard `sqlite3` module. One database file.
+- `decimal.Decimal` for every money calculation. Never use float for money.
+- `openpyxl` for Excel export.
+- `pytest` for tests.
+- `pathlib` for every file path. Never hard-code `/` or `\`.
+- PyInstaller for the Windows `.exe`. This must be built **on Windows**, not on the Mac.
+
+Suggested layout:
+
+```
+pawnshop/
+  app.py              # entry point
+  calc.py             # all business rules, pure functions, no Qt
+  db.py               # connection, schema, migrations
+  repo.py             # read/write loans, transactions, write jobs, audit log
+  backup.py
+  export.py           # Excel
+  security.py         # password hashing
+  ui/
+    theme.qss
+    main_window.py
+    counter.py
+    boss_screen.py
+    night_entry.py
+    reports.py
+    admin.py
+    widgets.py        # money input, status chips, cards, confirm panel
+tests/
+  test_calc.py
+  test_repo.py
+scripts/
+  seed_sample_data.py
+requirements.txt
+README.md
+```
+
+## 3. Business rules (exact)
+
+### 3.1 Money and rates
+
+- Currency is kyat (Ks). Show amounts with thousands separators, e.g. `455,000`.
+- Monthly interest rate depends on the loan's **current amount**:
+  - amount **≤ 2,000,000** → **3%** per month
+  - amount **> 2,000,000** → **2.5%** per month
+  - Exactly 2,000,000 is 3%.
+- The two rates and the 2,000,000 threshold are settings the owner can change in Admin.
+- Each loan stores the rate it was given. Changing the settings only affects new loans and new partial payments, never past transactions.
+- After a partial payment, the rate is picked again from the new amount. Example: 2,400,000 at 2.5% pays off 500,000 → 1,900,000 at 3%.
+
+### 3.2 Counting time
+
+Time is counted from the loan's **start date**:
+- the pawn date for a new loan,
+- the new date after a renewal (see 3.5),
+- today after a partial payment.
+
+Months follow the calendar.
+- `add_months(start, n)` keeps the same day of the month, moved back to the last day of the month if that month is shorter.
+- Always count from the start date itself, not by chaining months: 31 Jan + 1 = 28/29 Feb, 31 Jan + 2 = 31 Mar.
+
+To work out the months owed on date `today`:
+1. If `today < start` (paid ahead, see 3.7): months owed = **0**.
+2. `m` = the largest whole number of months with `add_months(start, m) <= today`.
+3. `leftover` = days from `add_months(start, m)` to `today`.
+4. If `m == 0` (including the same day): months owed = **1**. The first month is always charged in full.
+5. Otherwise, add to `m`:
+   - leftover 0–1 days → **0** (free)
+   - leftover 2–10 days → **0.5**
+   - leftover 11 or more days → **1**
+
+The screen shows the reason in words, e.g. "Leftover 11 or more days count as a full month."
+
+### 3.3 Interest and rounding
+
+- Exact interest = current amount × rate% × months.
+- Collected interest is the exact interest **rounded to the nearest 500 Ks**. Take the part below 1,000:
+  - under 250 → round down to the thousand
+  - 250 up to under 500 → round up to 500
+  - 500 up to under 750 → round down to 500
+  - 750 and up → round up to the next thousand
+- Only the interest is rounded. The loan amount is not.
+- The screen must always show the exact interest, the rounded interest, and the difference, e.g. "Rounded up 200" or "Rounded down 150". All three are saved with the transaction.
+
+### 3.4 Redeem
+
+- Collect current amount + rounded interest.
+- The loan becomes **Done**, with done date = today.
+- Show the item code very large so staff can fetch the item from its box.
+- Staff keep the receipt. Nothing is written on paper, so staff can do this alone.
+
+### 3.5 Renew
+
+- The customer pays interest only. The loan amount stays the same.
+- The customer may renew for **all** the months owed, or for **only some whole months** (1, 2, 3…, never 1½). Offer:
+  - one button for each whole month from 1 up to (months owed − anything less than a full month), and
+  - an **All** option.
+  - If months owed is a whole number, the last whole month is the "All" option.
+  - Example: 2 months owed → buttons "1 month" and "2 months · all". 1½ months owed → "1 month" and "All 1½ months".
+- **New start date:**
+  - When the months paid are whole (including "All" when months owed is whole) → `add_months(old start, months paid)`. This can be later than today.
+  - When the months paid include a half month ("All 1½") → **today**.
+- The first-month-full rule applies again from the new date.
+- The receipt now needs a new line, written by the boss (3.9).
+
+### 3.6 Partial payment
+
+- The customer pays the full rounded interest owed plus some of the loan (more than 0, less than the current amount; for the whole amount, use Redeem).
+- New amount = current amount − amount paid off. The rate is picked again (3.1).
+- New start date = **today**.
+- The receipt now needs a new line, written by the boss (3.9).
+
+### 3.7 Paid ahead
+
+A renewal can move the start date into the future. While `today < start date`:
+- Interest owed is **0**. Redeem collects the loan amount only.
+- Renew is disabled, with the message "Already paid until {start date}."
+- Partial payment: interest 0, and the start date stays the paid-ahead date (see section 10).
+
+From the start date on, the normal rules apply again.
+
+### 3.8 Forfeit
+
+- An item can be forfeited **one year** after the loan's current start date: `add_months(start, 12)`.
+- Renewals and partial payments move the start date, so they also move the forfeit date.
+- Forfeiting is **never automatic**. Reports and Admin list loans close to or past their forfeit date, and the boss marks them Forfeited in Admin.
+
+### 3.9 The paper receipt and the boss
+
+- The first line on the receipt (original date + original amount) **never changes**. It is how a loan is found.
+- After every renewal or partial payment, a new line must be added to the paper: **new start date · current amount**. Examples: `10 Nov 2026 · 455,000` after a renewal, `21 Oct 2026 · 115,000` after a partial payment.
+- Staff never write on the paper. The flow is:
+  1. Staff collect the money. The system saves the new date and amount **immediately** and creates a **write job**.
+  2. Staff put the receipt in the boss's tray. The screen says "Put the receipt in the boss's tray: No. {n}".
+  3. The write job appears in the "Receipts for the boss to write" list at the top of the Counter screen **and** on the boss's second monitor. Each job shows:
+     - its number
+     - customer name and item code
+     - type (Renew or Partial payment)
+     - the first line on the paper, to help pick the right receipt
+     - the line to write, in large text
+  4. The boss reads the screen and writes on the receipts. The boss never needs to touch the computer.
+  5. When the boss gives a receipt back, staff check the paper and press **Given back**. The app asks "Does the paper now end with {line}?":
+     - **Yes, given back** closes the job.
+     - **No, back to boss** keeps it open.
+- Job numbers are stable and never renumbered. Use a running number per day. Jobs from earlier days stay in the list, with their date shown, until given back.
+- While a loan has an open job, it shows the status chip "Receipt with boss", and its newest receipt line shows as "Waiting for the boss to write".
+
+## 4. Test cases (must pass in `tests/test_calc.py`)
+
+Rates:
+
+| Amount | Rate |
+|---|---|
+| 199,999 | 3% |
+| 2,000,000 | 3% |
+| 2,000,001 | 2.5% |
+| 2,400,000 | 2.5% |
+
+Months owed:
+
+| Start | Today | Months owed |
+|---|---|---|
+| 1 Oct 2026 | 1 Oct 2026 | 1 |
+| 1 Oct 2026 | 20 Oct 2026 | 1 |
+| 1 Oct 2026 | 1 Nov 2026 | 1 |
+| 1 Oct 2026 | 2 Nov 2026 | 1 |
+| 1 Oct 2026 | 3 Nov 2026 | 1.5 |
+| 1 Oct 2026 | 11 Nov 2026 | 1.5 |
+| 1 Oct 2026 | 12 Nov 2026 | 2 |
+| 10 Sep 2026 | 21 Oct 2026 | 2 |
+| 31 Jan 2027 | 28 Feb 2027 | 1 |
+| 31 Jan 2027 | 31 Mar 2027 | 2 |
+| 10 Nov 2026 | 1 Nov 2026 | 0 (paid ahead) |
+
+Rounding (exact → collected, difference):
+
+| Exact | Collected | Difference |
+|---|---|---|
+| 27,300 | 27,500 | +200 |
+| 13,650 | 13,500 | −150 |
+| 6,450 | 6,500 | +50 |
+| 6,150 | 6,000 | −150 |
+| 15,000 | 15,000 | 0 |
+| 17,062.50 | 17,000 | −62.50 |
+| 1,249 | 1,000 | |
+| 1,250 | 1,500 | |
+| 1,749 | 1,500 | |
+| 1,750 | 2,000 | |
+| 0 | 0 | |
+
+Full scenarios (today = 21 Oct 2026 unless stated):
+
+1. **Redeem:** loan 455,000, start 10 Sep 2026 → 2 months, 3%, exact 27,300, interest 27,500, **total 482,500**.
+2. **Renew all:** same loan → pay 27,500. New start **10 Nov 2026**. Paper line `10 Nov 2026 · 455,000`.
+3. **Renew 1 month:** same loan → exact 13,650, pay 13,500. New start **10 Oct 2026**.
+4. **Renew with a half month:** loan 300,000, start 1 Oct 2026, today 5 Nov 2026 → 1½ months owed.
+   - "1 month": pay 9,000, new start 1 Nov 2026.
+   - "All 1½": pay 13,500, new start 5 Nov 2026 (today).
+5. **Partial payment:** loan 215,000, start 25 Sep 2026 → 1 month, exact 6,450, interest 6,500. Pays off 100,000 → **total 106,500**. New amount 115,000 at 3%, new start 21 Oct 2026, paper line `21 Oct 2026 · 115,000`.
+6. **Partial payment crossing the threshold:** loan 2,400,000 at 2.5%, start 1 Oct 2026 → 1 month, interest 60,000. Pays off 500,000 → total 560,000. New amount 1,900,000 at **3%**.
+7. **Paid ahead:** loan 455,000, start 10 Nov 2026, today 1 Nov 2026.
+   - Redeem total 455,000 (interest 0). Renew disabled.
+   - On 12 Nov 2026: 1 month, exact 13,650, interest 13,500.
+8. **Forfeit date:** start 10 Nov 2026 → forfeit date 10 Nov 2027.
+
+## 5. Data (SQLite)
+
+Use simple migrations: a `schema_version` setting and numbered upgrade steps. Store dates as ISO text (`YYYY-MM-DD`). Store kyat amounts as INTEGER. Store exact interest and rounding difference as INTEGER hundredths of a kyat (`*_x100`), because they can have decimals.
+
+**loans**: one row per pawned item
+
+| Column | Notes |
+|---|---|
+| id | |
+| item_code | box code, uppercase text, e.g. `B-14` |
+| pawn_date | never changes |
+| original_amount | never changes |
+| customer_name | |
+| address | |
+| description | including weight |
+| current_amount | |
+| current_rate | |
+| current_start_date | |
+| status | `active` / `done` / `forfeited` |
+| done_date | |
+| lost_receipt | 0/1 |
+| lost_receipt_note | |
+| created_at, updated_at | |
+
+Indexes on `(pawn_date, original_amount)` and `item_code`.
+
+**transactions**: one row per event
+
+| Column | Notes |
+|---|---|
+| id | |
+| loan_id | |
+| type | `pawn` / `renew` / `partial` / `redeem` / `forfeit` |
+| business_date | |
+| created_at | |
+| months_owed | |
+| months_paid | |
+| rate_used | |
+| interest_exact_x100 | |
+| interest_collected | |
+| rounding_diff_x100 | |
+| principal_paid | |
+| total_paid | |
+| new_amount | |
+| new_start_date | |
+| note | |
+
+**write_jobs**: receipts waiting for the boss
+
+| Column | Notes |
+|---|---|
+| id | |
+| loan_id | |
+| transaction_id | |
+| job_date | |
+| job_number | running number per day |
+| line_date | |
+| line_amount | |
+| created_at | |
+| given_back_at | NULL while open |
+
+**audit_log**: every Admin change, never edited or deleted
+
+| Column | Notes |
+|---|---|
+| id | |
+| at | |
+| loan_id | nullable |
+| what | |
+| old_value | |
+| new_value | |
+| reason | |
+
+**settings**: key/value
+
+`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`.
+
+Wrap every money action in a single database transaction. For example, a renewal updates the loan, inserts the transaction and inserts the write job all together, or not at all.
+
+## 6. Screens
+
+One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒 | **Admin** 🔒, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong.
+
+### 6.1 Password
+- **One password** unlocks Night entry, Reports and Admin. Counter and the Boss screen need no password.
+- On first run, ask the owner to set the password.
+- Store it hashed (`hashlib.pbkdf2_hmac` with a random salt), never in plain text.
+- A tab locks again when the user leaves it or presses **Lock**.
+- The password can be changed in Admin. Log the change, but never the password itself.
+
+### 6.2 Counter (main screen)
+
+**Top strip: "Receipts for the boss to write (n)"**
+- Shows the open write-job cards from 3.9, oldest first.
+- Each card has a **Given back** button with the inline Yes/No check.
+- When the strip is empty: "Nothing waiting. The tray is empty."
+
+**Left column**
+1. **Find the loan**
+   - Inputs: original date (date input, format `d MMM yyyy`) and original amount (formats with commas while typing).
+   - Search button; Enter also searches.
+   - Searches for an exact match on `pawn_date` + `original_amount`, any status.
+2. **Pick the customer**
+   - Matching loans as large clickable cards: name, address, description/weight, and a status chip (Active, Receipt with boss, Done, Forfeited, Receipt lost).
+   - Hint: "Ask the customer's name and address first, then choose."
+   - No match: "No loan found for {date} and {amount}. Check the date and amount on the first line of the receipt."
+
+**Right column**, once a loan is picked
+- **Loan summary:**
+  - name, address, description
+  - status chip and forfeit date
+  - four tiles: Original (date · amount), Current amount, Rate (with its band), Counting from.
+- **Check the receipt:**
+  - Every line that should be on the paper, oldest first: pawn, then each renewal or partial payment.
+  - The last written line is green and labelled "Last line on the paper".
+  - A line still with the boss has an orange dashed border and the label "Waiting for the boss to write".
+- **Collect**
+  - A segmented control: **Redeem | Renew | Partial payment**.
+  - Breakdown rows:
+    - Counting from
+    - Today
+    - Time passed (e.g. "1 month 11 days")
+    - Months owed, with the reason
+    - **Renew for** month buttons (Renew only)
+    - Interest (exact), with the formula, e.g. `455,000 × 3% × 2`
+    - Interest to collect, with a rounding chip: "Rounded up 200" (orange), "Rounded down 150" (blue) or "No rounding needed" (grey)
+    - For Redeem: Loan amount
+    - For Renew: New date on the receipt, with the reason, e.g. "2 months from 10 Sep 2026, not today."
+    - For Partial payment: a "Paying off the loan" input, New loan amount with its rate, and New date (today). If the rate changes, show a warning.
+    - For Renew and Partial payment, a note: "The boss writes on the receipt, not you."
+  - A highlighted **Total to collect** box:
+    - the total in very large text (about 46px)
+    - the rounding chip
+    - one sentence on what happens next
+    - a main button such as "Collect 482,500 Ks and release item"
+  - The main button opens an inline confirm: "Collect {total} Ks from {name}?" with **Go back** and **Yes, money collected**. No pop-up dialogs.
+- **After saving**
+  - Redeem: "Fetch the item from box **B-14**" in very large text, plus a reminder to check the item against the description.
+  - Renew / Partial payment: "Put the receipt in the boss's tray: **No. {n}** in the list", the line the boss will write, and "Don't write on the receipt."
+  - A **Next customer** button clears the screen.
+
+### 6.3 Boss screen (second monitor)
+
+- A separate top-level window, read-only. If a second screen is connected (`QGuiApplication.screens()`), open it full screen on that screen. F11 toggles full screen. It can also be opened from a menu or button.
+- Dark background (#0F1828) with large white cards readable from a distance:
+  - header: "Receipts to write" and a count pill ("3 waiting" / "All done")
+  - each card: big number, name (about 32px), box code, type chip, first line on the paper, and "Write this line" in very large text (about 50px)
+  - the newest card has a yellow border
+- Same data as the Counter strip. Update it instantly through a Qt signal when a job is created or given back (same process, no polling).
+- Empty state: "Nothing to write right now."
+
+### 6.4 Night entry (🔒)
+
+- Form fields:
+  - date on the receipt (defaults to today)
+  - item code (box)
+  - name
+  - address
+  - amount
+  - description and weight
+- The rate chip updates as the amount is typed.
+- **Tab** moves through the fields and **Enter** adds the loan to tonight's list. The cursor returns to the first useful field.
+- Validation: all fields are required and the amount must be > 0. An item code already used by an **active** loan is blocked with a clear message. Done and forfeited codes may be reused, because boxes get reused.
+- "Tonight's entries" table, with a remove button on each row, plus a count and total lent.
+- **Save n loans** writes them all in one database transaction. Each loan gets a `pawn` transaction.
+- Same-day redemptions are never entered.
+
+### 6.5 Reports (🔒)
+
+For a chosen date (default today):
+- Tiles:
+  - Interest collected, with the net rounding below it
+  - Loan money returned
+  - Total collected
+  - New loans entered (total and count)
+- Payments table:
+  - columns: Type, Customer, Item code, Interest, Rounding (+200 / −150 / –), Loan paid, Total
+  - a totals row
+  - filter buttons All / Redeem / Renew / Partial, each with its count
+- Two lists: "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin.
+- **Export to Excel** for the day's report and the full loan list.
+
+### 6.6 Admin (🔒)
+
+A left menu with these sections:
+- **Edit a loan:**
+  - Search by name, address or item code.
+  - Edit any field, including status. Changed fields are highlighted.
+  - A reason is required to save. Undo my edits.
+  - Every changed field becomes one audit-log row.
+- **Lost receipt:** find the loan, then write a required note on how the customer was checked against the paper book. Sets `lost_receipt` and logs it.
+- **Forfeit items:** loans past the 1-year date, with checkboxes. "Mark n items as forfeited" sets the status, adds a `forfeit` transaction and logs it.
+- **Rates:** the two rates and the threshold, plus a note: "New rates apply to new loans only." Shows the rounding rule as text. Logs changes.
+- **Password:** change it.
+- **Backup:**
+  - Shows the last backup time and file, and the backup folder.
+  - **Back up now** copies the database with the `sqlite3` backup API to `pawnshop_YYYY-MM-DD_HHMM.db`.
+  - **Change folder**, e.g. a USB drive.
+  - **Restore from backup** is styled as dangerous. It asks for confirmation and makes an automatic backup of the current database first.
+- **Change log:** read-only table, newest first: When, Loan, What changed, Before → after, Reason.
+
+## 7. Design
+
+The interface must feel modern, calm and very easy to use at a busy counter.
+
+- Light theme.
+- Background #F3F4F6, white cards with 1px border #DDE2E8 and 16px corner radius, 24px padding.
+- Accent (main buttons, selected states) #16233F.
+- Text #141821, secondary text #566070.
+- Status colours:
+  - Active: bg #E3ECFB, text #1B4AA8
+  - Done: bg #ECEEF1, text #3B4453
+  - Receipt with boss / warnings: bg #FDF1E3, text #7A3A05
+  - Success: bg #EAF5EF, text #145A3A
+  - Danger: bg #FEF3F2, text #912018
+- Font: "Segoe UI" on Windows (Inter is also fine), base size 16px, headings 20–28px.
+- Add **"Myanmar Text"** as a fallback font so Burmese names display correctly.
+- Buttons and inputs are at least 44px tall. Numbers use tabular figures where possible.
+- One job per step, plain-language messages, and a confirmation before every money action.
+- Show amounts with commas everywhere.
+- All UI text is in English for now. Keep the strings in one place so Burmese can be added later.
+- Minimum window size 1280×800. The layouts must resize properly.
+
+## 8. Windows, Mac and data safety
+
+- Keep the database in `QStandardPaths.AppDataLocation` (on Windows, under `%LOCALAPPDATA%`). Show the full path in Admin → Backup.
+- Use UTF-8 everywhere. Burmese text must be **Unicode**, not Zawgyi.
+- `scripts/seed_sample_data.py` creates realistic test loans so I can try every screen. It must only ever write to a separate test database, never to the real one.
+- The README explains, in simple steps:
+  - how to run on Mac and on Windows
+  - how to run the tests
+  - how to build the Windows `.exe` with PyInstaller on the shop PC
+  - how to back up and restore
+- Log errors to a file next to the database. Show staff a friendly message, never a raw traceback.
+
+## 9. Build phases (stop after each one)
+
+1. **Project setup and `calc.py`.** All rules from section 3 as pure functions, plus every test in section 4. Show me the pytest output.
+2. **Database and repository.** Schema, migrations, all reads and writes, the database transactions from section 5, the seed script, and tests for redeem / renew / partial / write jobs.
+3. **Counter screen and Boss screen**, including the write-job flow and the theme.
+4. **Night entry.**
+5. **Reports and Excel export.**
+6. **Admin, password, audit log, backup and restore.**
+7. **Polish and packaging.** Check every screen at 1280×800, do keyboard-only testing, write the README, and add the PyInstaller spec with Windows build steps.
+
+## 10. Assumptions to confirm with the shop
+
+Build these exactly as written, but keep each one easy to change:
+
+1. A partial payment also restarts the 1-year forfeit clock. This is controlled by the `partial_resets_forfeit` setting, default on.
+2. A partial payment made while paid ahead keeps the paid-ahead start date instead of moving it to today.
+3. After a partial payment, the rate is picked from the rate settings in force on that day.
+4. Write-job numbers restart at 1 each day.

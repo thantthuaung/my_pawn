@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Databases (real and sample), backups and logs
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backups/
+*.log
+
+# PyInstaller output
+build/
+dist/
+
+# Mac and personal editor settings
+.DS_Store
+.claude/settings.local.json
