@@ -309,6 +309,35 @@ def test_rounding_keeps_decimals_exact():
     assert interest.difference == D("-62.5")
 
 
+@pytest.mark.parametrize(
+    "value, x100",
+    [
+        (D("27300"), 2_730_000),
+        (D("17062.5"), 1_706_250),
+        (D("-62.5"), -6_250),
+        (D("50000.025"), 5_000_003),  # 2,000,001 × 2.5%: rounded half up
+        (D("-0.025"), -3),
+        (D("0"), 0),
+    ],
+)
+def test_x100_rounds_to_nearest_hundredth(value, x100):
+    assert calc.to_x100(value) == x100
+
+
+def test_from_x100():
+    assert calc.from_x100(2_730_000) == D("27300")
+    assert calc.from_x100(-6_250) == D("-62.5")
+
+
+def test_saved_exact_plus_difference_equals_collected():
+    # Even when the exact interest has 3 decimals, the saved values add up.
+    interest = calc.interest_for(2_000_001, D("2.5"), D("1"))
+    assert interest.exact == D("50000.025")
+    exact_x100 = calc.to_x100(interest.exact)
+    diff_x100 = calc.to_x100(interest.difference)
+    assert exact_x100 + diff_x100 == interest.collected * 100
+
+
 def test_negative_interest_rejected():
     with pytest.raises(ValueError):
         calc.round_interest(D("-1"))

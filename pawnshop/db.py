@@ -1,0 +1,192 @@
+"""SQLite connection, schema and migrations (spec section 5).
+
+No Qt here, so the database can be tested on its own.
+"""
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+
+class DatabaseTooNew(Exception):
+    """The database was made by a newer version of the app."""
+
+
+def _v1_initial_schema(conn: sqlite3.Connection) -> None:
+    statements = [
+        """
+        CREATE TABLE settings (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE loans (
+            id                 INTEGER PRIMARY KEY,
+            item_code          TEXT    NOT NULL,
+            pawn_date          TEXT    NOT NULL,
+            original_amount    INTEGER NOT NULL CHECK (original_amount > 0),
+            customer_name      TEXT    NOT NULL,
+            address            TEXT    NOT NULL,
+            description        TEXT    NOT NULL,
+            current_amount     INTEGER NOT NULL CHECK (current_amount > 0),
+            current_rate       TEXT    NOT NULL,
+            current_start_date TEXT    NOT NULL,
+            forfeit_from_date  TEXT    NOT NULL,
+            status             TEXT    NOT NULL DEFAULT 'active'
+                               CHECK (status IN ('active', 'done', 'forfeited')),
+            done_date          TEXT,
+            lost_receipt       INTEGER NOT NULL DEFAULT 0 CHECK (lost_receipt IN (0, 1)),
+            lost_receipt_note  TEXT,
+            created_at         TEXT    NOT NULL,
+            updated_at         TEXT    NOT NULL
+        )
+        """,
+        "CREATE INDEX idx_loans_lookup ON loans (pawn_date, original_amount)",
+        "CREATE INDEX idx_loans_item_code ON loans (item_code)",
+        # A box code can only be used by one active loan at a time (spec 6.4).
+        """
+        CREATE UNIQUE INDEX uq_loans_active_item_code
+            ON loans (item_code) WHERE status = 'active'
+        """,
+        """
+        CREATE TABLE transactions (
+            id                  INTEGER PRIMARY KEY,
+            loan_id             INTEGER NOT NULL REFERENCES loans (id),
+            type                TEXT    NOT NULL
+                                CHECK (type IN ('pawn', 'renew', 'partial', 'redeem', 'forfeit')),
+            business_date       TEXT    NOT NULL,
+            created_at          TEXT    NOT NULL,
+            months_owed         TEXT,
+            months_paid         TEXT,
+            rate_used           TEXT,
+            interest_exact_x100 INTEGER,
+            interest_collected  INTEGER,
+            rounding_diff_x100  INTEGER,
+            principal_paid      INTEGER,
+            total_paid          INTEGER,
+            new_amount          INTEGER,
+            new_start_date      TEXT,
+            note                TEXT
+        )
+        """,
+        "CREATE INDEX idx_transactions_loan ON transactions (loan_id)",
+        "CREATE INDEX idx_transactions_date ON transactions (business_date)",
+        """
+        CREATE TABLE write_jobs (
+            id             INTEGER PRIMARY KEY,
+            loan_id        INTEGER NOT NULL REFERENCES loans (id),
+            transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions (id),
+            job_date       TEXT    NOT NULL,
+            job_number     INTEGER NOT NULL,
+            line_date      TEXT    NOT NULL,
+            line_amount    INTEGER NOT NULL,
+            created_at     TEXT    NOT NULL,
+            given_back_at  TEXT,
+            UNIQUE (job_date, job_number)
+        )
+        """,
+        "CREATE INDEX idx_write_jobs_loan ON write_jobs (loan_id)",
+        """
+        CREATE TABLE audit_log (
+            id        INTEGER PRIMARY KEY,
+            at        TEXT NOT NULL,
+            loan_id   INTEGER REFERENCES loans (id),
+            what      TEXT NOT NULL,
+            old_value TEXT,
+            new_value TEXT,
+            reason    TEXT
+        )
+        """,
+        # The change log is never edited or deleted (spec section 5).
+        """
+        CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log rows cannot be changed'); END
+        """,
+        """
+        CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log rows cannot be deleted'); END
+        """,
+    ]
+    for statement in statements:
+        conn.execute(statement)
+    conn.executemany(
+        "INSERT INTO settings (key, value) VALUES (?, ?)",
+        [
+            ("rate_low", "3"),
+            ("rate_high", "2.5"),
+            ("rate_threshold", "2000000"),
+            ("partial_resets_forfeit", "1"),
+        ],
+    )
+
+
+def _v2_write_job_close_reason(conn: sqlite3.Connection) -> None:
+    # Why a job was closed automatically, e.g. the loan was redeemed while the
+    # receipt was still with the boss (spec 3.9). NULL when given back normally.
+    conn.execute("ALTER TABLE write_jobs ADD COLUMN close_reason TEXT")
+
+
+# MIGRATIONS[n] upgrades a database from version n to version n + 1.
+# Only ever add new steps at the end; never change a step that has shipped.
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
+    _v1_initial_schema,
+    _v2_write_job_close_reason,
+]
+
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """All the statements inside are saved together, or not at all."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    has_settings = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'"
+    ).fetchone()
+    if not has_settings:
+        return 0
+    row = conn.execute("SELECT value FROM settings WHERE key = 'schema_version'").fetchone()
+    return int(row[0]) if row else 0
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    version = schema_version(conn)
+    if version > SCHEMA_VERSION:
+        raise DatabaseTooNew(
+            f"database is version {version}, this app only knows up to {SCHEMA_VERSION}"
+        )
+    for step in range(version, SCHEMA_VERSION):
+        with transaction(conn):
+            MIGRATIONS[step](conn)
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('schema_version', ?)"
+                " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (str(step + 1),),
+            )
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """Open (or create) the database at `path` and bring it up to date."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # isolation_level=None: no hidden transactions; we use transaction() instead.
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        migrate(conn)
+    except BaseException:
+        conn.close()
+        raise
+    return conn

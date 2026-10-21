@@ -168,6 +168,9 @@ From the start date on, the normal rules apply again.
      - **No, back to boss** keeps it open.
 - Job numbers are stable and never renumbered. Use a running number per day. Jobs from earlier days stay in the list, with their date shown, until given back.
 - While a loan has an open job, it shows the status chip "Receipt with boss", and its newest receipt line shows as "Waiting for the boss to write".
+- While a loan has an open job (the receipt is still with the boss):
+  - **Redeem** shows the warning "This receipt is still with the boss — get it back from the tray first", then is allowed. Saving the redeem closes the loan's open jobs automatically, so they disappear from the boss's list and the Counter strip, and records why in `write_jobs.close_reason`. On the receipt check, that line shows as "Not written".
+  - **Renew** and **Partial payment** are blocked, with the message "Receipt No. {n} is still with the boss. Press Given back first."
 
 ## 4. Test cases (must pass in `tests/test_calc.py`)
 
@@ -231,6 +234,8 @@ Full scenarios (today = 21 Oct 2026 unless stated):
 
 Use simple migrations: a `schema_version` setting and numbered upgrade steps. Store dates as ISO text (`YYYY-MM-DD`). Store kyat amounts as INTEGER. Store exact interest and rounding difference as INTEGER hundredths of a kyat (`*_x100`), because they can have decimals.
 
+Exact interest can need more than two decimal places (e.g. 2,000,001 × 2.5% = 50,000.025). Save the exact interest and the rounding difference **rounded to the nearest hundredth** (half up). The collected interest is always calculated from the full exact value, so the money collected is never affected; only the saved and displayed exact figure is rounded.
+
 **loans**: one row per pawned item
 
 | Column | Notes |
@@ -245,6 +250,7 @@ Use simple migrations: a `schema_version` setting and numbered upgrade steps. St
 | current_amount | |
 | current_rate | |
 | current_start_date | |
+| forfeit_from_date | the 1-year forfeit clock counts from here (see 10.1) |
 | status | `active` / `done` / `forfeited` |
 | done_date | |
 | lost_receipt | 0/1 |
@@ -286,7 +292,8 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | line_date | |
 | line_amount | |
 | created_at | |
-| given_back_at | NULL while open |
+| given_back_at | NULL while open; the time the job was closed |
+| close_reason | NULL when given back normally; why it was closed automatically (e.g. the loan was redeemed while the receipt was with the boss, see 3.9) |
 
 **audit_log**: every Admin change, never edited or deleted
 
@@ -452,7 +459,7 @@ The interface must feel modern, calm and very easy to use at a busy counter.
 
 ## 8. Windows, Mac and data safety
 
-- Keep the database in `QStandardPaths.AppDataLocation` (on Windows, under `%LOCALAPPDATA%`). Show the full path in Admin → Backup.
+- Keep the database in `QStandardPaths.AppLocalDataLocation` (on Windows, `%LOCALAPPDATA%\PawnShop`; on the Mac, `~/Library/Application Support/PawnShop`). Not `AppDataLocation`, which on Windows is the roaming `%APPDATA%` folder. Show the full path in Admin → Backup.
 - Use UTF-8 everywhere. Burmese text must be **Unicode**, not Zawgyi.
 - `scripts/seed_sample_data.py` creates realistic test loans so I can try every screen. It must only ever write to a separate test database, never to the real one.
 - The README explains, in simple steps:
@@ -477,6 +484,10 @@ The interface must feel modern, calm and very easy to use at a busy counter.
 Build these exactly as written, but keep each one easy to change:
 
 1. A partial payment also restarts the 1-year forfeit clock. This is controlled by the `partial_resets_forfeit` setting, default on.
+   - Decided: the clock is stored in `loans.forfeit_from_date`, and the forfeit date is `add_months(forfeit_from_date, 12)`.
+   - A new loan sets it to the pawn date. A renewal **always** moves it to the new start date. A partial payment moves it to the new start date **only when** `partial_resets_forfeit` is on.
+   - With the setting on, `forfeit_from_date` always equals `current_start_date`, so 3.8 holds as written.
 2. A partial payment made while paid ahead keeps the paid-ahead start date instead of moving it to today.
 3. After a partial payment, the rate is picked from the rate settings in force on that day.
 4. Write-job numbers restart at 1 each day.
+5. Decided: an item can be forfeited **on** its forfeit date, not only from the day after. "Past the 1-year date" includes loans whose forfeit date is today.

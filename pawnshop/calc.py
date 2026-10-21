@@ -14,7 +14,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
 
 ZERO = Decimal(0)
@@ -187,6 +187,15 @@ def interest_for(amount: int, rate: Decimal, months: Decimal) -> Interest:
     return Interest(amount, rate, months, exact, round_interest(exact))
 
 
+def to_x100(value: Decimal) -> int:
+    """Hundredths of a kyat for saving, rounded to the nearest hundredth (half up)."""
+    return int((Decimal(value) * 100).quantize(ONE, rounding=ROUND_HALF_UP))
+
+
+def from_x100(value: int) -> Decimal:
+    return Decimal(value) / 100
+
+
 # ------------------------------------------------------------- 3.4 Redeem
 
 
@@ -325,14 +334,18 @@ def quote_partial(
 # ------------------------------------------------------------- 3.8 Forfeit
 
 
-def forfeit_date(start: date) -> date:
-    """One year after the loan's current start date."""
-    return add_months(start, FORFEIT_AFTER_MONTHS)
+def forfeit_date(forfeit_from: date) -> date:
+    """One year after the loan's forfeit_from_date.
+
+    That equals the current start date unless partial_resets_forfeit is off
+    (spec 10.1).
+    """
+    return add_months(forfeit_from, FORFEIT_AFTER_MONTHS)
 
 
-def can_forfeit(start: date, today: date) -> bool:
-    """True from the forfeit date on. Forfeiting itself is never automatic."""
-    return today >= forfeit_date(start)
+def can_forfeit(forfeit_from: date, today: date) -> bool:
+    """True on the forfeit date and after (spec 10.5). Never automatic."""
+    return today >= forfeit_date(forfeit_from)
 
 
 # ------------------------------------------------- Display (3.9 and screens)

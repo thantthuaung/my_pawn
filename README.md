@@ -3,9 +3,9 @@
 Desktop app for the pawn shop counter. The full specification is in
 [PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md).
 
-Status: phase 1 (business rules in `pawnshop/calc.py` and their tests).
-The full README, with running the app, building the `.exe` and backups,
-comes in phase 7.
+Status: phase 2 (business rules in `pawnshop/calc.py`, database in
+`pawnshop/db.py` and `pawnshop/repo.py`, and their tests). The full README,
+with running the app, building the `.exe` and backups, comes in phase 7.
 
 ## Set up (once)
 
@@ -30,3 +30,19 @@ py -3.12 -m venv .venv
 Mac: `.venv/bin/python -m pytest`
 
 Windows: `.venv\Scripts\python -m pytest`
+
+## Sample data
+
+This creates a separate sample database full of test loans. It never touches
+the real database, and running it again replaces the old sample.
+
+Mac: `.venv/bin/python scripts/seed_sample_data.py`
+
+Windows: `.venv\Scripts\python scripts\seed_sample_data.py`
+
+The databases live in:
+
+- Mac: `~/Library/Application Support/PawnShop/`
+- Windows: `%LOCALAPPDATA%\PawnShop\`
+
+`pawnshop.db` is the real one and `pawnshop_sample.db` is the sample.
