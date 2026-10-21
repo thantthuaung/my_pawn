@@ -1,48 +1,78 @@
 # Pawn Shop Counter App
 
 Desktop app for the pawn shop counter. The full specification is in
-[PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md).
+[PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md), and the approved look is in
+[design/](design/README.md).
 
-Status: phase 2 (business rules in `pawnshop/calc.py`, database in
-`pawnshop/db.py` and `pawnshop/repo.py`, and their tests). The full README,
-with running the app, building the `.exe` and backups, comes in phase 7.
+Status: phase 3 (Counter screen and Boss screen). Night entry, Reports and
+Admin come in phases 4–6. The full README, with building the `.exe` and
+backups, comes in phase 7.
 
 ## Set up (once)
 
-Python **3.12** is needed on both computers.
+Python **3.12** is needed on both computers. The virtual environment folder is
+called `venv` (no dot in front, see "Mac: Qt cannot start" below).
 
 Mac:
 
 ```
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+python3.12 -m venv venv
+venv/bin/python -m pip install -r requirements.txt
 ```
 
 Windows (Command Prompt, in this folder):
 
 ```
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+py -3.12 -m venv venv
+venv\Scripts\python -m pip install -r requirements.txt
 ```
+
+## Run the app
+
+With the sample data (safe to try anything):
+
+- Mac: `venv/bin/python -m pawnshop.app --sample`
+- Windows: `venv\Scripts\python -m pawnshop.app --sample`
+
+With the real database: the same command without `--sample`.
+
+The Boss screen opens full screen on a second monitor if one is connected.
+Otherwise press **Boss screen** at the top right. **F11** switches it between
+full screen and a window.
 
 ## Run the tests
 
-Mac: `.venv/bin/python -m pytest`
+Mac: `venv/bin/python -m pytest`
 
-Windows: `.venv\Scripts\python -m pytest`
+Windows: `venv\Scripts\python -m pytest`
+
+The screen tests draw the windows off screen, so no window opens.
 
 ## Sample data
 
 This creates a separate sample database full of test loans. It never touches
 the real database, and running it again replaces the old sample.
 
-Mac: `.venv/bin/python scripts/seed_sample_data.py`
+Mac: `venv/bin/python scripts/seed_sample_data.py`
 
-Windows: `.venv\Scripts\python scripts\seed_sample_data.py`
+Windows: `venv\Scripts\python scripts\seed_sample_data.py`
 
 The databases live in:
 
 - Mac: `~/Library/Application Support/PawnShop/`
 - Windows: `%LOCALAPPDATA%\PawnShop\`
 
-`pawnshop.db` is the real one and `pawnshop_sample.db` is the sample.
+`pawnshop.db` is the real one and `pawnshop_sample.db` is the sample. Errors
+are written to `pawnshop.log` (or `pawnshop_sample.log`) in the same folder.
+
+## Mac: Qt cannot start
+
+If you see `Could not find the Qt platform plugin "cocoa"` (or "offscreen"),
+macOS has marked the library files as hidden, and Qt skips hidden files.
+On this Mac it kept happening to everything inside folders whose name starts
+with a dot, which is why the environment is `venv`, not `.venv`. To check and fix:
+
+```
+find venv -flags +hidden | wc -l      # should be 0
+chflags -R nohidden venv
+```

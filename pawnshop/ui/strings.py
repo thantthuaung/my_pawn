@@ -1,0 +1,318 @@
+"""Every piece of text shown on screen, in one place so Burmese can be added later.
+
+Plain text is a constant. Text with values in it is a template for
+str.format, or a small function when it needs a choice (e.g. 1 month / 2 months).
+The wording follows the approved mockups in design/mockup/.
+"""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from pawnshop import calc
+from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, RoundingDirection
+from pawnshop.repo import TxType
+
+# ------------------------------------------------------------ main window
+
+APP_TITLE = "Pawn Shop Counter"
+SAMPLE_BANNER = "SAMPLE DATA"
+OPEN_BOSS_SCREEN = "Boss screen"
+TAB_COUNTER = "Counter"
+TAB_NIGHT_ENTRY = "Night entry"
+TAB_REPORTS = "Reports"
+TAB_ADMIN = "Admin"
+SCREEN_NIGHT_ENTRY = "Night entry"
+SCREEN_REPORTS = "Reports"
+SCREEN_ADMIN = "Admin"
+COMING_LATER = "{screen} comes in phase {phase}."
+
+_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def today_header(day: date) -> str:
+    """Wed 21 Oct 2026"""
+    return f"{_WEEKDAYS[day.weekday()]} {calc.format_date(day)}"
+
+
+KS = "Ks"
+AMOUNT_KS = "{amount} Ks"
+
+# ------------------------------------------------------------ write jobs
+
+TYPE_NAMES = {
+    TxType.PAWN: "Pawn",
+    TxType.RENEW: "Renew",
+    TxType.PARTIAL: "Partial payment",
+    TxType.REDEEM: "Redeem",
+    TxType.FORFEIT: "Forfeit",
+}
+STRIP_TITLE = "Receipts for the boss to write"
+STRIP_SUBTITLE = "The same list shows on the boss's screen. Staff never write on the paper."
+STRIP_EMPTY = "Nothing waiting. The tray is empty."
+STRIP_MORE = "+{n} more →"
+JOB_NUMBER = "No. {n}"
+JOB_FROM_DAY = "from {date}"
+BOX = "Box {code}"
+NAME_AND_BOX = "{name} · {code}"
+FIRST_LINE = "First line on the paper: {line}"
+BOSS_WRITES = "Boss writes"
+GIVEN_BACK = "Given back"
+GIVEN_BACK_QUESTION = "Does the paper now end with {line}?"
+YES_GIVEN_BACK = "Yes, given back"
+NO_BACK_TO_BOSS = "No, back to boss"
+
+# ------------------------------------------------------------ find a loan
+
+FIND_TITLE = "1 · Find the loan"
+FIND_HINT = "Type the first line on the receipt: the original date and amount."
+ORIGINAL_DATE = "Original date"
+ORIGINAL_AMOUNT = "Original amount"
+SEARCH = "Search"
+ENTER_AMOUNT = "Type the original amount from the receipt first."
+PICK_TITLE = "2 · Pick the customer"
+PICK_HINT = "Ask the customer's name and address first, then choose."
+PICK_WAITING = "Matching loans show here after you search."
+NO_MATCH = "No loan found for {date} and {amount}."
+NO_MATCH_CHECK = "Check the date and amount on the first line of the receipt."
+START_TITLE = "No customer chosen yet"
+START_HINT = (
+    "Search with the first line of the receipt, check the name and address, "
+    "then pick the matching loan."
+)
+
+
+def matches(n: int, day: date, amount: int) -> str:
+    """3 loans match 10 Sep 2026 · 455,000"""
+    found = "1 loan matches" if n == 1 else f"{n} loans match"
+    return f"{found} {calc.paper_line(day, amount)}"
+
+
+# ------------------------------------------------------------ status chips
+
+CHIP_ACTIVE = "Active"
+CHIP_WITH_BOSS = "Receipt with boss"
+CHIP_DONE = "Done"
+CHIP_FORFEITED = "Forfeited"
+CHIP_LOST = "Receipt lost"
+
+# ------------------------------------------------------------ loan summary
+
+FORFEITS = "Forfeits {date}"
+CLOSED = "Closed {date}"
+TILE_ORIGINAL = "Original"
+TILE_CURRENT = "Current amount"
+TILE_RATE = "Rate"
+TILE_COUNTING_FROM = "Counting from"
+PAID_AHEAD_TILE = "Paid ahead"
+RATE_BAND_LOW = "for {threshold} or less"
+RATE_BAND_HIGH = "for over {threshold}"
+LOST_RECEIPT = "Receipt lost. {note}"
+
+# ------------------------------------------------------------ receipt check
+
+RECEIPT_TITLE = "Check the receipt"
+RECEIPT_HINT = "Each visit adds a line to the paper. The last line should read exactly like the green one."
+RECEIPT_HINT_WAITING = (
+    "The newest line is still with the boss. "
+    "Until he writes it, the paper should end with the green line."
+)
+RECEIPT_HINT_CLOSED = "This loan is closed."
+RECEIPT_SHOW_ALL = "Show all {n} lines"
+RECEIPT_SHOW_FEWER = "Show only the last 2"
+LINE_PAWNED = "Pawned"
+LINE_RENEWED = "Renewed {months} · paid {total}"
+LINE_PARTIAL = "Partial payment · paid {total}"
+LAST_LINE = "Last line on the paper"
+WAITING_LINE = "Waiting for the boss to write"
+NOT_WRITTEN_LINE = "Not written"
+
+# ------------------------------------------------------------ closed loan
+
+LOAN_DONE = "Redeemed on {date} · paid {total} Ks"
+LOAN_DONE_NO_PAYMENT = "Redeemed on {date}"
+LOAN_FORFEITED = "Forfeited on {date}"
+LOAN_FORFEITED_NO_DATE = "Forfeited"
+NOTHING_TO_COLLECT = (
+    "Nothing to collect. If the customer has this receipt in hand, "
+    "check you picked the right name."
+)
+
+# ------------------------------------------------------------ collect
+
+COLLECT_TITLE = "3 · Collect"
+MODE_REDEEM = "Redeem"
+MODE_RENEW = "Renew"
+MODE_PARTIAL = "Partial payment"
+ROW_COUNTING_FROM = "Counting from"
+ROW_TODAY = "Today"
+ROW_TIME_PASSED = "Time passed"
+ROW_MONTHS_OWED = "Months owed"
+ROW_RENEW_FOR = "Renew for"
+ROW_EXACT = "Interest (exact)"
+ROW_INTEREST = "Interest to collect"
+ROW_LOAN_AMOUNT = "Loan amount"
+ROW_NEW_DATE = "New date on the receipt"
+ROW_PAYING_OFF = "Paying off the loan"
+ROW_NEW_AMOUNT = "New loan amount"
+ROW_PARTIAL_DATE = "New date on the receipt"
+ROUNDING_RULE = "Rounded to the nearest 500 Ks"
+BOSS_WRITES_NOTE = "The boss writes on the receipt, not you."
+BOSS_WRITES_NOTE_MORE = "After collecting, the receipt goes in the boss's tray and shows in the list at the top."
+TOTAL_TITLE = "Total to collect"
+NO_TOTAL = "–"
+
+MONTHS_REASONS = {
+    MonthsReason.FIRST_MONTH_FULL: "The first month is always charged in full.",
+    MonthsReason.LEFTOVER_FREE: "Leftover 0–1 days are free.",
+    MonthsReason.LEFTOVER_HALF: "Leftover 2–10 days count as half a month.",
+    MonthsReason.LEFTOVER_FULL: "Leftover 11 or more days count as a full month.",
+    MonthsReason.PAID_AHEAD: "Paid ahead: nothing is owed until {date}.",
+}
+NOT_STARTED = "Not started yet"
+
+RENEW_PAYING_ALL = "Paying all {owed} owed."
+RENEW_PAYING_SOME = "Paying {months} of the {owed} owed."
+RENEW_WHOLE_MONTHS = "{months} from {start}, not today."
+RENEW_WHOLE_MONTHS_TODAY = "{months} from {start}."
+RENEW_SOME_MONTHS = "{months} from {start}. The rest is still owed, counted from this date."
+RENEW_HALF_MONTH = "Includes a half month, so the new date is today."
+PARTIAL_TODAY = "{date} (today)"
+PARTIAL_PAID_AHEAD = "Stays {date}, because it is already paid until then."
+NEW_AMOUNT = "{amount} Ks at {rate}"
+RATE_CHANGES = "The new amount is {band}, so the rate goes {direction} from {old} to {new}."
+RATE_BAND_LOW_TEXT = "{threshold} or less"
+RATE_BAND_HIGH_TEXT = "over {threshold}"
+RATE_UP = "up"
+RATE_DOWN = "down"
+PAYING_OFF_HINT = "Type how much of the loan they are paying off."
+PAYING_OFF_INVALID = "That covers the whole loan. Use Redeem instead."
+
+BUTTON_REDEEM = "Collect {total} Ks and release item"
+BUTTON_RENEW = "Collect {total} Ks and renew"
+BUTTON_PARTIAL = "Collect {total} Ks and update loan"
+NEXT_REDEEM = "Take the receipt back. The loan is marked Done and the box code appears."
+NEXT_RENEW = "The receipt goes to the boss, who writes {line}."
+NEXT_PARTIAL = "From today the loan is {amount} Ks at {rate}. The receipt goes to the boss, who writes {line}."
+
+CONFIRM_COLLECT = "Collect {total} Ks from {name}?"
+CONFIRM_REDEEM = "The loan will be marked Done and the item released."
+CONFIRM_RENEW = "The new date {date} is saved now. Then put the receipt in the boss's tray."
+CONFIRM_PARTIAL = (
+    "From today the loan becomes {amount} Ks at {rate}. Then put the receipt in the boss's tray."
+)
+GO_BACK = "Go back"
+YES_COLLECTED = "Yes, money collected"
+
+RECEIPT_WITH_BOSS_WARNING = "This receipt is still with the boss — get it back from the tray first"
+RECEIPT_WITH_BOSS_BLOCKED = "Receipt No. {n} is still with the boss. Press Given back first."
+ALREADY_PAID_UNTIL = "Already paid until {date}."
+
+QUOTE_CHANGED = (
+    "The amount to collect has changed (the date may have changed). "
+    "Nothing was saved. Check the new total and confirm again."
+)
+SAVE_FAILED = "Nothing was saved: {reason}"
+
+# ------------------------------------------------------------ after saving
+
+SAVED_REDEEM = "Saved. Loan marked Done."
+SAVED_RENEW = "Saved. Loan renewed for {months}."
+SAVED_PARTIAL = "Saved. Partial payment recorded."
+COLLECTED = "Collected {total} Ks from {name}."
+FETCH_ITEM = "Fetch the item from box"
+CHECK_ITEM = "Keep the receipt. Check the item matches: {description}."
+TRAY = "Put the receipt in the boss's tray"
+TRAY_NUMBER = "No. {n} in the list"
+BOSS_WILL_WRITE = "The boss will write"
+DONT_WRITE = (
+    "Don't write on the receipt. When the boss gives it back, check the new line, "
+    "then press <b>Given back</b> in the list at the top."
+)
+NEXT_CUSTOMER = "Next customer"
+
+# ------------------------------------------------------------ boss screen
+
+BOSS_WINDOW_TITLE = "Boss screen · Receipts to write (F11: full screen)"
+BOSS_TITLE = "Receipts to write"
+BOSS_SUBTITLE = "Write the line on each receipt, then hand it back to the pawn counter."
+BOSS_WAITING = "{n} waiting"
+BOSS_ALL_DONE = "All done"
+BOSS_EMPTY = "Nothing to write right now"
+BOSS_EMPTY_HINT = "New receipts appear here as soon as the counter collects a renewal or partial payment."
+BOSS_FIRST_LINE = "First line on the paper"
+BOSS_WRITE_THIS = "Write this line"
+BOSS_NEWEST = "Newest"
+
+# ------------------------------------------------------------ errors
+
+ERROR_TITLE = "Something went wrong"
+UNEXPECTED_ERROR = (
+    "Something went wrong. If you were collecting money, check the loan again "
+    "before collecting a second time.\n\nThe details were saved in:\n{log}\n\n"
+    "Please tell the boss."
+)
+NO_SAMPLE_DATABASE = (
+    "There is no sample database yet. Create it first with:\n"
+    "python scripts/seed_sample_data.py"
+)
+DATABASE_TOO_NEW = (
+    "This database was made by a newer version of the app. "
+    "Please install the newer version."
+)
+DATABASE_IS_SAMPLE = "The real database is marked as sample data. Please tell the boss."
+
+
+# ------------------------------------------------------------ helpers
+
+
+def months_text(months: Decimal) -> str:
+    """1 month, 2 months, 1½ months, ½ month, 0 months"""
+    return f"{calc.format_months(months)} {'month' if 0 < months <= 1 else 'months'}"
+
+
+def _days_text(days: int) -> str:
+    return f"{days} {'day' if days == 1 else 'days'}"
+
+
+def time_passed(owed: MonthsOwed) -> str:
+    """1 month 11 days"""
+    if owed.reason is MonthsReason.PAID_AHEAD:
+        return NOT_STARTED
+    if owed.whole_months == 0:
+        return _days_text(owed.leftover_days)
+    text = months_text(Decimal(owed.whole_months))
+    return f"{text} {_days_text(owed.leftover_days)}" if owed.leftover_days else text
+
+
+def months_reason(owed: MonthsOwed, start: date) -> str:
+    return MONTHS_REASONS[owed.reason].format(date=calc.format_date(start))
+
+
+def renew_option_label(option: RenewOption) -> str:
+    """1 month · 2 months · all · All 1½ months"""
+    whole = option.months == option.months.to_integral_value()
+    if option.is_all and not whole:
+        return f"All {months_text(option.months)}"
+    text = months_text(option.months)
+    return f"{text} · all" if option.is_all else text
+
+
+def rounding_text(interest: Interest) -> tuple[str, str]:
+    """The rounding chip next to the interest: (text, chip colour)."""
+    amount = calc.format_ks(abs(interest.difference))
+    if interest.direction is RoundingDirection.UP:
+        return f"Rounded up {amount}", "warning"
+    if interest.direction is RoundingDirection.DOWN:
+        return f"Rounded down {amount}", "info"
+    return "No rounding needed", "neutral"
+
+
+def rounding_total_text(interest: Interest) -> tuple[str, str]:
+    """The rounding chip under the total: (text, chip colour)."""
+    amount = calc.format_ks(abs(interest.difference))
+    if interest.direction is RoundingDirection.UP:
+        return f"Interest rounded up {amount} Ks", "warning"
+    if interest.direction is RoundingDirection.DOWN:
+        return f"Interest rounded down {amount} Ks", "info"
+    return "No rounding needed", "neutral"

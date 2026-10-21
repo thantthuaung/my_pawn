@@ -1,0 +1,457 @@
+"""Counter screen and Boss screen, used the way staff would use them (drawn off screen)."""
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel
+
+from pawnshop import app as app_module
+from pawnshop import db
+from pawnshop.repo import NewLoan, Repo, Status
+from pawnshop.ui.boss_screen import BossScreen
+from pawnshop.ui.main_window import MainWindow
+from pawnshop.ui.store import Store
+from pawnshop.ui.widgets import MoneyInput
+
+TODAY = date(2026, 10, 21)
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    app_module.apply_style(app)
+    return app
+
+
+class Shop:
+    """A test database with the main window (1280×800) and the Boss screen open."""
+
+    def __init__(self, tmp_path, qapp):
+        self.qapp = qapp
+        self.conn = db.connect(tmp_path / "pawnshop.db")
+        self.repo = Repo(self.conn, now=lambda: datetime(2026, 10, 21, 10, 0))
+        self.today = TODAY
+        self.store = Store(self.repo, today=lambda: self.today)
+        self.boss = BossScreen(self.store)
+        self.window = MainWindow(self.store, self.boss, lambda: None, is_sample=False)
+        self.window.resize(1280, 800)
+        self.window.show()
+        self.boss.show()
+        self.counter = self.window.counter
+        self.settle()
+
+    def settle(self):
+        self.qapp.processEvents()
+        self.qapp.processEvents()
+
+    def add_loan(self, pawn_date, amount, code="B-14", name="U Aung Kyaw"):
+        [loan] = self.repo.add_loans(
+            [NewLoan(pawn_date, code, name, "No. 12, Bogyoke Road", amount, "Gold necklace, 1 kyattha")]
+        )
+        return loan
+
+    def find(self, loan):
+        """Search by the receipt's first line, then click the customer's card."""
+        c = self.counter
+        c.date_input.set_value(loan.pawn_date)
+        c.amount_input.set_value(loan.original_amount)
+        c.search_button.click()
+        card = next(card for card in c.result_cards if card.loan_id == loan.id)
+        QTest.mouseClick(card, Qt.MouseButton.LeftButton)
+        self.settle()
+        return c
+
+    def collect(self):
+        self.counter.main_button.click()
+        self.counter.confirm.yes_button.click()
+        self.settle()
+
+    def set_today(self, day):
+        self.today = day
+        self.store.check_day()
+
+
+@pytest.fixture
+def shop(tmp_path, qapp):
+    shop = Shop(tmp_path, qapp)
+    yield shop
+    shop.window.close()
+    shop.boss.close()
+    shop.conn.close()
+
+
+def fully_visible(window, widget):
+    corner = widget.mapTo(window, QPoint(0, 0))
+    return widget.isVisible() and window.rect().contains(QRect(corner, widget.size()))
+
+
+def texts(widget):
+    return [child.text() for child in widget.findChildren(QLabel)]
+
+
+def visible_texts(widget):
+    """Labels on screen now (replaced ones are hidden straight away, deleted later)."""
+    return [child.text() for child in widget.findChildren(QLabel) if child.isVisible()]
+
+
+# ================================================================ inputs
+
+
+def test_money_input_adds_commas_while_typing(qapp):
+    box = MoneyInput()
+    QTest.keyClicks(box, "2400000")
+    assert box.text() == "2,400,000"
+    assert box.value() == 2_400_000
+    box.setText("")
+    QTest.keyClicks(box, "007")
+    assert box.text() == "7"
+
+
+def test_header_shows_today(shop):
+    assert shop.window.today_label.text() == "Wed 21 Oct 2026"
+    assert shop.boss.today_label.text() == "Wed 21 Oct 2026"
+    shop.set_today(date(2026, 10, 22))
+    assert shop.window.today_label.text() == "Thu 22 Oct 2026"
+    assert shop.boss.today_label.text() == "Thu 22 Oct 2026"
+
+
+# ================================================================ finding
+
+
+def test_no_match_explains_what_to_check(shop):
+    c = shop.counter
+    c.date_input.set_value(date(2026, 9, 10))
+    c.amount_input.set_value(455_000)
+    QTest.keyClick(c.amount_input, Qt.Key.Key_Return)  # Enter also searches
+    assert c.no_match.text() == (
+        "No loan found for 10 Sep 2026 and 455,000. "
+        "Check the date and amount on the first line of the receipt."
+    )
+
+
+def test_every_match_is_listed_and_staff_choose(shop):
+    shop.add_loan(date(2026, 9, 10), 500_000, code="B-05", name="U Myint Swe")
+    other = shop.add_loan(date(2026, 9, 10), 500_000, code="B-06", name="ဒေါ်နီနီဝင်း")
+    c = shop.find(other)
+    assert len(c.result_cards) == 2
+    assert c.match_count.text() == "2 loans match 10 Sep 2026 · 500,000"
+    assert c.pick_hint.text() == "Ask the customer's name and address first, then choose."
+    assert c.sum_name.text() == "ဒေါ်နီနီဝင်း"
+    assert [card.property("selected") for card in c.result_cards] == [False, True]
+
+
+# ================================================================ redeem
+
+
+def test_redeem_scenario_1(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    c = shop.find(loan)
+    assert c.r_passed.value.text() == "1 month 11 days"
+    assert c.r_owed.value.text() == "2 months"
+    assert c.r_owed.detail.text() == "Leftover 11 or more days count as a full month."
+    assert c.r_exact.value.text() == "27,300 Ks"
+    assert c.r_exact.detail.text() == "455,000 × 3% × 2"
+    assert c.r_interest.chip.text() == "Rounded up 200"
+    assert c.total_value.text() == "482,500"
+    assert c.main_button.text() == "Collect 482,500 Ks and release item"
+
+    c.main_button.click()
+    assert c.confirm.question.text() == "Collect 482,500 Ks from U Aung Kyaw?"
+    c.confirm.yes_button.click()
+    assert c.stack.currentWidget() is c.result_page
+    assert c.result_big.text() == "B-14"
+    assert shop.repo.get_loan(loan.id).status is Status.DONE
+
+
+def test_go_back_saves_nothing(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    c = shop.find(loan)
+    c.main_button.click()
+    c.confirm.no_button.click()
+    assert c.main_button.isVisible()
+    assert len(shop.repo.transactions_for_loan(loan.id)) == 1
+
+
+def test_total_that_changed_since_the_screen_showed_it_is_caught(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    c = shop.find(loan)
+    c.main_button.click()
+    shop.today = date(2026, 11, 12)  # the clock moved on while the screen was open
+    c.confirm.yes_button.click()
+    assert "Nothing was saved" in c.collect_message.text()
+    assert shop.repo.get_loan(loan.id).status is Status.ACTIVE
+    assert c.total_value.text() == "489,000"  # 2½ months now
+
+
+def test_done_loan_has_nothing_to_collect(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.repo.redeem(loan.id, today=TODAY, expected_total=482_500)
+    c = shop.find(loan)
+    assert c.done_notice.title.text() == "Redeemed on 21 Oct 2026 · paid 482,500 Ks"
+    assert c.done_notice.body.text().startswith("Nothing to collect.")
+    assert c.collect_card.isHidden()
+    assert c.total_box.isHidden()
+
+
+def test_next_customer_clears_the_screen(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.find(loan)
+    shop.collect()
+    c = shop.counter
+    c.next_button.click()
+    assert c.stack.currentWidget() is c.start_page
+    assert c.result_cards == []
+    assert c.amount_input.text() == ""
+
+
+# ================================================================= renew
+
+
+def test_renew_all_scenario_2_reaches_strip_and_boss_screen(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    c = shop.find(loan)
+    c.mode_control.buttons["renew"].click()
+    assert [b.text() for b in c.month_buttons.buttons.values()] == ["1 month", "2 months · all"]
+    assert c.total_value.text() == "27,500"
+    assert c.r_new_date.value.text() == "10 Nov 2026"
+    assert c.r_new_date.detail.text() == "2 months from 10 Sep 2026, not today."
+    assert c.boss_note.isVisible()
+
+    shop.collect()
+    assert c.result_big.text() == "No. 1 in the list"
+    assert c.result_line.text() == "10 Nov 2026 · 455,000"
+    assert c.strip.count.text() == "1"
+    assert len(c.strip.cards) == 1
+    assert c.strip.cards[0].property("fresh") is True  # just collected: highlighted
+    assert shop.boss.pill.text() == "1 waiting"
+    [card] = shop.boss.cards
+    assert card.property("newest") is True
+    assert card.line.text() == "10 Nov 2026 · 455,000"
+
+
+def test_renew_one_month_scenario_3(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    c = shop.find(loan)
+    c.mode_control.buttons["renew"].click()
+    c.month_buttons.buttons[Decimal(1)].click()
+    assert c.total_value.text() == "13,500"
+    assert c.r_interest.chip.text() == "Rounded down 150"
+    assert c.r_new_date.value.text() == "10 Oct 2026"
+
+
+def test_renew_with_half_month_scenario_4(shop):
+    shop.set_today(date(2026, 11, 5))
+    loan = shop.add_loan(date(2026, 10, 1), 300_000)
+    c = shop.find(loan)
+    c.mode_control.buttons["renew"].click()
+    assert [b.text() for b in c.month_buttons.buttons.values()] == ["1 month", "All 1½ months"]
+    assert c.total_value.text() == "13,500"
+    assert c.r_new_date.value.text() == "5 Nov 2026"
+    assert c.r_new_date.detail.text() == "Includes a half month, so the new date is today."
+    c.month_buttons.buttons[Decimal(1)].click()
+    assert c.total_value.text() == "9,000"
+    assert c.r_new_date.value.text() == "1 Nov 2026"
+
+
+def test_paid_ahead_renew_is_disabled_scenario_7(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    job = shop.repo.renew(loan.id, today=TODAY, months_paid=2, expected_total=27_500).write_job
+    shop.store.give_back(job.id)
+    shop.set_today(date(2026, 11, 1))
+    c = shop.find(loan)
+    assert c.total_value.text() == "455,000"
+    c.mode_control.buttons["renew"].click()
+    assert c.collect_message.text() == "Already paid until 10 Nov 2026."
+    assert c.total_box.isHidden()
+
+
+# ======================================================= partial payment
+
+
+def test_partial_payment_scenario_6_warns_about_the_new_rate(shop):
+    loan = shop.add_loan(date(2026, 10, 1), 2_400_000)
+    c = shop.find(loan)
+    c.mode_control.buttons["partial"].click()
+    assert c.total_value.text() == "–"
+    assert not c.main_button.isEnabled()
+
+    QTest.keyClicks(c.payoff_input, "500000")
+    assert c.payoff_input.text() == "500,000"
+    assert c.total_value.text() == "560,000"
+    assert c.r_new_amount.value.text() == "1,900,000 Ks at 3%"
+    assert c.rate_warning.text() == (
+        "The new amount is 2,000,000 or less, so the rate goes up from 2.5% to 3%."
+    )
+    shop.collect()
+    assert c.result_line.text() == "21 Oct 2026 · 1,900,000"
+
+
+def test_partial_payment_of_everything_points_to_redeem(shop):
+    loan = shop.add_loan(date(2026, 9, 25), 215_000)
+    c = shop.find(loan)
+    c.mode_control.buttons["partial"].click()
+    c.payoff_input.set_value(215_000)
+    assert c.r_payoff.detail.text() == "That covers the whole loan. Use Redeem instead."
+    assert not c.main_button.isEnabled()
+
+
+# ====================================== receipt still with the boss (3.9)
+
+
+def test_given_back_check_on_the_strip(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.repo.renew(loan.id, today=TODAY, months_paid=2, expected_total=27_500)
+    shop.store.jobs_changed.emit()
+    [card] = shop.counter.strip.cards
+    card.given_back_button.click()
+    assert card.confirm.question.text() == "Does the paper now end with 10 Nov 2026 · 455,000?"
+    card.confirm.no_button.click()
+    assert len(shop.repo.open_write_jobs()) == 1
+    assert card.given_back_button.isVisible()
+
+    card.given_back_button.click()
+    card.confirm.yes_button.click()
+    shop.settle()
+    assert shop.repo.open_write_jobs() == []
+    assert shop.counter.strip.cards == []
+    assert shop.counter.strip.empty.isVisible()
+    assert shop.boss.pill.text() == "All done"
+    assert shop.boss.empty.isVisible()
+
+
+def test_renew_and_partial_are_blocked_while_receipt_with_boss(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=13_500)
+    c = shop.find(loan)
+    assert c.receipt_states[-1] == "waiting"
+    for mode in ("renew", "partial"):
+        c.mode_control.buttons[mode].click()
+        assert c.collect_message.text() == "Receipt No. 1 is still with the boss. Press Given back first."
+        assert c.total_box.isHidden()
+
+
+def test_redeem_while_receipt_with_boss_warns_then_closes_the_job(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=13_500)
+    shop.store.jobs_changed.emit()
+    c = shop.find(loan)
+    assert c.collect_message.text() == (
+        "This receipt is still with the boss — get it back from the tray first"
+    )
+    assert c.total_value.text() == "468,500"
+    shop.collect()
+    assert shop.repo.open_write_jobs() == []
+    assert c.strip.cards == []
+    assert shop.boss.cards == []
+
+
+# ======================================================= receipt check
+
+
+def test_receipt_check_shows_the_last_two_lines_until_show_all(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    job = shop.repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=13_500).write_job
+    shop.repo.give_back(job.id)
+    shop.repo.partial_payment(loan.id, today=TODAY, principal_paid=55_000, expected_total=68_500)
+    c = shop.find(loan)
+    assert c.receipt_states == ["last", "waiting"]
+    assert c.show_all_button.text() == "Show all 3 lines"
+    assert c.receipt_hint.text().startswith("The newest line is still with the boss.")
+    c.show_all_button.click()
+    shop.settle()
+    assert c.receipt_states == ["normal", "last", "waiting"]
+    assert c.show_all_button.text() == "Show only the last 2"
+    labels = [t for t in visible_texts(c.receipt_card) if t.startswith(("Pawned", "Renewed", "Partial"))]
+    assert labels == ["Pawned", "Renewed 1 month · paid 13,500", "Partial payment · paid 68,500"]
+
+
+def test_month_buttons_wrap_instead_of_overflowing(shop):
+    loan = shop.add_loan(date(2025, 9, 10), 455_000)  # 13½ months owed: 14 buttons
+    c = shop.find(loan)
+    c.mode_control.buttons["renew"].click()
+    shop.settle()
+    buttons = list(c.month_buttons.buttons.values())
+    assert len(buttons) == 14
+    assert len({b.y() for b in buttons}) > 1  # more than one row
+    assert all(b.geometry().right() <= c.month_buttons.width() for b in buttons)
+
+
+def test_focus_ring_keeps_the_field_size(shop):
+    c = shop.counter
+    field = c.amount_input.parentWidget()
+    before = field.size()
+    shop.window.activateWindow()  # the Boss screen opened last, so it is the active window
+    c.amount_input.setFocus()
+    shop.settle()
+    assert field.property("focused") is True
+    assert field.size() == before
+
+
+# =================================================== strip, boss screen
+
+
+def test_strip_is_one_row_and_counts_the_cards_out_of_view(shop):
+    for number in range(5):
+        loan = shop.add_loan(date(2026, 9, 10), 455_000, code=f"B-{number}")
+        shop.repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=13_500)
+    shop.store.jobs_changed.emit()
+    shop.settle()
+    strip = shop.counter.strip
+    assert len(strip.cards) == 5
+    assert len({card.y() for card in strip.cards}) == 1  # one row
+    assert strip.more.text() == "+2 more →"  # 3 fit at 1280 wide
+    assert len(shop.boss.cards) == 5  # the boss screen shows everything
+
+
+def test_boss_screen_marks_the_newest_and_older_days(shop):
+    first = shop.add_loan(date(2026, 9, 10), 455_000, code="B-01", name="U Hla")
+    second = shop.add_loan(date(2026, 9, 10), 455_000, code="B-02", name="Daw Mya")
+    shop.repo.renew(first.id, today=date(2026, 10, 20), months_paid=1, expected_total=13_500)
+    shop.repo.renew(second.id, today=TODAY, months_paid=1, expected_total=13_500)
+    shop.boss.refresh()
+    older, newest = shop.boss.cards
+    assert "from 20 Oct 2026" in texts(older)
+    assert older.property("newest") is False
+    assert newest.property("newest") is True
+    assert "Newest" in texts(newest)
+    assert shop.boss.pill.text() == "2 waiting"
+
+
+def test_boss_screen_puts_as_many_cards_in_a_row_as_fit(shop):
+    for number in range(3):
+        loan = shop.add_loan(date(2026, 9, 10), 455_000, code=f"B-{number}")
+        shop.repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=13_500)
+    shop.store.jobs_changed.emit()
+    shop.boss.resize(1280, 800)
+    shop.settle()
+    assert len({card.y() for card in shop.boss.cards}) == 2  # 2 + 1 at 1280 wide
+    shop.boss.resize(1920, 1080)
+    shop.settle()
+    assert len({card.y() for card in shop.boss.cards}) == 1  # all 3 in one row
+
+
+# ================================================================ layout
+
+
+def test_total_and_main_button_in_view_at_minimum_size(shop):
+    for number in range(4):
+        other = shop.add_loan(date(2026, 9, 10), 455_000, code=f"C-{number}")
+        shop.repo.renew(other.id, today=TODAY, months_paid=1, expected_total=13_500)
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.store.jobs_changed.emit()
+    c = shop.find(loan)
+    for mode in ("redeem", "renew"):
+        c.mode_control.buttons[mode].click()
+        shop.settle()
+        assert fully_visible(shop.window, c.total_value)
+        assert fully_visible(shop.window, c.main_button)
+
+
+def test_wide_window_puts_collect_beside_the_summary(shop):
+    c = shop.counter
+    assert c._wide is False
+    shop.window.resize(1920, 1080)
+    shop.settle()
+    assert c._wide is True

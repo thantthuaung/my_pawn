@@ -1,0 +1,54 @@
+"""Line icons from the design mockups, drawn in any colour and size."""
+from __future__ import annotations
+
+from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
+from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QLabel
+
+# The inside of each <svg viewBox="0 0 24 24">, as in design/mockup/*.html.
+SHAPES = {
+    "tray": '<path d="M3 13h5l2 3h4l2-3h5"/>'
+    '<path d="M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"/>',
+    "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "search": '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    "alert": '<circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/>',
+    "receipt": '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
+    "package": '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/>',
+    "monitor": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/>',
+}
+
+SCALE = 2  # drawn at twice the size, so they stay sharp on high-resolution screens
+
+
+def pixmap(name: str, color: str, size: int, stroke: float = 2) -> QPixmap:
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+        f'stroke="{color}" stroke-width="{stroke}" stroke-linecap="round" '
+        f'stroke-linejoin="round">{SHAPES[name]}</svg>'
+    )
+    renderer = QSvgRenderer(QByteArray(svg.encode()))
+    image = QImage(size * SCALE, size * SCALE, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    renderer.render(painter, QRectF(0, 0, size * SCALE, size * SCALE))
+    painter.end()
+    result = QPixmap.fromImage(image)
+    result.setDevicePixelRatio(SCALE)
+    return result
+
+
+def icon(name: str, color: str, size: int, on_color: str | None = None) -> QIcon:
+    """A button or tab icon; `on_color` is used when the tab or button is selected."""
+    result = QIcon(pixmap(name, color, size))
+    if on_color:
+        result.addPixmap(pixmap(name, on_color, size), QIcon.Mode.Normal, QIcon.State.On)
+    return result
+
+
+def icon_label(name: str, color: str, size: int, stroke: float = 2) -> QLabel:
+    widget = QLabel()
+    widget.setPixmap(pixmap(name, color, size, stroke))
+    widget.setFixedSize(QSize(size, size))
+    return widget

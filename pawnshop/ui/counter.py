@@ -1,0 +1,1144 @@
+"""Counter screen (spec 6.2): find the loan, check the receipt, collect the money.
+
+Layout, top to bottom: the "Receipts for the boss" strip (one row of cards),
+then two columns. The left column finds the loan and picks the customer. The
+right column shows the loan; it scrolls, but the Total to collect box is
+pinned under it so the total and the main button are always in view.
+The look follows design/mockup/counter.html.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
+from html import escape
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QResizeEvent, QShowEvent
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from pawnshop import calc
+from pawnshop.calc import Interest, NewStartReason, RateBand
+from pawnshop.repo import (
+    ActionResult,
+    LineState,
+    Loan,
+    NotActive,
+    QuoteChanged,
+    ReceiptLine,
+    ReceiptWithBoss,
+    RepoError,
+    Status,
+    Transaction,
+    TxType,
+    WriteJob,
+)
+from pawnshop.ui import icons
+from pawnshop.ui import strings as s
+from pawnshop.ui.store import Store
+from pawnshop.ui.widgets import (
+    SECONDARY,
+    TEXT,
+    TONES,
+    ButtonRow,
+    Card,
+    Chip,
+    ClickableCard,
+    ConfirmPanel,
+    DateInput,
+    FitScrollArea,
+    MoneyInput,
+    Notice,
+    Row,
+    SuffixField,
+    Tile,
+    button,
+    clear_layout,
+    field,
+    label,
+    message,
+    rich,
+    scroll_area,
+    set_message,
+    set_prop,
+    tabular,
+)
+
+REDEEM, RENEW, PARTIAL = "redeem", "renew", "partial"
+RECEIPT_LINES_SHOWN = 2  # "Check the receipt" shows the last 2 lines until "Show all"
+TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
+
+fd = calc.format_date
+ks = calc.format_ks
+
+
+def loan_chips(loan: Loan) -> list[tuple[str, str]]:
+    if loan.status is Status.DONE:
+        chips = [(s.CHIP_DONE, "done")]
+    elif loan.status is Status.FORFEITED:
+        chips = [(s.CHIP_FORFEITED, "danger")]
+    elif loan.has_open_job:
+        chips = [(s.CHIP_WITH_BOSS, "warning")]
+    else:
+        chips = [(s.CHIP_ACTIVE, "active")]
+    if loan.lost_receipt:
+        chips.append((s.CHIP_LOST, "danger"))
+    return chips
+
+
+def bold(text: str) -> str:
+    return f"<b style='color:{TEXT}'>{escape(text)}</b>"
+
+
+# ------------------------------------------------- "Receipts for the boss" strip
+
+
+class JobCard(QFrame):
+    """One receipt waiting for the boss, with the Given back check."""
+
+    def __init__(self, job: WriteJob, store: Store, on_resize: Callable[[], None], fresh: bool):
+        super().__init__()
+        self.setObjectName("jobCard")
+        self.setProperty("fresh", fresh)
+        self.job, self.store, self.on_resize = job, store, on_resize
+        self.line = calc.paper_line(job.line_date, job.line_amount)
+
+        # The mockup's card, made shorter: Given back sits on the top row, so the
+        # Renew / Partial payment chip moves up into the "Boss writes" box.
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 14)
+        layout.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        number = label(str(job.job_number), "num")
+        number.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        top.addWidget(number)
+        name = s.NAME_AND_BOX.format(name=job.customer_name, code=job.item_code)
+        top.addWidget(label(name, "jobName", wrap=True), 1)
+        self.given_back_button = button(s.GIVEN_BACK, icon="check")
+        top.addWidget(self.given_back_button)
+        layout.addLayout(top)
+
+        first_row = QHBoxLayout()
+        first_row.setSpacing(8)
+        first = calc.paper_line(job.first_line_date, job.first_line_amount)
+        first_row.addWidget(rich(s.FIRST_LINE.format(line=bold(first)), "jobFirst"), 1)
+        if job.job_date != store.today():
+            first_row.addWidget(label(s.JOB_FROM_DAY.format(date=fd(job.job_date)), "small"))
+        layout.addLayout(first_row)
+
+        box = QFrame()
+        box.setObjectName("writeBox")
+        box_layout = QVBoxLayout(box)
+        box_layout.setContentsMargins(12, 8, 12, 8)
+        box_layout.setSpacing(0)
+        caption = QHBoxLayout()
+        caption.addWidget(label(s.BOSS_WRITES, "writeCaption"))
+        caption.addStretch()
+        caption.addWidget(Chip(s.TYPE_NAMES[job.type], TYPE_CHIPS.get(job.type, "neutral")))
+        box_layout.addLayout(caption)
+        box_layout.addWidget(tabular(label(self.line, "writeLine")))
+        layout.addWidget(box)
+
+        self.confirm = ConfirmPanel(s.YES_GIVEN_BACK, s.NO_BACK_TO_BOSS)
+        layout.addWidget(self.confirm)
+        self.given_back_button.clicked.connect(self._ask)
+        self.confirm.cancelled.connect(self._back_to_boss)
+        self.confirm.confirmed.connect(lambda: self.store.give_back(self.job.id))
+
+    def _ask(self) -> None:
+        self.given_back_button.hide()
+        self.confirm.ask(s.GIVEN_BACK_QUESTION.format(line=self.line))
+        self.on_resize()
+
+    def _back_to_boss(self) -> None:
+        self.given_back_button.show()
+        self.given_back_button.setFocus()
+        self.on_resize()
+
+
+class JobStrip(QFrame):
+    """One row of cards, oldest first. More than fit: scroll sideways, "+n more"."""
+
+    MIN_CARD_WIDTH = 360  # cards share the row, like the mockup's grid; never narrower than this
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.setObjectName("strip")
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 16, 24, 16)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        header.setSpacing(14)
+        tray = QLabel()
+        tray.setObjectName("iconBox")
+        tray.setFixedSize(44, 44)
+        tray.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tray.setPixmap(icons.pixmap("tray", TONES["warning"], 24))
+        header.addWidget(tray)
+        heading = QVBoxLayout()
+        heading.setSpacing(2)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        self.title = label(s.STRIP_TITLE, "h2")
+        title_row.addWidget(self.title)
+        self.count = label("", "countBadge")
+        self.count.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title_row.addWidget(self.count)
+        title_row.addStretch()
+        heading.addLayout(title_row)
+        heading.addWidget(label(s.STRIP_SUBTITLE, "secondary"))
+        header.addLayout(heading, 1)
+        self.more = label("", "secondaryStrong")
+        header.addWidget(self.more, 0, Qt.AlignmentFlag.AlignBottom)
+        layout.addLayout(header)
+
+        self.empty = label(s.STRIP_EMPTY, "stripEmpty")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty)
+        self.row_widget = QWidget()
+        self.row = QHBoxLayout(self.row_widget)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(12)
+        self.scroll = scroll_area(self.row_widget, horizontal=True)
+        layout.addWidget(self.scroll)
+        bar = self.scroll.horizontalScrollBar()
+        bar.valueChanged.connect(self.update_more)
+        bar.rangeChanged.connect(self.update_more)
+        self.cards: list[JobCard] = []
+        self._seen: set[int] | None = None  # job ids already shown, to spot the one just added
+        self._fresh: int | None = None
+        store.jobs_changed.connect(self.refresh)
+        store.day_changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self) -> None:
+        jobs = self.store.repo.open_write_jobs()  # oldest first
+        ids = {job.id for job in jobs}
+        if self._seen is not None and ids - self._seen:
+            self._fresh = max(ids - self._seen)  # just collected: highlighted like in the mockup
+        self._seen = ids
+        self.count.setText(str(len(jobs)))
+        set_prop(self.count, "empty", not jobs)
+        clear_layout(self.row)
+        self.cards = [JobCard(job, self.store, self._fit, job.id == self._fresh) for job in jobs]
+        for card in self.cards:
+            self.row.addWidget(card, 0, Qt.AlignmentFlag.AlignTop)
+        self.row.addStretch()
+        self.empty.setVisible(not jobs)
+        self.scroll.setVisible(bool(jobs))
+        self._fit()
+
+    def _available(self) -> int:
+        margins = self.layout().contentsMargins()  # contentsRect() is already inside the border
+        return self.contentsRect().width() - margins.left() - margins.right()
+
+    def card_width(self) -> int:
+        """As many cards as fit side by side share the row."""
+        gap, available = self.row.spacing(), self._available()
+        columns = max(1, (available + gap) // (self.MIN_CARD_WIDTH + gap))
+        return max(self.MIN_CARD_WIDTH, (available - gap * (columns - 1)) // columns)
+
+    def _fit(self) -> None:
+        """As tall as the tallest card, plus the sideways scroll bar only when it is needed.
+
+        Worked out from the card sizes, because Qt may not have laid out new cards yet.
+        """
+        width = self.card_width()
+        height = 0
+        for card in self.cards:
+            card.setFixedWidth(width)
+            card.ensurePolished()
+            height = max(height, card.sizeHint().height(), card.heightForWidth(width))
+        total = len(self.cards) * width + max(0, len(self.cards) - 1) * self.row.spacing()
+        bar = self.scroll.horizontalScrollBar().sizeHint().height() if total > self._available() else 0
+        self.scroll.setFixedHeight(height + bar)
+        QTimer.singleShot(0, self.update_more)
+
+    def hidden_cards(self) -> int:
+        """How many cards are not fully in view."""
+        left = self.scroll.horizontalScrollBar().value()
+        right = left + self.scroll.viewport().width()
+        return sum(1 for card in self.cards if card.x() < left or card.x() + card.width() > right)
+
+    def update_more(self) -> None:
+        hidden = self.hidden_cards() if self.cards else 0
+        self.more.setText(s.STRIP_MORE.format(n=hidden) if hidden else "")
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self._fit)
+
+
+# ---------------------------------------------------------------- the screen
+
+
+class CounterScreen(QWidget):
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        self.loan: Loan | None = None
+        self._lines: list[ReceiptLine] = []
+        self._transactions: list[Transaction] = []
+        self.receipt_expanded = False
+        self.mode = REDEEM
+        self.renew_months: Decimal | None = None
+        self._month_keys: list[Decimal] | None = None
+        self._last_search: tuple | None = None
+        self.result_cards: list[ClickableCard] = []
+        self._quote_total: int | None = None
+        self._confirm_detail = ""
+        self._action: tuple[str, object] | None = None
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(32, 20, 32, 20)
+        outer.setSpacing(20)
+        self.strip = JobStrip(store)
+        outer.addWidget(self.strip)
+        columns = QHBoxLayout()
+        columns.setSpacing(24)
+        columns.addWidget(self._build_left())
+        columns.addWidget(self._build_right(), 1)
+        outer.addLayout(columns, 1)
+
+        store.jobs_changed.connect(self._data_changed)
+        store.loans_changed.connect(self._data_changed)
+        store.day_changed.connect(self._day_changed)
+
+    # ---------------------------------------------------------- left column
+
+    def _build_left(self) -> QWidget:
+        column = QWidget()
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(20)
+
+        find = Card(s.FIND_TITLE, s.FIND_HINT)
+        self.date_input = DateInput(self.store.today())
+        self.amount_input = MoneyInput()
+        inputs = QHBoxLayout()
+        inputs.setSpacing(12)
+        inputs.addLayout(field(s.ORIGINAL_DATE, self.date_input), 1)
+        inputs.addLayout(field(s.ORIGINAL_AMOUNT, SuffixField(self.amount_input, s.KS)), 1)
+        find.body.addLayout(inputs)
+        self.search_button = button(s.SEARCH, "primary", icon="search", icon_size=20)
+        self.search_button.setObjectName("searchButton")
+        find.body.addWidget(self.search_button)
+        self.find_message = Notice("warning")
+        find.body.addWidget(self.find_message)
+        layout.addWidget(find)
+
+        pick = Card(s.PICK_TITLE)
+        self.pick_prompt = label(s.PICK_WAITING, "secondary", wrap=True)
+        pick.body.addWidget(self.pick_prompt)
+        self.no_match = Notice("warning")
+        pick.body.addWidget(self.no_match)
+        self.results_head = QWidget()
+        head = QVBoxLayout(self.results_head)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(2)
+        self.match_count = label("", "secondaryStrong", wrap=True)
+        self.pick_hint = label(s.PICK_HINT, "small", wrap=True)
+        head.addWidget(self.match_count)
+        head.addWidget(self.pick_hint)
+        self.results_head.hide()
+        pick.body.addWidget(self.results_head)
+        cards = QWidget()
+        self.cards_layout = QVBoxLayout(cards)
+        self.cards_layout.setContentsMargins(0, 0, 0, 0)
+        self.cards_layout.setSpacing(10)
+        self.cards_layout.addStretch()
+        pick.body.addWidget(scroll_area(cards), 1)
+        layout.addWidget(pick, 1)
+
+        self.search_button.clicked.connect(self.search)
+        self.date_input.submitted.connect(self.search)
+        self.amount_input.returnPressed.connect(self.search)
+
+        area = FitScrollArea(column)  # scrolls instead of squashing if space is short
+        area.setFixedWidth(420)
+        return area
+
+    def search(self) -> None:
+        amount = self.amount_input.value()
+        if not amount:
+            self.find_message.set(s.ENTER_AMOUNT, "warning")
+            self.amount_input.setFocus()
+            return
+        self.find_message.hide()
+        self._last_search = (self.date_input.value(), amount)
+        self.loan = None
+        self.stack.setCurrentWidget(self.start_page)
+        self._show_results(focus=True)
+
+    def _show_results(self, focus: bool = False) -> None:
+        day, amount = self._last_search
+        loans = self.store.repo.find_loans(day, amount)
+        clear_layout(self.cards_layout)
+        self.result_cards = [self._loan_card(loan) for loan in loans]
+        for card in self.result_cards:
+            self.cards_layout.addWidget(card)
+        self.cards_layout.addStretch()
+        self.pick_prompt.hide()
+        if loans:
+            self.no_match.hide()
+            self.match_count.setText(s.matches(len(loans), day, amount))
+            self.results_head.show()
+        else:
+            self.results_head.hide()
+            self.no_match.set(s.NO_MATCH.format(date=fd(day), amount=ks(amount)), "warning", s.NO_MATCH_CHECK)
+        self._mark_selected()
+        if focus and self.result_cards:
+            self.result_cards[0].setFocus()
+
+    def _loan_card(self, loan: Loan) -> ClickableCard:
+        card = ClickableCard("loanCard")
+        card.loan_id = loan.id
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(4)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        top.addWidget(label(loan.customer_name, "cardName", wrap=True), 1)
+        for text, kind in loan_chips(loan):
+            top.addWidget(Chip(text, kind), 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(top)
+        layout.addWidget(label(loan.address, "address", wrap=True))
+        layout.addWidget(label(loan.description, "small", wrap=True))
+        card.clicked.connect(lambda loan_id=loan.id: self.pick(loan_id))
+        return card
+
+    def _mark_selected(self) -> None:
+        for card in self.result_cards:
+            set_prop(card, "selected", self.loan is not None and card.loan_id == self.loan.id)
+
+    def pick(self, loan_id: int) -> None:
+        self.loan = self.store.repo.get_loan(loan_id)
+        self.mode = REDEEM
+        self.mode_control.set_current(REDEEM)
+        self.renew_months = None
+        self._month_keys = None
+        self.receipt_expanded = False
+        self.payoff_input.setText("")
+        self._fill_loan()
+        self.stack.setCurrentWidget(self.loan_page)
+        self.loan_scroll.verticalScrollBar().setValue(0)
+        self._mark_selected()
+        if self.main_button.isVisibleTo(self):
+            self.main_button.setFocus()
+
+    # --------------------------------------------------------- right column
+
+    def _build_right(self) -> QWidget:
+        self.stack = QStackedWidget()
+        self.start_page = self._build_start()
+
+        content = QWidget()
+        self.loan_grid = QGridLayout(content)
+        self.loan_grid.setContentsMargins(0, 0, 0, 0)
+        self.loan_grid.setSpacing(20)
+        self.summary_card = self._build_summary()
+        self.receipt_card = self._build_receipt()
+        self.collect_area = QWidget()
+        collect = QVBoxLayout(self.collect_area)
+        collect.setContentsMargins(0, 0, 0, 0)
+        self.collect_card = self._build_collect()
+        collect.addWidget(self.collect_card)
+        self.done_notice = Notice("neutral", size="large")
+        collect.addWidget(self.done_notice)
+        self._wide: bool | None = None
+        self._arrange(wide=False)
+        self.loan_scroll = scroll_area(content)
+        self.loan_page = QWidget()
+        page = QVBoxLayout(self.loan_page)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(12)
+        page.addWidget(self.loan_scroll, 1)
+        page.addWidget(self._build_total())  # pinned: always in view
+
+        self.result_card = Card()
+        self.result_card.body.setSpacing(16)
+        self.result_page = scroll_area(self.result_card)
+
+        for widget in (self.start_page, self.loan_page, self.result_page):
+            self.stack.addWidget(widget)
+        return self.stack
+
+    def _build_start(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = QFrame()
+        card.setObjectName("startCard")
+        body = QVBoxLayout(card)
+        body.setContentsMargins(32, 56, 32, 56)
+        body.setSpacing(10)
+        body.addWidget(icons.icon_label("receipt", SECONDARY, 44, 1.6), 0, Qt.AlignmentFlag.AlignHCenter)
+        title = label(s.START_TITLE, "startTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        body.addWidget(title)
+        hint = label(s.START_HINT, "startHint", wrap=True)
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Centred at 440px wide, like the mockup. Qt sizes a centred, wrapping label
+        # as one line, so give it the height of the wrapped text.
+        hint.setFixedWidth(440)
+        hint.ensurePolished()
+        hint.setMinimumHeight(hint.heightForWidth(440))
+        body.addWidget(hint, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(card)
+        layout.addStretch()
+        return page
+
+    WIDE = 1100  # right column width from which Collect sits beside the summary
+
+    def _arrange(self, wide: bool) -> None:
+        """Narrow: summary, receipt and Collect stacked. Wide: Collect in its own column."""
+        if wide == self._wide:
+            return
+        self._wide = wide
+        grid = self.loan_grid
+        for card in (self.summary_card, self.receipt_card, self.collect_area):
+            grid.removeWidget(card)
+        for index in range(4):
+            grid.setRowStretch(index, 0)
+            grid.setColumnStretch(index % 2, 0)
+        top = Qt.AlignmentFlag.AlignTop
+        grid.addWidget(self.summary_card, 0, 0, top)
+        grid.addWidget(self.receipt_card, 1, 0, top)
+        if wide:
+            grid.addWidget(self.collect_area, 0, 1, 2, 1, top)
+            grid.setColumnStretch(1, 1)
+            grid.setRowStretch(1, 1)
+        else:
+            grid.addWidget(self.collect_area, 2, 0, top)
+            grid.setRowStretch(2, 1)
+        grid.setColumnStretch(0, 1)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._arrange(self.stack.width() >= self.WIDE)
+
+    def _fill_loan(self) -> None:
+        self._lines = self.store.repo.receipt_lines(self.loan.id)
+        self._transactions = self.store.repo.transactions_for_loan(self.loan.id)
+        self._fill_summary()
+        self._fill_receipt()
+        self._refresh_collect()
+
+    def _closed_on(self) -> date | None:
+        """The day a done or forfeited loan was closed."""
+        if self.loan.done_date:
+            return self.loan.done_date
+        closing = [t for t in self._transactions if t.type in (TxType.REDEEM, TxType.FORFEIT)]
+        return closing[-1].business_date if closing else None
+
+    # -------------------------------------------------------------- summary
+
+    def _build_summary(self) -> QWidget:
+        card = Card()
+        card.body.setSpacing(20)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        who = QVBoxLayout()
+        who.setSpacing(4)
+        self.sum_name = label("", "h1", wrap=True)
+        self.sum_address = label("", "summaryAddress", wrap=True)
+        self.sum_description = label("", "secondary", wrap=True)
+        for widget in (self.sum_name, self.sum_address, self.sum_description):
+            who.addWidget(widget)
+        top.addLayout(who, 1)
+        status = QVBoxLayout()
+        status.setSpacing(6)
+        self.sum_chips = QHBoxLayout()
+        self.sum_chips.setSpacing(6)
+        status.addLayout(self.sum_chips)
+        self.sum_forfeit = label("", "small")
+        self.sum_forfeit.setAlignment(Qt.AlignmentFlag.AlignRight)
+        status.addWidget(self.sum_forfeit)
+        status.addStretch()
+        top.addLayout(status)
+        card.body.addLayout(top)
+        self.sum_lost = message("", "danger")
+        card.body.addWidget(self.sum_lost)
+        tiles = QHBoxLayout()
+        tiles.setSpacing(12)
+        self.tile_original = Tile(s.TILE_ORIGINAL)
+        self.tile_current = Tile(s.TILE_CURRENT)
+        self.tile_rate = Tile(s.TILE_RATE)
+        self.tile_from = Tile(s.TILE_COUNTING_FROM)
+        for tile in (self.tile_original, self.tile_current, self.tile_rate, self.tile_from):
+            tiles.addWidget(tile, 1)
+        card.body.addLayout(tiles)
+        return card
+
+    def _fill_summary(self) -> None:
+        loan = self.loan
+        self.sum_name.setText(loan.customer_name)
+        self.sum_address.setText(loan.address)
+        self.sum_description.setText(loan.description)
+        clear_layout(self.sum_chips)
+        self.sum_chips.addStretch()
+        for text, kind in loan_chips(loan):
+            self.sum_chips.addWidget(Chip(text, kind, "medium"), 0, Qt.AlignmentFlag.AlignTop)
+        closed_on = self._closed_on() if loan.status is not Status.ACTIVE else None
+        if loan.status is Status.ACTIVE:
+            self.sum_forfeit.setText(s.FORFEITS.format(date=fd(loan.forfeit_date)))
+        else:
+            self.sum_forfeit.setText(s.CLOSED.format(date=fd(closed_on)) if closed_on else "")
+        self.sum_forfeit.setVisible(bool(self.sum_forfeit.text()))
+        note = s.LOST_RECEIPT.format(note=loan.lost_receipt_note or "") if loan.lost_receipt else ""
+        set_message(self.sum_lost, note, "danger")
+
+        settings = self.store.repo.rate_settings()
+        low = calc.rate_band(loan.current_amount, settings) is RateBand.LOW
+        band = (s.RATE_BAND_LOW if low else s.RATE_BAND_HIGH).format(threshold=ks(settings.threshold))
+        paid_ahead = calc.is_paid_ahead(loan.current_start_date, self.store.today())
+        self.tile_original.set(calc.paper_line(loan.pawn_date, loan.original_amount))
+        self.tile_current.set(s.AMOUNT_KS.format(amount=ks(loan.current_amount)))
+        self.tile_rate.set(calc.format_rate(loan.current_rate), band)
+        self.tile_from.set(fd(loan.current_start_date), s.PAID_AHEAD_TILE if paid_ahead else "")
+
+    # -------------------------------------------------------------- receipt
+
+    def _build_receipt(self) -> QWidget:
+        card = Card()
+        card.body.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        top.addWidget(icons.icon_label("receipt", TEXT, 22))
+        top.addWidget(label(s.RECEIPT_TITLE, "h3"))
+        top.addStretch()
+        self.show_all_button = button("", "link")
+        top.addWidget(self.show_all_button)
+        card.body.addLayout(top)
+        self.receipt_hint = label("", "secondary", wrap=True)
+        card.body.addWidget(self.receipt_hint)
+        self.receipt_layout = QVBoxLayout()
+        self.receipt_layout.setSpacing(8)
+        card.body.addLayout(self.receipt_layout)
+        self.show_all_button.clicked.connect(self._toggle_receipt)
+        return card
+
+    def _toggle_receipt(self) -> None:
+        self.receipt_expanded = not self.receipt_expanded
+        self._fill_receipt()
+
+    def _line_label(self, index: int) -> str:
+        """Pawned / Renewed 2 months · paid 27,500 / Partial payment · paid 253,500"""
+        if index == 0:
+            return s.LINE_PAWNED
+        # receipt_lines() lists the renewals and partial payments in saving order, like this.
+        payments = [t for t in self._transactions if t.type in (TxType.RENEW, TxType.PARTIAL)]
+        if index - 1 >= len(payments):
+            return ""
+        payment = payments[index - 1]
+        total = ks(payment.total_paid or 0)
+        if payment.type is TxType.RENEW:
+            return s.LINE_RENEWED.format(months=s.months_text(payment.months_paid or Decimal(0)), total=total)
+        return s.LINE_PARTIAL.format(total=total)
+
+    def _fill_receipt(self) -> None:
+        clear_layout(self.receipt_layout)
+        active = self.loan.status is Status.ACTIVE
+        written = [i for i, line in enumerate(self._lines) if line.state is LineState.WRITTEN]
+        last_written = written[-1] if written and active else None
+        waiting = any(line.state is LineState.WAITING for line in self._lines)
+        if not active:
+            self.receipt_hint.setText(s.RECEIPT_HINT_CLOSED)
+        else:
+            self.receipt_hint.setText(s.RECEIPT_HINT_WAITING if waiting else s.RECEIPT_HINT)
+        first_shown = 0 if self.receipt_expanded else max(0, len(self._lines) - RECEIPT_LINES_SHOWN)
+        self.receipt_states: list[str] = []  # of the lines shown
+        for index, line in enumerate(self._lines):
+            if index < first_shown:
+                continue
+            if line.state is LineState.WAITING:
+                state, tag = "waiting", (s.WAITING_LINE, "warning", "tray")
+            elif line.state is LineState.NOT_WRITTEN:
+                state, tag = "not_written", (s.NOT_WRITTEN_LINE, "neutral", "alert")
+            elif index == last_written:
+                state, tag = "last", (s.LAST_LINE, "success", "check")
+            else:
+                state, tag = "normal", None
+            self.receipt_layout.addWidget(self._receipt_line(line, self._line_label(index), state, tag))
+            self.receipt_states.append(state)
+        many = len(self._lines) > RECEIPT_LINES_SHOWN
+        self.show_all_button.setVisible(many)
+        self.show_all_button.setText(
+            s.RECEIPT_SHOW_FEWER if self.receipt_expanded else s.RECEIPT_SHOW_ALL.format(n=len(self._lines))
+        )
+
+    def _receipt_line(
+        self, line: ReceiptLine, text: str, state: str, tag: tuple[str, str, str] | None
+    ) -> QFrame:
+        frame = QFrame()
+        frame.setObjectName("receiptLine")
+        frame.setProperty("state", state)
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(14, 12, 14, 12)
+        row.setSpacing(16)
+        paper = tabular(label(calc.paper_line(line.line_date, line.amount), "lineText"))
+        paper.setMinimumWidth(210)
+        row.addWidget(paper)
+        row.addWidget(label(text, "lineLabel", wrap=True), 1)
+        if tag:
+            text, tone, icon_name = tag
+            tag_row = QHBoxLayout()
+            tag_row.setSpacing(6)
+            tag_row.addWidget(icons.icon_label(icon_name, TONES[tone] if tone != "neutral" else SECONDARY, 18))
+            tag_label = label(text, "lineTag")
+            tag_label.setProperty("tone", tone)
+            tag_row.addWidget(tag_label)
+            row.addLayout(tag_row)
+        return frame
+
+    # -------------------------------------------------------------- collect
+
+    def _build_collect(self) -> QWidget:
+        card = Card()
+        card.body.setSpacing(20)
+        header = QHBoxLayout()
+        header.addWidget(label(s.COLLECT_TITLE, "h2"))
+        header.addStretch()
+        self.mode_control = ButtonRow("segment")
+        self.mode_control.set_options(
+            [(REDEEM, s.MODE_REDEEM), (RENEW, s.MODE_RENEW), (PARTIAL, s.MODE_PARTIAL)], REDEEM
+        )
+        header.addWidget(self.mode_control)
+        card.body.addLayout(header)
+        self.collect_message = Notice("warning")
+        card.body.addWidget(self.collect_message)
+
+        self.rows_widget = QWidget()
+        rows = QVBoxLayout(self.rows_widget)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(0)
+        self.r_from = Row(s.ROW_COUNTING_FROM)
+        self.r_today = Row(s.ROW_TODAY)
+        self.r_passed = Row(s.ROW_TIME_PASSED)
+        self.r_owed = Row(s.ROW_MONTHS_OWED, emphasis="bold")
+        self.month_buttons = ButtonRow("month")
+        self.r_months = Row(s.ROW_RENEW_FOR, self.month_buttons)
+        self.r_exact = Row(s.ROW_EXACT)
+        self.r_interest = Row(s.ROW_INTEREST, emphasis="big")
+        self.r_loan = Row(s.ROW_LOAN_AMOUNT, emphasis="bold")
+        self.r_new_date = Row(s.ROW_NEW_DATE, emphasis="strong")
+        self.payoff_input = MoneyInput()
+        self.payoff_input.setObjectName("payoff")
+        self.payoff_input.setPlaceholderText("Amount")
+        self.r_payoff = Row(s.ROW_PAYING_OFF, SuffixField(self.payoff_input, s.KS), error=True)
+        self.r_new_amount = Row(s.ROW_NEW_AMOUNT, emphasis="bold")
+        self.r_partial_date = Row(s.ROW_PARTIAL_DATE, emphasis="bold")
+        self.rate_warning = message("", "warning")
+        self.boss_note = Notice("warning", icon="tray", size="small")
+        self.boss_note.set(s.BOSS_WRITES_NOTE, "warning", s.BOSS_WRITES_NOTE_MORE)
+        self.mode_rows = [
+            self.r_months, self.r_exact, self.r_interest, self.r_loan, self.r_new_date,
+            self.r_payoff, self.r_new_amount, self.r_partial_date,
+        ]
+        for widget in (
+            self.r_from, self.r_today, self.r_passed, self.r_owed, self.r_months, self.r_exact,
+            self.r_interest, self.r_loan, self.r_new_date, self.r_payoff, self.r_new_amount,
+            self.r_partial_date,
+        ):
+            rows.addWidget(widget)
+        # The two notes sit in holders that add the gap above them; show and hide the holders.
+        self.rate_warning_holder = self._holder(self.rate_warning, 10)
+        self.boss_note_holder = self._holder(self.boss_note, 14)
+        rows.addWidget(self.rate_warning_holder)
+        rows.addWidget(self.boss_note_holder)
+        card.body.addWidget(self.rows_widget)
+
+        self.mode_control.changed.connect(self._mode_changed)
+        self.month_buttons.changed.connect(self._months_changed)
+        self.payoff_input.value_changed.connect(self._refresh_collect)
+        self.payoff_input.returnPressed.connect(self._ask_confirm)
+        return card
+
+    @staticmethod
+    def _holder(widget: QWidget, top: int) -> QWidget:
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, top, 0, 0)
+        layout.addWidget(widget)
+        holder.hide()
+        return holder
+
+    def _build_total(self) -> QWidget:
+        """Total to collect, in a white card: the big total and its rounding chip on the
+        left; what happens next and the main button (or its confirm) on the right."""
+        self.total_box = QFrame()
+        self.total_box.setObjectName("totalCard")
+        wrapper = QVBoxLayout(self.total_box)
+        wrapper.setContentsMargins(8, 8, 8, 8)
+        inner = QFrame()
+        inner.setObjectName("totalBox")
+        wrapper.addWidget(inner)
+        row = QHBoxLayout(inner)
+        row.setContentsMargins(22, 14, 22, 14)
+        row.setSpacing(24)
+
+        left = QVBoxLayout()
+        left.setSpacing(4)
+        left.addWidget(label(s.TOTAL_TITLE, "totalCaption"))
+        amount = QHBoxLayout()
+        amount.setSpacing(8)
+        self.total_value = tabular(label("", "total"), spacing=98)
+        amount.addWidget(self.total_value, 0, Qt.AlignmentFlag.AlignBaseline)
+        self.total_ks = label(s.KS, "totalKs")
+        amount.addWidget(self.total_ks, 0, Qt.AlignmentFlag.AlignBaseline)
+        amount.addStretch()
+        left.addLayout(amount)
+        self.total_chip = Chip(size="medium")
+        left.addWidget(self.total_chip)
+        left.addStretch()
+        row.addLayout(left, 1)
+
+        action = QWidget()
+        action.setMinimumWidth(360)
+        action.setMaximumWidth(500)
+        action_layout = QVBoxLayout(action)
+        action_layout.setContentsMargins(0, 0, 0, 0)
+        action_layout.setSpacing(12)
+        self.next_text = label("", "totalNext", wrap=True)
+        action_layout.addWidget(self.next_text)
+        action_layout.addStretch()
+        self.main_button = button("", "primary")
+        self.main_button.setObjectName("mainButton")
+        action_layout.addWidget(self.main_button)
+        self.confirm = ConfirmPanel(s.YES_COLLECTED, s.GO_BACK, size="large")
+        action_layout.addWidget(self.confirm)
+        row.addWidget(action, 1)
+        self.main_button.clicked.connect(self._ask_confirm)
+        self.confirm.confirmed.connect(self._collect)
+        self.confirm.cancelled.connect(self._confirm_cancelled)
+        return self.total_box
+
+    def _mode_changed(self, mode: str) -> None:
+        self.mode = mode
+        self._refresh_collect()
+
+    def _months_changed(self, months: Decimal) -> None:
+        self.renew_months = months
+        self._refresh_collect()
+
+    def _refresh_collect(self) -> None:
+        loan = self.loan
+        if loan is None:
+            return
+        today = self.store.today()
+        self.confirm.hide()
+        self.main_button.show()
+        self.next_text.show()
+        self._action = self._quote_total = None
+        self._confirm_detail = ""
+        self.collect_message.hide()
+        self.rate_warning_holder.hide()
+        self.boss_note_holder.hide()
+        for row in self.mode_rows:
+            row.hide()
+
+        if loan.status is not Status.ACTIVE:
+            self.collect_card.hide()
+            self.total_box.hide()
+            self.done_notice.set(self._closed_text(), "neutral", s.NOTHING_TO_COLLECT)
+            return
+        self.done_notice.hide()
+        self.collect_card.show()
+        self.total_box.show()
+
+        owed = calc.months_owed(loan.current_start_date, today)
+        self.r_from.set(fd(loan.current_start_date))
+        self.r_today.set(fd(today))
+        self.r_passed.set(s.time_passed(owed))
+        self.r_owed.set(s.months_text(owed.months), s.months_reason(owed, loan.current_start_date))
+        open_jobs = self.store.repo.open_jobs_for_loan(loan.id)
+
+        if self.mode == REDEEM:
+            quote = self.store.repo.quote_redeem(loan, today)
+            self._show_interest(quote.interest)
+            self.r_loan.set(s.AMOUNT_KS.format(amount=ks(loan.current_amount)))
+            self.r_loan.show()
+            if open_jobs:
+                self.collect_message.set(s.RECEIPT_WITH_BOSS_WARNING, "warning")
+            self._show_total(quote.total, quote.interest, s.NEXT_REDEEM, s.BUTTON_REDEEM, s.CONFIRM_REDEEM)
+            self._action = (REDEEM, None)
+            return
+
+        if open_jobs:  # renew and partial payment wait for the receipt (spec 3.9)
+            self._blocked(s.RECEIPT_WITH_BOSS_BLOCKED.format(n=open_jobs[0].job_number))
+            return
+
+        if self.mode == RENEW:
+            options = calc.renew_options(owed)
+            if not options:
+                self._blocked(s.ALREADY_PAID_UNTIL.format(date=fd(loan.current_start_date)))
+                return
+            keys = [option.months for option in options]
+            if keys != self._month_keys:
+                self._month_keys = keys
+                self.renew_months = keys[-1]  # "All" until staff choose otherwise
+                self.month_buttons.set_options(
+                    [(option.months, s.renew_option_label(option)) for option in options],
+                    self.renew_months,
+                )
+            some = self.renew_months != owed.months
+            self.r_months.set(
+                detail=s.RENEW_PAYING_SOME.format(months=s.months_text(self.renew_months), owed=s.months_text(owed.months))
+                if some
+                else s.RENEW_PAYING_ALL.format(owed=s.months_text(owed.months))
+            )
+            self.r_months.show()
+            quote = self.store.repo.quote_renew(loan, today, self.renew_months)
+            self._show_interest(quote.interest)
+            if quote.new_start_reason is NewStartReason.WHOLE_MONTHS_FROM_START:
+                if some:
+                    template = s.RENEW_SOME_MONTHS
+                else:
+                    template = s.RENEW_WHOLE_MONTHS if quote.new_start != today else s.RENEW_WHOLE_MONTHS_TODAY
+                reason = template.format(
+                    months=s.months_text(quote.months_paid), start=fd(loan.current_start_date)
+                )
+            else:
+                reason = s.RENEW_HALF_MONTH
+            self.r_new_date.set(fd(quote.new_start), reason)
+            self.r_new_date.show()
+            self.boss_note_holder.show()
+            line = calc.paper_line(quote.new_start, loan.current_amount)
+            self._show_total(
+                quote.total, quote.interest, s.NEXT_RENEW.format(line=line), s.BUTTON_RENEW,
+                s.CONFIRM_RENEW.format(date=fd(quote.new_start)),
+            )
+            self._action = (RENEW, quote.months_paid)
+            return
+
+        # Partial payment
+        interest = calc.interest_for(loan.current_amount, loan.current_rate, owed.months)
+        self._show_interest(interest)
+        self.r_payoff.show()
+        self.boss_note_holder.show()
+        paid = self.payoff_input.value()
+        if paid is None or not 0 < paid < loan.current_amount:
+            self.r_payoff.set(detail=s.PAYING_OFF_INVALID if paid else s.PAYING_OFF_HINT)
+            self._show_total(None, interest, s.PAYING_OFF_HINT, s.BUTTON_PARTIAL)
+            return
+        quote = self.store.repo.quote_partial(loan, today, paid)
+        self.r_payoff.set()
+        new_rate = calc.format_rate(quote.new_rate)
+        self.r_new_amount.set(s.NEW_AMOUNT.format(amount=ks(quote.new_amount), rate=new_rate))
+        self.r_new_amount.show()
+        if quote.new_start_reason is NewStartReason.PAID_AHEAD_KEPT:
+            self.r_partial_date.set(fd(quote.new_start), s.PARTIAL_PAID_AHEAD.format(date=fd(quote.new_start)))
+        else:
+            self.r_partial_date.set(s.PARTIAL_TODAY.format(date=fd(quote.new_start)))
+        self.r_partial_date.show()
+        if quote.rate_changed:
+            settings = self.store.repo.rate_settings()
+            low = calc.rate_band(quote.new_amount, settings) is RateBand.LOW
+            band = (s.RATE_BAND_LOW_TEXT if low else s.RATE_BAND_HIGH_TEXT).format(
+                threshold=ks(settings.threshold)
+            )
+            text = s.RATE_CHANGES.format(
+                band=band,
+                direction=s.RATE_UP if quote.new_rate > loan.current_rate else s.RATE_DOWN,
+                old=calc.format_rate(loan.current_rate),
+                new=new_rate,
+            )
+            self.rate_warning.setText(text)
+            self.rate_warning_holder.show()
+        line = calc.paper_line(quote.new_start, quote.new_amount)
+        self._show_total(
+            quote.total, interest,
+            s.NEXT_PARTIAL.format(amount=ks(quote.new_amount), rate=new_rate, line=line),
+            s.BUTTON_PARTIAL,
+            s.CONFIRM_PARTIAL.format(amount=ks(quote.new_amount), rate=new_rate),
+        )
+        self._action = (PARTIAL, paid)
+
+    def _closed_text(self) -> str:
+        """Redeemed on 2 Oct 2026 · paid 468,500 Ks / Forfeited on 1 Nov 2027"""
+        closed_on = self._closed_on()
+        if self.loan.status is Status.FORFEITED:
+            return s.LOAN_FORFEITED.format(date=fd(closed_on)) if closed_on else s.LOAN_FORFEITED_NO_DATE
+        redeems = [t for t in self._transactions if t.type is TxType.REDEEM]
+        day = fd(closed_on) if closed_on else ""
+        if redeems and redeems[-1].total_paid is not None:
+            return s.LOAN_DONE.format(date=day, total=ks(redeems[-1].total_paid))
+        return s.LOAN_DONE_NO_PAYMENT.format(date=day)
+
+    def _show_interest(self, interest: Interest) -> None:
+        self.r_exact.set(s.AMOUNT_KS.format(amount=ks(interest.exact)), calc.interest_formula(interest))
+        self.r_interest.set(
+            s.AMOUNT_KS.format(amount=ks(interest.collected)), s.ROUNDING_RULE, chip=s.rounding_text(interest)
+        )
+        self.r_exact.show()
+        self.r_interest.show()
+
+    def _show_total(
+        self, total: int | None, interest: Interest, next_text: str, button_text: str, confirm_detail: str = ""
+    ) -> None:
+        self._quote_total = total
+        self._confirm_detail = confirm_detail
+        self.total_value.setText(s.NO_TOTAL if total is None else ks(total))
+        self.total_ks.setVisible(total is not None)
+        if total is None:
+            self.total_chip.hide()
+        else:
+            self.total_chip.set(*s.rounding_total_text(interest))
+        self.next_text.setText(next_text)
+        self.main_button.setText(button_text.format(total=s.NO_TOTAL if total is None else ks(total)))
+        self.main_button.setEnabled(total is not None)
+
+    def _blocked(self, text: str) -> None:
+        self.collect_message.set(text, "warning")
+        self.total_box.hide()
+
+    # -------------------------------------------------------- confirm, save
+
+    def _ask_confirm(self) -> None:
+        if self._action is None or self._quote_total is None:
+            return
+        self.main_button.hide()
+        self.next_text.hide()
+        self.confirm.ask(
+            s.CONFIRM_COLLECT.format(total=ks(self._quote_total), name=self.loan.customer_name),
+            self._confirm_detail,
+        )
+
+    def _confirm_cancelled(self) -> None:
+        self.main_button.show()
+        self.next_text.show()
+        self.main_button.setFocus()
+
+    def _collect(self) -> None:
+        loan, total, (kind, value) = self.loan, self._quote_total, self._action
+        try:
+            if kind == REDEEM:
+                result = self.store.redeem(loan.id, expected_total=total)
+            elif kind == RENEW:
+                result = self.store.renew(loan.id, months_paid=value, expected_total=total)
+            else:
+                result = self.store.partial_payment(loan.id, principal_paid=value, expected_total=total)
+        except QuoteChanged:
+            self._reload_loan()
+            self.collect_message.set(s.QUOTE_CHANGED, "danger")
+            return
+        except (ReceiptWithBoss, NotActive):
+            self._reload_loan()  # the screen now shows why
+            return
+        except RepoError as error:
+            self._reload_loan()
+            self.collect_message.set(s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self._show_result(kind, loan, result)
+
+    def _reload_loan(self) -> None:
+        self.loan = self.store.repo.get_loan(self.loan.id)
+        self._fill_loan()
+
+    def _show_result(self, kind: str, loan: Loan, result: ActionResult) -> None:
+        body = self.result_card.body
+        clear_layout(body)
+        transaction = result.transaction
+        if kind == REDEEM:
+            title = s.SAVED_REDEEM
+        elif kind == RENEW:
+            title = s.SAVED_RENEW.format(months=s.months_text(transaction.months_paid))
+        else:
+            title = s.SAVED_PARTIAL
+        heading = QHBoxLayout()
+        heading.setSpacing(12)
+        heading.addWidget(icons.icon_label("check", TONES["success"], 30))
+        heading.addWidget(label(title, "resultTitle", wrap=True), 1)
+        body.addLayout(heading)
+        collected = s.COLLECTED.format(total=ks(transaction.total_paid), name=loan.customer_name)
+        body.addWidget(label(collected, "resultText", wrap=True))
+
+        box = QFrame()
+        box_row = QHBoxLayout(box)
+        box_row.setContentsMargins(24, 24, 24, 24)
+        box_row.setSpacing(20)
+        texts = QVBoxLayout()
+        texts.setSpacing(4)
+        if kind == REDEEM:
+            box.setObjectName("fetchBox")
+            box_row.addWidget(icons.icon_label("package", TEXT, 44, 1.6))
+            texts.addWidget(label(s.FETCH_ITEM, "fetchCaption"))
+            self.result_big = label(loan.item_code, "fetchCode")
+            texts.addWidget(self.result_big)
+            after = label(s.CHECK_ITEM.format(description=loan.description), "resultText", wrap=True)
+        else:
+            job = result.write_job
+            box.setObjectName("trayBox")
+            box_row.addWidget(icons.icon_label("tray", TONES["warning"], 44, 1.8))
+            texts.addWidget(label(s.TRAY, "trayCaption"))
+            self.result_big = label(s.TRAY_NUMBER.format(n=job.job_number), "trayNumber")
+            texts.addWidget(self.result_big)
+            line = QHBoxLayout()
+            line.setSpacing(5)
+            line.addWidget(label(s.BOSS_WILL_WRITE, "resultText"))
+            self.result_line = tabular(label(calc.paper_line(job.line_date, job.line_amount), "trayLine"))
+            line.addWidget(self.result_line)
+            line.addStretch()
+            texts.addLayout(line)
+            after = rich(s.DONT_WRITE, "resultText")
+        box_row.addLayout(texts, 1)
+        body.addWidget(box)
+        body.addWidget(after)
+        self.next_button = button(s.NEXT_CUSTOMER, "primary")
+        self.next_button.setObjectName("nextButton")
+        self.next_button.clicked.connect(self.next_customer)
+        body.addWidget(self.next_button, 0, Qt.AlignmentFlag.AlignLeft)
+        body.addStretch()
+        self.stack.setCurrentWidget(self.result_page)
+        self.next_button.setFocus()
+
+    def next_customer(self) -> None:
+        self.loan = None
+        self._last_search = None
+        clear_layout(self.cards_layout)
+        self.cards_layout.addStretch()
+        self.result_cards = []
+        self.results_head.hide()
+        self.no_match.hide()
+        self.pick_prompt.show()
+        self.find_message.hide()
+        self.amount_input.setText("")
+        self.date_input.set_value(self.store.today())
+        self.stack.setCurrentWidget(self.start_page)
+        self.date_input.setFocus()
+
+    # ----------------------------------------------------- keeping up to date
+
+    def _data_changed(self) -> None:
+        """Something was saved: refresh the loan on screen only if it changed,
+        so an open confirm for another customer is not disturbed."""
+        if self._last_search:
+            self._show_results()
+        if self.loan is None or self.stack.currentWidget() is not self.loan_page:
+            return
+        fresh = self.store.repo.get_loan(self.loan.id)
+        if fresh != self.loan or self.store.repo.receipt_lines(fresh.id) != self._lines:
+            self.loan = fresh
+            self._fill_loan()
+
+    def _day_changed(self) -> None:
+        """The PC clock passed midnight: everything owed is counted again."""
+        if self._last_search:
+            self._show_results()
+        if self.loan is not None and self.stack.currentWidget() is self.loan_page:
+            self._reload_loan()

@@ -1,0 +1,637 @@
+"""Small building blocks shared by the screens: inputs, chips, cards, rows."""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+
+from PySide6.QtCore import QDate, QEvent, QLocale, QObject, QPoint, QRect, QRectF, QRegularExpression, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QRegularExpressionValidator,
+    QResizeEvent,
+)
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QDateEdit,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QLayoutItem,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from pawnshop.ui import icons
+
+# US English writes September as "Sep" (UK English writes "Sept"), matching calc.format_date.
+ENGLISH = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
+
+# Colours that are drawn in code (icons); everything else is in theme.qss.
+ACCENT = "#16233F"
+TEXT = "#141821"
+TEXT_2 = "#3B4453"
+SECONDARY = "#566070"
+WHITE = "#FFFFFF"
+TONES = {  # notice and chip colours: kind -> text colour
+    "info": "#1B4AA8",
+    "warning": "#7A3A05",
+    "success": "#145A3A",
+    "danger": "#912018",
+    "neutral": TEXT_2,
+}
+
+
+def set_prop(widget: QWidget, name: str, value: object) -> None:
+    """Change a property used by theme.qss and redraw the widget with it."""
+    widget.setProperty(name, value)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def tabular(widget: QWidget, spacing: float = 100) -> QWidget:
+    """Digits all the same width, so amounts line up. `spacing` < 100 sets letters closer."""
+    font = widget.font()
+    font.setFeature(QFont.Tag("tnum"), 1)
+    if spacing != 100:
+        font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, spacing)
+    widget.setFont(font)
+    return widget
+
+
+def label(text: str = "", role: str | None = None, wrap: bool = False) -> QLabel:
+    widget = QLabel(text)
+    if role:
+        widget.setProperty("role", role)
+    widget.setWordWrap(wrap)
+    return widget
+
+
+def rich(text: str, role: str | None = None, wrap: bool = True) -> QLabel:
+    """A label with <b>bold</b> parts."""
+    widget = label(text, role, wrap)
+    widget.setTextFormat(Qt.TextFormat.RichText)
+    return widget
+
+
+def message(text: str = "", kind: str = "info") -> QLabel:
+    """A full-width coloured note: info, warning, success or danger."""
+    widget = QLabel(text)
+    widget.setProperty("message", kind)
+    widget.setWordWrap(True)
+    return widget
+
+
+def set_message(widget: QLabel, text: str, kind: str) -> None:
+    widget.setText(text)
+    set_prop(widget, "message", kind)
+    widget.setVisible(bool(text))
+
+
+def button(text: str, kind: str | None = None, icon: str | None = None, icon_size: int = 18) -> QPushButton:
+    # Qt puts the icon right against the text; the space gives the mockup's gap.
+    widget = QPushButton(f" {text}" if icon else text)
+    if kind:
+        widget.setProperty("kind", kind)
+    if icon:
+        color = WHITE if kind == "primary" else TEXT
+        widget.setIcon(icons.icon(icon, color, icon_size))
+        widget.setIconSize(QSize(icon_size, icon_size))
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    return widget
+
+
+def field(caption: str, widget: QWidget) -> QVBoxLayout:
+    """A caption with its input right under it."""
+    layout = QVBoxLayout()
+    layout.setSpacing(6)
+    layout.addWidget(label(caption, "fieldLabel"))
+    layout.addWidget(widget)
+    return layout
+
+
+def clear_layout(layout: QLayout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget():
+            item.widget().hide()
+            item.widget().deleteLater()
+        elif item.layout():
+            clear_layout(item.layout())
+
+
+def scroll_area(content: QWidget, horizontal: bool = False) -> QScrollArea:
+    area = QScrollArea()
+    area.setWidget(content)
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    content.setObjectName("scrollContent")
+    if horizontal:
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    else:
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    return area
+
+
+class FitScrollArea(QScrollArea):
+    """Gives its content all the height there is, and scrolls only when even the
+    content's minimum height does not fit (a plain QScrollArea scrolls as soon
+    as the preferred height does not fit)."""
+
+    def __init__(self, content: QWidget):
+        super().__init__()
+        self.setWidget(content)
+        self.setWidgetResizable(False)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content.setObjectName("scrollContent")
+        content.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self.widget() and event.type() == QEvent.Type.LayoutRequest:
+            self._fit()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        content, width = self.widget(), self.viewport().width()
+        needed = content.minimumSizeHint().height()
+        layout = content.layout()
+        if layout is not None and layout.hasHeightForWidth():
+            needed = max(needed, layout.minimumHeightForWidth(width))  # text that wraps needs more
+        content.resize(width, max(self.viewport().height(), needed))
+
+
+class FlowLayout(QLayout):
+    """Puts widgets in a row and wraps them onto the next row when they don't fit."""
+
+    def __init__(self, spacing: int = 8):
+        super().__init__()
+        self._items: list[QLayoutItem] = []
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setSpacing(spacing)
+
+    def addItem(self, item: QLayoutItem) -> None:
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index: int) -> QLayoutItem | None:
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index: int) -> QLayoutItem | None:
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self) -> Qt.Orientation:
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._place(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect: QRect) -> None:
+        super().setGeometry(rect)
+        self._place(rect, move=True)
+
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _place(self, rect: QRect, move: bool) -> int:
+        x, y, row_height = rect.x(), rect.y(), 0
+        for item in self._items:
+            hint = item.sizeHint()
+            if x + hint.width() > rect.right() + 1 and row_height:
+                x, y, row_height = rect.x(), y + row_height + self.spacing(), 0
+            if move:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x += hint.width() + self.spacing()
+            row_height = max(row_height, hint.height())
+        return y + row_height - rect.y()
+
+
+class Card(QFrame):
+    """White card with a border, 16px corners and 24px padding."""
+
+    def __init__(self, title: str | None = None, subtitle: str | None = None, object_name: str = "card"):
+        super().__init__()
+        self.setObjectName(object_name)
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(24, 24, 24, 24)
+        self.body.setSpacing(14)
+        if title:
+            heading = QVBoxLayout()
+            heading.setSpacing(4)
+            self.title = label(title, "h2")
+            heading.addWidget(self.title)
+            if subtitle:
+                heading.addWidget(label(subtitle, "secondary", wrap=True))
+            self.body.addLayout(heading)
+
+
+class Chip(QLabel):
+    """Small coloured status label, e.g. Active or Rounded up 200.
+
+    theme.qss sets the text; the pill is drawn here, because Qt draws square
+    corners when the stylesheet radius is more than half the height, and the
+    height depends on the font."""
+
+    BACKGROUNDS = {
+        "active": "#E3ECFB", "info": "#E3ECFB", "done": "#ECEEF1", "neutral": "#ECEEF1",
+        "warning": "#FDF1E3", "partial": "#FDF1E3", "sample": "#FDF1E3", "renew": "#EDE7F8",
+        "success": "#EAF5EF", "danger": "#FEF3F2",
+    }
+    BORDERS = {"sample": "#F0C99A"}
+
+    def __init__(self, text: str = "", kind: str = "neutral", size: str | None = None):
+        super().__init__(text)
+        self.setProperty("chip", kind)
+        if size:
+            self.setProperty("variant", size)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def set(self, text: str, kind: str) -> None:
+        self.setText(text)
+        set_prop(self, "chip", kind)
+        self.setVisible(bool(text))
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        kind = self.property("chip")
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        border = self.BORDERS.get(kind)
+        painter.setPen(QPen(QColor(border), 1) if border else Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(self.BACKGROUNDS.get(kind, self.BACKGROUNDS["neutral"])))
+        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+        painter.end()
+        super().paintEvent(event)
+
+
+class Notice(QFrame):
+    """A coloured box with an icon, a bold first line and an optional second line."""
+
+    ICONS = {"info": "alert", "warning": "alert", "danger": "alert", "neutral": "alert", "success": "check"}
+
+    def __init__(self, kind: str = "warning", icon: str | None = None, size: str = "normal"):
+        super().__init__()
+        self.setObjectName("notice")
+        self.setProperty("variant", size)
+        self._icon_name = icon
+        self._icon_size = 24 if size == "large" else 22
+        layout = QHBoxLayout(self)
+        margin = {"large": (24, 24), "small": (14, 14)}.get(size, (16, 14))
+        layout.setContentsMargins(margin[0], margin[1], margin[0], margin[1])
+        layout.setSpacing(14 if size == "large" else 12)
+        self.icon = QLabel()
+        self.icon.setFixedSize(self._icon_size, self._icon_size + 2)
+        self.icon.setAlignment(Qt.AlignmentFlag.AlignBottom)
+        layout.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        texts = QVBoxLayout()
+        texts.setSpacing(4 if size == "large" else 2)
+        self.title = label("", "noticeTitle", wrap=True)
+        self.body = label("", "noticeBody", wrap=True)
+        texts.addWidget(self.title)
+        texts.addWidget(self.body)
+        layout.addLayout(texts, 1)
+        for widget in (self.title, self.body):
+            widget.setProperty("variant", size)
+        self.set("", kind)
+
+    def set(self, title: str, kind: str | None = None, body: str = "") -> None:
+        kind = kind or self.property("kind")
+        for widget in (self, self.title, self.body):
+            set_prop(widget, "kind", kind)
+        name = self._icon_name or self.ICONS[kind]
+        color = TEXT_2 if kind == "neutral" else TONES[kind]
+        self.icon.setPixmap(icons.pixmap(name, color, self._icon_size))
+        self.title.setText(title)
+        self.body.setText(body)
+        self.body.setVisible(bool(body))
+        self.setVisible(bool(title))
+
+    def text(self) -> str:
+        return " ".join(part for part in (self.title.text(), self.body.text()) if part)
+
+
+class MoneyInput(QLineEdit):
+    """Kyat amount input that adds the thousands commas while you type."""
+
+    value_changed = Signal()
+
+    MAX_DIGITS = 12
+
+    def __init__(self):
+        super().__init__()
+        self.setValidator(QRegularExpressionValidator(QRegularExpression(r"[0-9,]*")))
+        self.setPlaceholderText("0")
+        tabular(self)
+        self.textEdited.connect(self._reformat)
+
+    def _reformat(self, text: str) -> None:
+        digits_before = sum(c.isdigit() for c in text[: self.cursorPosition()])
+        raw = "".join(c for c in text if c.isdigit())[: self.MAX_DIGITS]
+        digits = raw.lstrip("0") or ("0" if raw else "")
+        digits_before = max(0, digits_before - (len(raw) - len(digits)))
+        formatted = f"{int(digits):,}" if digits else ""
+        position = seen = 0
+        while position < len(formatted) and seen < digits_before:
+            if formatted[position].isdigit():
+                seen += 1
+            position += 1
+        self.setText(formatted)
+        self.setCursorPosition(position)
+        self.value_changed.emit()
+
+    def value(self) -> int | None:
+        digits = "".join(c for c in self.text() if c.isdigit())
+        return int(digits) if digits else None
+
+    def set_value(self, value: int | None) -> None:
+        self.setText("" if value is None else f"{value:,}")
+        self.value_changed.emit()
+
+
+class SuffixField(QWidget):
+    """An input with a grey unit box on its right, e.g. [ 455,000 | Ks ].
+
+    A plain widget, not a QFrame: a QFrame keeps the inside it worked out for its
+    first border, so it would not follow the thicker focus border."""
+
+    BORDER, FOCUS_BORDER = 1, 3
+
+    def __init__(self, line_edit: QLineEdit, suffix: str):
+        super().__init__()
+        self.setObjectName("suffixField")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.input = line_edit
+        line_edit.setProperty("bare", True)
+        self.layout_ = QHBoxLayout(self)
+        self.layout_.setSpacing(0)
+        self.layout_.addWidget(line_edit, 1)
+        self.suffix = label(suffix, "suffix")
+        self.suffix.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.layout_.addWidget(self.suffix)
+        line_edit.installEventFilter(self)
+        self._focused(False)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self.input and event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            self._focused(event.type() == QEvent.Type.FocusIn)
+        return super().eventFilter(watched, event)
+
+    def _focused(self, focused: bool) -> None:
+        # The focus ring is a thicker border: the inside steps in by the same amount,
+        # and theme.qss gives the input 2px less padding, so the digits stay in place.
+        width = self.FOCUS_BORDER if focused else self.BORDER
+        self.layout_.setContentsMargins(width, width, width, width)
+        for widget in (self, self.input, self.suffix):
+            set_prop(widget, "focused", focused)
+
+
+class DateInput(QDateEdit):
+    """Date input shown as 1 Oct 2026, with a calendar. Enter sends `submitted`."""
+
+    submitted = Signal()
+
+    def __init__(self, value: date):
+        super().__init__()
+        self.setLocale(ENGLISH)
+        self.setDisplayFormat("d MMM yyyy")
+        self.setCalendarPopup(True)
+        self.calendarWidget().setLocale(ENGLISH)
+        self.set_value(value)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.submitted.emit()
+            return
+        super().keyPressEvent(event)
+
+    def value(self) -> date:
+        return self.date().toPython()
+
+    def set_value(self, value: date) -> None:
+        self.setDate(QDate(value.year, value.month, value.day))
+
+
+class ButtonRow(QFrame):
+    """Buttons where exactly one is chosen.
+
+    "segment": the Redeem | Renew | Partial payment control, on a grey track.
+    "month": the Renew for buttons, separate and wrapping onto a new row if needed.
+    """
+
+    changed = Signal(object)
+
+    def __init__(self, kind: str = "segment"):
+        super().__init__()
+        self.kind = kind
+        self.setObjectName(f"{kind}Row")
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        if kind == "month":
+            self.layout_ = FlowLayout(8)
+            self.setLayout(self.layout_)
+        else:
+            self.layout_ = QHBoxLayout(self)
+            self.layout_.setContentsMargins(4, 4, 4, 4)
+            self.layout_.setSpacing(4)
+            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.buttons: dict[object, QPushButton] = {}
+        self.group.idClicked.connect(self._clicked)
+        self._keys: list[object] = []
+
+    def set_options(self, options: Sequence[tuple[object, str]], current: object) -> None:
+        for widget in self.buttons.values():
+            self.group.removeButton(widget)
+            self.layout_.removeWidget(widget)
+            widget.hide()
+            widget.deleteLater()
+        self.buttons, self._keys = {}, []
+        for index, (key, text) in enumerate(options):
+            widget = button(text, self.kind)
+            widget.setCheckable(True)
+            self.group.addButton(widget, index)
+            self.layout_.addWidget(widget)
+            self.buttons[key] = widget
+            self._keys.append(key)
+        self.set_current(current)
+
+    def _clicked(self, index: int) -> None:
+        self.changed.emit(self._keys[index])
+
+    def current(self) -> object:
+        checked = self.group.checkedId()
+        return self._keys[checked] if checked >= 0 else None
+
+    def set_current(self, key: object) -> None:
+        if key in self.buttons:
+            self.buttons[key].setChecked(True)
+
+
+class ConfirmPanel(QFrame):
+    """Inline yes/no check instead of a pop-up dialog: a question, an optional
+    line on what happens, then [No] [Yes]."""
+
+    confirmed = Signal()
+    cancelled = Signal()
+
+    def __init__(self, yes_text: str, no_text: str, size: str = "normal"):
+        super().__init__()
+        self.setObjectName("confirmPanel")
+        self.setProperty("variant", size)
+        layout = QVBoxLayout(self)
+        margin = 16 if size == "large" else 12
+        layout.setContentsMargins(margin, margin, margin, margin)
+        layout.setSpacing(10)
+        self.question = label("", "confirmTitle", wrap=True)
+        self.question.setProperty("variant", size)
+        layout.addWidget(self.question)
+        self.detail = label("", "confirmDetail", wrap=True)
+        layout.addWidget(self.detail)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10 if size == "large" else 8)
+        self.no_button = button(no_text)
+        self.yes_button = button(yes_text, "primary")
+        for widget in (self.no_button, self.yes_button):
+            widget.setProperty("variant", size)
+        buttons.addWidget(self.no_button, 1)
+        buttons.addWidget(self.yes_button, 1)
+        layout.addLayout(buttons)
+        self.no_button.clicked.connect(self._no)
+        self.yes_button.clicked.connect(self._yes)
+        self.hide()
+
+    def ask(self, question: str, detail: str = "") -> None:
+        self.question.setText(question)
+        self.detail.setText(detail)
+        self.detail.setVisible(bool(detail))
+        self.show()
+        self.yes_button.setFocus()
+
+    def _no(self) -> None:
+        self.hide()
+        self.cancelled.emit()
+
+    def _yes(self) -> None:
+        self.hide()
+        self.confirmed.emit()
+
+
+class Tile(QFrame):
+    """A small grey box with a caption, a value and an optional detail line."""
+
+    def __init__(self, caption: str):
+        super().__init__()
+        self.setObjectName("tile")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(4)
+        layout.addWidget(label(caption, "tileCaption"))
+        self.value = tabular(label("", "tileValue", wrap=True))
+        self.detail = label("", "tileDetail", wrap=True)
+        layout.addWidget(self.value)
+        layout.addWidget(self.detail)
+        layout.addStretch()
+
+    def set(self, value: str, detail: str = "") -> None:
+        self.value.setText(value)
+        self.detail.setText(detail)
+        self.detail.setVisible(bool(detail))
+
+
+class Row(QFrame):
+    """One breakdown line with a rule under it: caption on the left, value on the
+    right, and a small line under both (a chip and/or a detail text).
+
+    `field`: an input or buttons in place of the value, under the caption.
+    `emphasis`: how heavy the value is: normal, bold, strong or big.
+    """
+
+    def __init__(self, caption: str, field: QWidget | None = None, emphasis: str = "normal", error: bool = False):
+        super().__init__()
+        self.setObjectName("row")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 12, 0, 12)
+        layout.setSpacing(8 if field is not None else 2)
+        self.caption = label(caption, "rowCaption")
+        self.value = tabular(label("", "rowValue"))
+        self.value.setProperty("emphasis", emphasis)
+        self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.field = field
+        if field is None:
+            top = QHBoxLayout()
+            top.setSpacing(16)
+            top.addWidget(self.caption, 0, Qt.AlignmentFlag.AlignVCenter)
+            top.addStretch()
+            top.addWidget(self.value, 0, Qt.AlignmentFlag.AlignVCenter)
+            layout.addLayout(top)
+        else:
+            layout.addWidget(self.caption)
+            layout.addWidget(field)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(8)
+        self.chip = Chip()
+        self.chip.hide()
+        bottom.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.detail = label("", "rowDetail", wrap=True)
+        self.detail.setProperty("error", error)
+        self.detail.hide()
+        bottom.addWidget(self.detail, 1)
+        layout.addLayout(bottom)
+        if emphasis == "big":
+            layout.setSpacing(6)
+
+    def set(self, value: str = "", detail: str = "", chip: tuple[str, str] | None = None) -> None:
+        self.value.setText(value)
+        self.detail.setText(detail)
+        self.detail.setVisible(bool(detail))
+        if chip:
+            self.chip.set(*chip)
+        else:
+            self.chip.hide()
+
+
+class ClickableCard(QFrame):
+    """A card that works like a button: click it, or Tab to it and press Enter or Space."""
+
+    clicked = Signal()
+
+    def __init__(self, object_name: str):
+        super().__init__()
+        self.setObjectName(object_name)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked.emit()
+            return
+        super().keyPressEvent(event)
