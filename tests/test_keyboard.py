@@ -90,7 +90,7 @@ def test_the_receipt_strip_with_the_keyboard_only(shop):
     loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-14", name="U Kyaw Min")
     shop.repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=shop.repo.quote_renew(loan, TODAY, 1).total)
     shop.store.jobs_changed.emit()
-    shop.window.resize(1280, 1000)  # tall enough for the full strip
+    shop.window.resize(1366, 1000)  # tall enough for the full strip
     start(shop)
     strip = shop.counter.strip
     card = strip.cards[0]

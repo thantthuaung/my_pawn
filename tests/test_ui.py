@@ -16,7 +16,8 @@ from helpers import TODAY, fully_visible, texts, visible_texts
 from pawnshop import app as app_module
 from pawnshop.repo import Status
 from pawnshop.ui.date_picker import parse_date
-from pawnshop.ui.widgets import MoneyInput
+from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
+from pawnshop.ui.widgets import Chip, MoneyInput
 
 
 # ================================================================ inputs
@@ -383,7 +384,7 @@ def test_given_back_check_on_the_strip(shop):
     shop.repo.renew(loan.id, today=TODAY, months_paid=2, expected_total=27_500)
     shop.store.jobs_changed.emit()
     strip = shop.counter.strip
-    QTest.mouseClick(strip.bar, Qt.MouseButton.LeftButton)  # 1280×800: open the slim bar
+    QTest.mouseClick(strip.bar, Qt.MouseButton.LeftButton)  # the minimum size: open the slim bar
     shop.settle()
     [card] = strip.cards
     card.given_back_button.click()
@@ -402,7 +403,7 @@ def test_given_back_check_on_the_strip(shop):
     assert shop.boss.pill.text() == "All done"
     assert shop.boss.empty.isVisible()
 
-    shop.window.resize(1280, 1100)  # a tall window shows the full, empty strip
+    shop.window.resize(1366, 1100)  # a tall window shows the full, empty strip
     shop.settle()
     assert strip.empty.isVisible()
 
@@ -489,7 +490,7 @@ def test_strip_is_one_row_and_counts_the_cards_out_of_view(shop):
     shop.settle()
     assert len(strip.cards) == 5
     assert len({card.y() for card in strip.cards}) == 1  # one row
-    assert strip.more.text() == "+2 more →"  # 3 fit at 1280 wide
+    assert strip.more.text() == "+2 more →"  # 3 fit at 1366 wide
     assert len(shop.boss.cards) == 5  # the boss screen shows everything
 
 
@@ -522,7 +523,7 @@ def test_short_window_shows_the_receipts_as_a_slim_bar(shop):
 
 def test_hide_and_show_on_every_window_size(shop):
     add_receipts(shop, 3)
-    shop.window.resize(1280, 1100)
+    shop.window.resize(1366, 1100)
     shop.settle()
     strip = shop.counter.strip
     assert strip.panel.isVisible() and not strip.bar.isVisible()  # tall: starts full
@@ -532,13 +533,13 @@ def test_hide_and_show_on_every_window_size(shop):
     assert strip.bar.isVisible() and not strip.panel.isVisible()
     assert strip.bar_text.text() == "3 receipts for the boss"
 
-    shop.window.resize(1280, 800)  # the choice is kept when the window changes size
+    shop.window.resize(MIN_WIDTH, MIN_HEIGHT)  # the choice is kept when the window changes size
     shop.settle()
     assert strip.bar.isVisible()
     QTest.mouseClick(strip.bar, Qt.MouseButton.LeftButton)
     shop.settle()
     assert strip.panel.isVisible()
-    shop.window.resize(1280, 1100)
+    shop.window.resize(1366, 1100)
     shop.settle()
     assert strip.panel.isVisible()
 
@@ -547,7 +548,7 @@ def test_strip_goes_back_to_the_size_choice_when_the_tray_empties(shop):
     loan = shop.add_loan(date(2026, 9, 10), 455_000)
     job = shop.repo.renew(loan.id, today=TODAY, months_paid=2, expected_total=27_500).write_job
     shop.store.jobs_changed.emit()
-    shop.window.resize(1280, 1100)
+    shop.window.resize(1366, 1100)
     shop.settle()
     strip = shop.counter.strip
     strip.hide_button.click()
@@ -557,20 +558,59 @@ def test_strip_goes_back_to_the_size_choice_when_the_tray_empties(shop):
     assert strip.empty.isVisible()
 
 
-def test_customer_cards_fit_at_minimum_size_with_receipts_waiting(shop):
+def test_the_window_fits_a_1366x768_screen(shop):
+    minimum = shop.window.minimumSize()
+    assert (minimum.width(), minimum.height()) == (1366, 690)
+    taskbar, title_bar = 48, 30  # Windows 11's taskbar (Windows 10's is 40); a maximized window's title bar
+    assert MIN_HEIGHT + taskbar + title_bar <= 768
+
+
+@pytest.mark.parametrize("height", [728, MIN_HEIGHT])
+def test_search_customer_cards_total_and_collect_fit_on_a_1366x768_screen(shop, height):
+    """1366×768 less the taskbar (728), and less the title bar too (the minimum)."""
     add_receipts(shop, 3)
     loans = [
         shop.add_loan(date(2026, 9, 10), 455_000, code=f"C-{n}", name=name)
         for n, name in enumerate(["U Kyaw Min", "Daw Hnin Wai", "Ko Zaw Lin"])
     ]
-    c = shop.counter
-    c.date_input.set_value(loans[0].pawn_date)
-    c.amount_input.set_value(455_000)
-    c.search_button.click()
+    shop.window.resize(1366, height)
     shop.settle()
+    c = shop.find(loans[0])
     assert len(c.result_cards) == 3
-    for card in c.result_cards:  # all three, without scrolling
-        assert fully_visible(shop.window, card)
+    for mode in ("redeem", "renew"):
+        c.mode_control.buttons[mode].click()
+        shop.settle()
+        on_screen = [c.date_input, c.amount_input, c.search_button, *c.result_cards, c.total_value, c.main_button]
+        assert all(fully_visible(shop.window, widget) for widget in on_screen)  # without scrolling
+    assert fully_visible(shop.window, c.strip.bar)  # the receipts for the boss, in the header
+
+
+def test_the_receipts_bar_is_in_the_header_on_the_counter_only(shop):
+    add_receipts(shop, 1)
+    strip = shop.counter.strip
+    assert strip.bar.isVisible()
+    assert not strip.isVisible()  # nothing above the two columns
+    shop.open_tab(1)
+    assert not strip.bar.isVisible()
+    shop.window.tab_bar.setCurrentIndex(0)
+    shop.settle()
+    assert strip.bar.isVisible()
+
+
+def test_the_header_fits_at_the_minimum_width_with_the_sample_chip(shop):
+    add_receipts(shop, 3)
+    window = MainWindow(shop.store, shop.boss, lambda: None, is_sample=True, night_draft=shop.draft_path)
+    window.resize(MIN_WIDTH, MIN_HEIGHT)
+    window.show()
+    shop.settle()
+    chip = window.findChild(Chip)
+    row = [window.tab_bar, window.counter.strip.bar, chip, window.today_label, window.boss_button]
+    for widget in row:
+        assert fully_visible(window, widget)
+        assert widget.width() >= widget.sizeHint().width()  # not squashed
+    for left, right in zip(row, row[1:]):
+        assert left.mapTo(window, left.rect().topRight()).x() < right.mapTo(window, right.rect().topLeft()).x()
+    window.close()
 
 
 def test_inter_is_bundled_and_used(qapp):
@@ -613,20 +653,6 @@ def test_boss_screen_puts_as_many_cards_in_a_row_as_fit(shop):
 
 
 # ================================================================ layout
-
-
-def test_total_and_main_button_in_view_at_minimum_size(shop):
-    for number in range(4):
-        other = shop.add_loan(date(2026, 9, 10), 455_000, code=f"C-{number}")
-        shop.repo.renew(other.id, today=TODAY, months_paid=1, expected_total=13_500)
-    loan = shop.add_loan(date(2026, 9, 10), 455_000)
-    shop.store.jobs_changed.emit()
-    c = shop.find(loan)
-    for mode in ("redeem", "renew"):
-        c.mode_control.buttons[mode].click()
-        shop.settle()
-        assert fully_visible(shop.window, c.total_value)
-        assert fully_visible(shop.window, c.main_button)
 
 
 def test_wide_window_puts_collect_beside_the_summary(shop):

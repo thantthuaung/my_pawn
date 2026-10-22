@@ -177,7 +177,8 @@ class JobStrip(QWidget):
     boss · Show"), and clicking the bar opens it again, at any window size.
     Until staff choose, short windows (`compact`) start with the bar, so the
     search and the customer cards fit, and tall windows with the full strip.
-    The choice is kept until the tray is empty again.
+    The choice is kept until the tray is empty again. The main window moves the
+    bar into its header row (move_bar_to), where it costs no height.
     """
 
     MIN_CARD_WIDTH = 360  # cards share the row, like the mockup's grid; never narrower than this
@@ -251,8 +252,8 @@ class JobStrip(QWidget):
         """3 receipts for the boss · Show"""
         bar = ClickableCard("stripBar")
         row = QHBoxLayout(bar)
-        row.setContentsMargins(8, 6, 16, 6)
-        row.setSpacing(10)
+        row.setContentsMargins(6, 6, 14, 6)
+        row.setSpacing(8)
         tray = QLabel()
         tray.setObjectName("barIcon")
         tray.setFixedSize(32, 32)
@@ -267,6 +268,12 @@ class JobStrip(QWidget):
         row.addWidget(self.bar_show)
         row.addStretch()
         return bar
+
+    def move_bar_to(self, layout: QHBoxLayout) -> None:
+        """Put the slim bar in the window's header row; the strip then holds only the full strip."""
+        self.layout().removeWidget(self.bar)
+        layout.addWidget(self.bar)
+        self._show_mode()
 
     def set_compact(self, compact: bool) -> None:
         if compact != self.compact:
@@ -293,6 +300,8 @@ class JobStrip(QWidget):
         full = self.is_full()
         self.panel.setVisible(full)
         self.bar.setVisible(not full)
+        if self.bar.parentWidget() is not self:  # the bar is in the header: nothing left here
+            self.setVisible(full)
         if full:
             self._fit()
 
@@ -407,7 +416,7 @@ class CounterScreen(QWidget):
 
     # ------------------------------------------------------- short windows
 
-    SHORT = 900  # below this height (1280×800 gives about 730) the screen is "compact"
+    SHORT = 900  # below this height (1366×768 gives about 620) the screen is "compact"
 
     def _set_compact(self, compact: bool) -> None:
         """Short windows: the receipts strip becomes a slim bar and the spacing
@@ -423,16 +432,16 @@ class CounterScreen(QWidget):
 
     def _apply_spacing(self) -> None:
         compact = self.compact
-        gap = 12 if compact else 20
+        gap = 10 if compact else 20
         self.outer.setContentsMargins(32, gap, 32, gap)
         self.outer.setSpacing(gap)
         self.left_layout.setSpacing(gap)
-        padding = 18 if compact else 24
+        padding = 14 if compact else 24
         for card in (self.find_card, self.pick_card):
             card.body.setContentsMargins(24, padding, 24, padding)
         self.find_card.body.setSpacing(10 if compact else 14)
         self.pick_card.body.setSpacing(8 if compact else 14)
-        self.cards_layout.setSpacing(8 if compact else 10)
+        self.cards_layout.setSpacing(6 if compact else 10)
 
     # ---------------------------------------------------------- left column
 
@@ -534,7 +543,7 @@ class CounterScreen(QWidget):
         card = ClickableCard("loanCard")
         card.loan_id = loan.id
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 12 if self.compact else 16, 18, 12 if self.compact else 16)
+        layout.setContentsMargins(18, 10 if self.compact else 16, 18, 10 if self.compact else 16)
         layout.setSpacing(2 if self.compact else 4)
         top = QHBoxLayout()
         top.setSpacing(10)

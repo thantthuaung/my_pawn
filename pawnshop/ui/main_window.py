@@ -34,6 +34,10 @@ from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label
 
 log = logging.getLogger("pawnshop")
 
+# The smallest screen is 1366×768. Less the Windows taskbar (40px, 48 on Windows 11)
+# that leaves about 728; a maximized window's title bar takes about 30 more.
+MIN_WIDTH, MIN_HEIGHT = 1366, 690
+
 
 class MainWindow(QMainWindow):
     def __init__(
@@ -49,7 +53,7 @@ class MainWindow(QMainWindow):
         self.store = store
         self.boss_screen = boss_screen
         self.setWindowTitle(s.APP_TITLE)
-        self.setMinimumSize(1280, 800)
+        self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
 
         page = QWidget()
         page.setObjectName("page")
@@ -62,7 +66,7 @@ class MainWindow(QMainWindow):
         header.setObjectName("header")
         row = QHBoxLayout(header)
         row.setContentsMargins(32, 12, 32, 12)
-        row.setSpacing(24)
+        row.setSpacing(16)
         self.tab_bar = QTabBar()
         self.tab_bar.setDrawBase(False)
         self.tab_bar.setExpanding(False)
@@ -78,6 +82,11 @@ class MainWindow(QMainWindow):
             QShortcut(keys, self, lambda index=index: self.tab_bar.setCurrentIndex(index))
         row.addWidget(self.tab_bar)
         row.addStretch()
+        # The Counter's slim "3 receipts for the boss · Show" bar sits here, so short screens keep its row.
+        self.strip_slot = QWidget()
+        slot = QHBoxLayout(self.strip_slot)
+        slot.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.strip_slot)
         if is_sample:
             row.addWidget(Chip(s.SAMPLE_BANNER, "sample"))
         self.today_label = label("", "today")
@@ -92,6 +101,8 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.counter = CounterScreen(store)
         self.pages.addWidget(self.counter)
+        self.counter.strip.move_bar_to(slot)
+        QWidget.setTabOrder(self.tab_bar, self.counter.strip.bar)  # in its place on screen, not last
         self.night_entry = NightEntryScreen(store, night_draft)
         self.reports = ReportsScreen(store)
         self.admin = AdminScreen(store)
@@ -132,6 +143,7 @@ class MainWindow(QMainWindow):
         if leaving in self.gates and leaving is not self.pages.widget(index):
             leaving.lock()
         self.pages.setCurrentIndex(index)
+        self.strip_slot.setVisible(self.pages.currentWidget() is self.counter)
         self._show_lock_button()
 
     def _show_lock_button(self) -> None:

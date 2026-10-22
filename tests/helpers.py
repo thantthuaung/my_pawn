@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QLabel
 from pawnshop import db, security
 from pawnshop.repo import NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
-from pawnshop.ui.main_window import MainWindow
+from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.store import Store
 
 TODAY = date(2026, 10, 21)
@@ -16,7 +16,7 @@ PASSWORD = "gold-1234"
 
 
 class Shop:
-    """A test database with the main window (1280×800) and the Boss screen open.
+    """A test database with the main window (at its minimum, 1366×690) and the Boss screen open.
 
     The password is set (PASSWORD) unless `password` is False (first use)."""
 
@@ -34,7 +34,7 @@ class Shop:
         self.window = MainWindow(
             self.store, self.boss, lambda: None, is_sample=False, night_draft=self.draft_path
         )
-        self.window.resize(1280, 800)
+        self.window.resize(MIN_WIDTH, MIN_HEIGHT)
         self.window.show()
         self.boss.show()
         self.counter = self.window.counter
@@ -92,8 +92,15 @@ class Shop:
 
 
 def fully_visible(window, widget):
-    corner = widget.mapTo(window, QPoint(0, 0))
-    return widget.isVisible() and window.rect().contains(QRect(corner, widget.size()))
+    """On screen in full: inside the window and not cut off by a scroll area (or any other parent)."""
+    if not widget.isVisible():
+        return False
+    shown = window.rect()
+    parent = widget.parentWidget()
+    while parent is not None and parent is not window:
+        shown &= QRect(parent.mapTo(window, QPoint(0, 0)), parent.size())
+        parent = parent.parentWidget()
+    return shown.contains(QRect(widget.mapTo(window, QPoint(0, 0)), widget.size()))
 
 
 def texts(widget):

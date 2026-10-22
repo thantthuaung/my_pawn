@@ -153,7 +153,8 @@ def main(argv: list[str] | None = None) -> int:
         store, boss, lambda: show_boss_screen(boss),
         is_sample=repo.is_sample(), night_draft=night_draft.draft_path(db_path),
     )
-    window.show()
+    # Maximized: on a 1366×768 screen a normal window would reach under the taskbar.
+    window.showMaximized()
     if len(QGuiApplication.screens()) > 1:
         show_boss_screen(boss)
         window.activateWindow()  # the keyboard stays on the Counter, not the boss's screen

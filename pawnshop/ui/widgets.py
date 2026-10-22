@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QRegularExpression, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QRegularExpression, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -588,6 +588,15 @@ class ConfirmPanel(QFrame):
         self.detail.setVisible(bool(detail))
         self.show()
         self.yes_button.setFocus()
+        QTimer.singleShot(0, self, self._scroll_into_view)  # once the page has made room for it
+
+    def _scroll_into_view(self) -> None:
+        """On a short screen the question can open below the edge: scroll to it."""
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None and self.isVisible():
+            area.ensureWidgetVisible(self, 0, 16)
 
     def _no(self) -> None:
         self.hide()

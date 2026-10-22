@@ -37,10 +37,17 @@ The Boss screen opens full screen on a second monitor if one is connected.
 Otherwise press **Boss screen** at the top right. **F11** switches it between
 full screen and a window.
 
-On the Counter, **Hide** folds the receipts for the boss into one slim bar
-("3 receipts for the boss · Show"); clicking the bar opens them again. A short
-window (less than about 970 pixels tall, e.g. 1280×800) starts with the bar, so
-the search and the customer cards fit.
+On the Counter, **Hide** folds the receipts for the boss into one slim bar in
+the top row, next to the date ("3 receipts for the boss · Show"); clicking the
+bar opens them again. A short window (less than about 970 pixels tall, e.g. on
+a 1366×768 screen) starts with the bar, so the search, the customer cards and
+Total to collect fit without scrolling.
+
+### Screen size
+
+The smallest screen is **1366×768**, with Windows display scaling at 100%. The
+app opens maximized. Its smallest window is 1366×690: 768 less the taskbar
+(40 pixels, 48 on Windows 11) and the window's title bar.
 
 ### Keyboard
 
@@ -208,9 +215,11 @@ These can only be checked on Windows, so try them once after the first build:
 
 - Burmese names show correctly (they use the Myanmar Text font).
 - The Boss screen opens full screen on the second monitor, and F11 works.
-- The window fits the screen. The app needs at least 1280×800; with Windows
-  display scaling at 125% or 150% on a small screen it may not fit (Settings →
-  System → Display → Scale).
+- The window opens maximized and fits the screen, with the taskbar showing.
+  On the Counter, the search, the customer cards and **Collect** are all in
+  view. The app needs a screen of at least 1366×768 at 100% display scaling;
+  at 125% or more on a small screen it does not fit (Settings → System →
+  Display → Scale).
 - Export to Excel, then **Open it**: the file opens in Excel.
 - Back up now to the USB drive, then look at the file on the drive.
 - Close the app: `%LOCALAPPDATA%\PawnShop\backups\` gets a new automatic backup.

@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog
 
-from helpers import PASSWORD, TODAY, Shop, visible_texts
+from helpers import PASSWORD, TODAY, Shop, fully_visible, visible_texts
 from pawnshop import backup, db, security
 from pawnshop.repo import InvalidInput, NewLoan, Repo, Status, TxType
 from pawnshop.ui import strings as s
@@ -563,6 +563,8 @@ def test_restore_from_a_backup(shop, tmp_path, monkeypatch):
     section.restore_button.click()
     assert section.confirm.question.text() == "Replace all records with old_backup.db?"
     assert section.confirm.detail.text().startswith("It has 2 loans, last changed 20 Oct 2026 · 9:00 PM.")
+    shop.settle()
+    assert fully_visible(shop.window, section.confirm)  # scrolled into view on a short screen
     assert [loan.item_code for loan in shop.repo.all_loans()] == ["Z-01"]  # nothing yet
     section.confirm.yes_button.click()
     assert [loan.item_code for loan in shop.repo.all_loans()] == ["A-01", "A-02"]
