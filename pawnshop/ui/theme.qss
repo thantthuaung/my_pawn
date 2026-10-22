@@ -1037,6 +1037,106 @@ QPushButton[kind="calToday"] {
     font-size: 14px;
 }
 
+/* ------------------------------------------------------------ night entry */
+
+QLabel[role="pageTitle"] {
+    font-size: 28px;
+    font-weight: 700;
+}
+
+QLabel[role="pageHint"] {
+    color: #566070;
+}
+
+/* Under the item code: "B-14 is already used by another loan." */
+QLabel[role="fieldWarning"] {
+    font-size: 14px;
+    font-weight: 600;
+    color: #7A3A05;
+}
+
+QPushButton[variant="tall"] {
+    min-height: 46px; /* 52px */
+    max-height: 46px;
+    font-size: 17px;
+}
+
+QPushButton[kind="primary"][variant="tall"] {
+    padding: 0 21px;
+}
+
+QFrame#entryTable {
+    border: 1px solid #EEF0F3;
+    border-radius: 12px;
+}
+
+QFrame#entryHead {
+    background: #F6F7F9;
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+}
+
+QFrame#entryRow {
+    border: none;
+    border-top: 1px solid #EEF0F3;
+}
+
+QLabel[role="colHead"] {
+    font-size: 13px;
+    font-weight: 600;
+    color: #566070;
+}
+
+QLabel[role="cell"],
+QLabel[role="cellMuted"],
+QLabel[role="cellCode"],
+QLabel[role="cellName"],
+QLabel[role="cellSoft"],
+QLabel[role="cellAmount"] {
+    font-size: 15px;
+}
+
+QLabel[role="cellMuted"] {
+    color: #566070;
+}
+
+QLabel[role="cellCode"] {
+    font-weight: 700;
+}
+
+QLabel[role="cellName"],
+QLabel[role="cellAmount"] {
+    font-weight: 600;
+}
+
+QLabel[role="cellSoft"] {
+    color: #3B4453;
+}
+
+QLabel[role="listEmpty"] {
+    padding: 28px;
+    border: 1px dashed #C9D0DA;
+    border-radius: 12px;
+    color: #566070;
+}
+
+/* The × at the end of a row */
+QPushButton[kind="iconButton"] {
+    min-width: 38px; /* 40px */
+    max-width: 38px;
+    min-height: 38px;
+    max-height: 38px;
+    padding: 0;
+    border-color: #DDE2E8;
+}
+
+QPushButton[kind="iconButton"]:focus {
+    min-width: 34px;
+    max-width: 34px;
+    min-height: 34px;
+    max-height: 34px;
+}
+
 /* ------------------------------------------------------------ boss screen */
 
 QWidget#bossScreen {

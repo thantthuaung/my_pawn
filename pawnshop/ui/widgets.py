@@ -382,6 +382,7 @@ class SuffixField(QWidget):
         super().__init__()
         self.setObjectName("suffixField")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)  # 52px, never stretched
         self.input = line_edit
         line_edit.setProperty("bare", True)
         self.layout_ = QHBoxLayout(self)

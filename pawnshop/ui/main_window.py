@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QCloseEvent
@@ -9,6 +10,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QMainWindow,
+    QMessageBox,
     QStackedWidget,
     QTabBar,
     QVBoxLayout,
@@ -19,6 +21,7 @@ from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
+from pawnshop.ui.night_entry import NightEntryScreen
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label
 
@@ -34,8 +37,14 @@ def _coming_later(screen: str, phase: int) -> QWidget:
 
 class MainWindow(QMainWindow):
     def __init__(
-        self, store: Store, boss_screen: BossScreen, show_boss_screen: Callable[[], None], is_sample: bool
+        self,
+        store: Store,
+        boss_screen: BossScreen,
+        show_boss_screen: Callable[[], None],
+        is_sample: bool,
+        night_draft: Path,
     ):
+        """`night_draft`: the file that keeps Night entry's unsaved list (pawnshop.night_draft)."""
         super().__init__()
         self.store = store
         self.boss_screen = boss_screen
@@ -75,7 +84,8 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.counter = CounterScreen(store)
         self.pages.addWidget(self.counter)
-        self.pages.addWidget(_coming_later(s.SCREEN_NIGHT_ENTRY, 4))
+        self.night_entry = NightEntryScreen(store, night_draft)  # unlocked until the password (phase 6)
+        self.pages.addWidget(self.night_entry)
         self.pages.addWidget(_coming_later(s.SCREEN_REPORTS, 5))
         self.pages.addWidget(_coming_later(s.SCREEN_ADMIN, 6))
         layout.addWidget(self.pages, 1)
@@ -85,10 +95,26 @@ class MainWindow(QMainWindow):
         self.boss_button.clicked.connect(show_boss_screen)
         store.day_changed.connect(self._show_today)
         self._show_today()
+        if self.night_entry.restored:  # unsaved loans from last time: show them first
+            self.tab_bar.setCurrentIndex(self.pages.indexOf(self.night_entry))
 
     def _show_today(self) -> None:
         self.today_label.setText(s.today_header(self.store.today()))
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        unsaved = self.night_entry.unsaved_count()
+        if unsaved and not self.close_anyway(unsaved):
+            event.ignore()
+            return
         self.boss_screen.close()
         super().closeEvent(event)
+
+    def close_anyway(self, unsaved: int) -> bool:
+        """Night entry has loans that are not saved: show them and ask before closing."""
+        self.tab_bar.setCurrentIndex(self.pages.indexOf(self.night_entry))
+        answer = QMessageBox.question(
+            self, s.UNSAVED_TITLE, s.unsaved_question(unsaved),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes

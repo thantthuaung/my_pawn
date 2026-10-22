@@ -6,7 +6,7 @@ The wording follows the approved mockups in design/mockup/.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from pawnshop import calc
@@ -22,7 +22,6 @@ TAB_COUNTER = "Counter"
 TAB_NIGHT_ENTRY = "Night entry"
 TAB_REPORTS = "Reports"
 TAB_ADMIN = "Admin"
-SCREEN_NIGHT_ENTRY = "Night entry"
 SCREEN_REPORTS = "Reports"
 SCREEN_ADMIN = "Admin"
 COMING_LATER = "{screen} comes in phase {phase}."
@@ -254,6 +253,94 @@ DONT_WRITE = (
     "then press <b>Given back</b> in the list at the top."
 )
 NEXT_CUSTOMER = "Next customer"
+
+# ------------------------------------------------------------ night entry
+
+NIGHT_TITLE = "Night entry"
+NIGHT_HINT = "Type in today's receipts. Tab moves to the next box, Enter adds the loan."
+ADD_LOAN_TITLE = "Add a loan"
+FIELD_DATE = "Date on the receipt"
+FIELD_CODE = "Item code (box)"
+FIELD_NAME = "Name"
+FIELD_ADDRESS = "Address"
+FIELD_AMOUNT = "Amount"
+FIELD_DESCRIPTION = "Item description and weight"
+PLACEHOLDER_CODE = "e.g. B-16"
+PLACEHOLDER_NAME = "Customer's name"
+PLACEHOLDER_ADDRESS = "House no., street, township"
+PLACEHOLDER_AMOUNT = "e.g. 500,000"
+PLACEHOLDER_DESCRIPTION = "e.g. Gold chain · 8 pè"
+RATE_FROM_AMOUNT = "Rate is set from the amount"
+RATE_CHIP = "{rate} · {band}"
+ADD_LOAN = "Add loan"
+CLEAR_BOXES = "Clear boxes"
+STILL_NEEDED = "Still needed: {fields}."
+NEEDED = {
+    "date": "date", "code": "item code", "name": "name",
+    "address": "address", "amount": "amount", "description": "description",
+}
+DATE_IN_FUTURE = "The date on the receipt can't be after today, {today}."
+DATE_NOT_TODAY = "This date is not today — check the receipt."
+CODE_IN_USE = "{code} is already used by another loan."
+CODE_IN_USE_ERROR = "{code} is already used by another loan. Check the box code."
+CODE_IN_LIST = "{code} is already in tonight's list."
+CODE_IN_LIST_ERROR = "{code} is already in tonight's list. Check the box code."
+TONIGHT_TITLE = "Tonight's entries"
+TONIGHT_EMPTY = "Loans you add show here until you save them."
+NOTHING_TO_SAVE = "Nothing to save"
+COLUMNS = ("#", "Date", "Item code", "Name", "Address", "Amount", "Rate", "Description")
+REMOVE_ENTRY = "Remove {code} {name}"
+SAVE_CODE_IN_USE = (
+    "Nothing was saved: {code} is already used by an active loan. "
+    "Remove it from the list and add it again with the right box code."
+)
+UNSAVED_TITLE = "Night entry is not saved"
+RESTORED_BODY = "They are not saved yet. Check them, then press Save."
+DRAFT_UNREADABLE = (
+    "The unsaved list from last time couldn't be read, so it was not brought back. "
+    "The file was kept in {path}. Please tell the boss."
+)
+DRAFT_NOT_KEPT = (
+    "This list could not be kept on the computer ({reason}), so it would be lost "
+    "if the app closed. Save it soon."
+)
+
+
+def loans_count(n: int) -> str:
+    return "1 loan" if n == 1 else f"{n} loans"
+
+
+def tonight_count(n: int, total: int) -> str:
+    """3 waiting to save · 3,350,000 Ks lent"""
+    return f"{n} waiting to save · {calc.format_ks(total)} Ks lent" if n else "Nothing waiting to save."
+
+
+def save_label(n: int) -> str:
+    return f"Save {loans_count(n)}" if n else NOTHING_TO_SAVE
+
+
+def saved_text(n: int, total: int) -> str:
+    return f"Saved {loans_count(n)} · {calc.format_ks(total)} Ks lent."
+
+
+def unsaved_question(n: int) -> str:
+    one = n == 1
+    return (
+        f"{loans_count(n)} in Night entry {'is' if one else 'are'} not saved yet, so the Counter "
+        f"can't find {'it' if one else 'them'}. Close the app anyway? The list comes back next time."
+    )
+
+
+def restored_text(n: int, day: date, today: date) -> str:
+    """Restored 5 unsaved entries from last night."""
+    if day == today:
+        when = "earlier today"
+    elif day == today - timedelta(days=1):
+        when = "last night"
+    else:
+        when = calc.format_date(day)
+    return f"Restored {n} unsaved {'entry' if n == 1 else 'entries'} from {when}."
+
 
 # ------------------------------------------------------------ boss screen
 

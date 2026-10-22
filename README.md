@@ -4,9 +4,10 @@ Desktop app for the pawn shop counter. The full specification is in
 [PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md), and the approved look is in
 [design/](design/README.md).
 
-Status: phase 3 (Counter screen and Boss screen). Night entry, Reports and
-Admin come in phases 4–6. The full README, with building the `.exe` and
-backups, comes in phase 7.
+Status: phase 4 (Counter, Boss screen and Night entry). Night entry is not
+locked yet; the password comes with Admin in phase 6. Reports and Admin come
+in phases 5–6. The full README, with building the `.exe` and backups, comes in
+phase 7.
 
 ## Set up (once)
 
@@ -77,6 +78,11 @@ The databases live in:
 
 `pawnshop.db` is the real one and `pawnshop_sample.db` is the sample. Errors
 are written to `pawnshop.log` (or `pawnshop_sample.log`) in the same folder.
+
+Night entry keeps the list that is not saved yet in
+`pawnshop_night_draft.json` in the same folder, rewritten every time a loan is
+added or removed. If the app closes, crashes or loses power, the list comes back
+the next time it opens. The file is deleted when the list is saved.
 
 ## Mac: Qt cannot start
 

@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from pawnshop.repo import ActionResult, Repo, WriteJob
+from pawnshop.repo import ActionResult, Loan, NewLoan, Repo, WriteJob
 
 
 class Store(QObject):
@@ -43,6 +43,12 @@ class Store(QObject):
             self.day_changed.emit()
 
     # ------------------------------------------------------------ actions
+
+    def add_loans(self, new_loans: list[NewLoan]) -> list[Loan]:
+        """Night entry: save tonight's loans together (one database transaction)."""
+        loans = self.repo.add_loans(new_loans)
+        self.loans_changed.emit()
+        return loans
 
     def redeem(self, loan_id: int, *, expected_total: int) -> ActionResult:
         result = self.repo.redeem(loan_id, today=self.today(), expected_total=expected_total)

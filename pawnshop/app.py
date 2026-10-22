@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from pawnshop import db, paths
+from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
 from pawnshop.repo import Repo
 from pawnshop.ui import strings as s
@@ -124,7 +124,10 @@ def main(argv: list[str] | None = None) -> int:
 
     store = Store(repo)
     boss = BossScreen(store)
-    window = MainWindow(store, boss, lambda: show_boss_screen(boss), is_sample=repo.is_sample())
+    window = MainWindow(
+        store, boss, lambda: show_boss_screen(boss),
+        is_sample=repo.is_sample(), night_draft=night_draft.draft_path(db_path),
+    )
     window.show()
     if len(QGuiApplication.screens()) > 1:
         show_boss_screen(boss)
