@@ -11,6 +11,7 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -48,6 +49,9 @@ def load_fonts() -> None:
 
 
 def apply_style(app: QApplication) -> None:
+    # Light colours even when the Mac or Windows is set to dark mode (spec section 7),
+    # so pop-ups and message boxes that the theme does not cover never turn dark.
+    app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     load_fonts()
     installed = set(QFontDatabase.families())
     font = QFont()
@@ -124,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     if len(QGuiApplication.screens()) > 1:
         show_boss_screen(boss)
+        window.activateWindow()  # the keyboard stays on the Counter, not the boss's screen
     log.info("Started with %s, font %s", db_path, QFontInfo(app.font()).family())
     code = app.exec()
     conn.close()

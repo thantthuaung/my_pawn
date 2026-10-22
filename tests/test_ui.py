@@ -2,6 +2,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
@@ -13,6 +14,7 @@ from pawnshop import app as app_module
 from pawnshop import db
 from pawnshop.repo import NewLoan, Repo, Status
 from pawnshop.ui.boss_screen import BossScreen
+from pawnshop.ui.date_picker import parse_date
 from pawnshop.ui.main_window import MainWindow
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import MoneyInput
@@ -109,6 +111,143 @@ def test_money_input_adds_commas_while_typing(qapp):
     box.setText("")
     QTest.keyClicks(box, "007")
     assert box.text() == "7"
+
+
+@pytest.mark.parametrize(
+    "typed, expected",
+    [
+        ("10 Sep 2026", date(2026, 9, 10)),
+        ("10 sept 2026", date(2026, 9, 10)),
+        ("10 September 2026", date(2026, 9, 10)),
+        ("10Sep2026", date(2026, 9, 10)),
+        ("10/9/2026", date(2026, 9, 10)),
+        ("10-09-26", date(2026, 9, 10)),
+        ("10.9.2026", date(2026, 9, 10)),
+        ("2026-09-10", date(2026, 9, 10)),
+        ("10 Sep", date(2026, 9, 10)),  # no year: this year...
+        ("25 Dec", date(2025, 12, 25)),  # ...or last year, as pawn dates are never in the future
+        ("31 Feb 2026", None),
+        ("10 Ju 2026", None),  # June or July?
+        ("10 13 2026", None),
+        ("", None),
+        ("yesterday", None),
+    ],
+)
+def test_typed_dates_are_read_day_first(typed, expected):
+    assert parse_date(typed, today=TODAY) == expected
+
+
+def test_asks_for_light_colours_even_in_dark_mode(qapp):
+    # The off-screen test display ignores the request, so check that it is made.
+    app = Mock()
+    app_module.apply_style(app)
+    app.styleHints().setColorScheme.assert_called_once_with(Qt.ColorScheme.Light)
+
+
+def test_cursor_waits_in_the_date_box(shop):
+    c = shop.counter
+    edit = c.date_input.edit
+    assert shop.window.focusWidget() is edit  # when the Counter opens
+    assert edit.text() == ""  # empty, so typing goes straight in
+    assert edit.placeholderText() == "10 Sep 2026"
+    assert visible_texts(c.find_card)[:3] == ["1 · Find the loan", "Original date", "Original amount"]
+
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.find(loan)
+    shop.collect()
+    c.next_button.click()  # Next customer
+    shop.settle()
+    assert shop.window.focusWidget() is edit
+    assert edit.text() == ""
+    QTest.keyClicks(QApplication.focusWidget() or edit, "10 Sep")
+    assert c.date_input.value() == date(2026, 9, 10)
+
+
+def test_typing_a_date_and_enter_searches(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    c = shop.counter
+    c.amount_input.set_value(455_000)
+    c.date_input.edit.clear()
+    QTest.keyClicks(c.date_input.edit, "10/9/26")
+    QTest.keyClick(c.date_input.edit, Qt.Key.Key_Return)
+    assert c.date_input.edit.text() == "10 Sep 2026"  # tidied up
+    assert [card.loan_id for card in c.result_cards] == [loan.id]
+
+
+def test_a_date_that_does_not_exist_is_not_searched(shop):
+    c = shop.counter
+    c.amount_input.set_value(455_000)
+    c.date_input.edit.setText("31 Feb 2026")
+    QTest.keyClick(c.date_input.edit, Qt.Key.Key_Return)
+    assert c.find_message.text() == "Type the date like 10 Sep 2026, or pick it from the calendar."
+    assert c.date_input.property("invalid") is True
+    assert c.result_cards == []
+
+
+def test_calendar_picks_a_day(shop):
+    c = shop.counter
+    c.date_input.set_value(date(2026, 10, 2))
+    c.date_input.calendar_button.click()
+    popup = c.date_input.popup
+    assert popup.isVisible()
+    assert (popup.month_title.text(), popup.year_title.text()) == ("October", "2026")
+    day = popup.day_buttons[popup.day_dates.index(date(2026, 10, 2))]
+    assert day.property("selected") is True
+    assert popup.day_buttons[popup.day_dates.index(TODAY)].property("today") is True
+
+    QTest.mouseClick(popup.day_buttons[popup.day_dates.index(date(2026, 10, 9))], Qt.MouseButton.LeftButton)
+    assert not popup.isVisible()
+    assert c.date_input.value() == date(2026, 10, 9)
+    assert c.date_input.edit.text() == "9 Oct 2026"
+
+
+def test_calendar_months_view_and_keys(shop):
+    c = shop.counter
+    c.date_input.set_value(date(2026, 10, 2))
+    c.date_input.open_calendar()
+    popup = c.date_input.popup
+    popup.month_title.click()  # the 12 months of 2026
+    assert popup.view == "months" and popup.year_title.text() == "2026"
+    assert not popup.month_title.isVisible()
+    popup.back_button.click()
+    assert popup.year_title.text() == "2025"
+    popup.month_buttons[8].click()  # Sep
+    assert popup.view == "days"
+    assert (popup.month_title.text(), popup.year_title.text()) == ("September", "2025")
+
+    popup.open_at(date(2026, 10, 2), TODAY)
+    QTest.keyClick(popup, Qt.Key.Key_Down)  # a week later
+    QTest.keyClick(popup, Qt.Key.Key_Right)
+    QTest.keyClick(popup, Qt.Key.Key_Return)
+    assert c.date_input.value() == date(2026, 10, 10)
+    assert not popup.isVisible()
+
+
+def test_calendar_years_view(shop):
+    c = shop.counter
+    c.date_input.set_value(date(2026, 10, 2))
+    c.date_input.open_calendar()
+    popup = c.date_input.popup
+    popup.year_title.click()  # straight from the days view
+    assert popup.view == "years"
+    assert popup.range_title.text() == "2015 – 2026"  # 12 years, ending at this year
+    assert popup.year_buttons[-1].text() == "2026"
+    assert popup.year_buttons[-1].property("today") is True
+    assert not popup.forward_button.isEnabled()  # no future years
+    popup.back_button.click()
+    assert popup.range_title.text() == "2003 – 2014"
+    popup.forward_button.click()
+    popup.year_buttons[7].click()  # 2022
+    assert popup.view == "days"  # back to the view it came from, same month
+    assert (popup.month_title.text(), popup.year_title.text()) == ("October", "2022")
+
+    popup.month_title.click()
+    popup.year_title.click()  # from the months view
+    QTest.keyClick(popup, Qt.Key.Key_Escape)  # Esc: back a view
+    assert popup.view == "months"
+    popup.year_title.click()
+    popup.year_buttons[10].click()  # 2025
+    assert popup.view == "months" and popup.year_title.text() == "2025"
 
 
 def test_header_shows_today(shop):
@@ -299,6 +438,24 @@ def test_partial_payment_of_everything_points_to_redeem(shop):
     assert not c.main_button.isEnabled()
 
 
+def test_typing_the_payoff_keeps_the_cursor_in_the_box(shop):
+    """Keys go wherever the cursor is, like a person typing (keyClicks on the box
+    itself would hide a cursor that jumps out of it after the first digit)."""
+    loan = shop.add_loan(date(2026, 10, 1), 2_400_000)
+    c = shop.find(loan)
+    c.mode_control.buttons["partial"].click()
+    shop.window.activateWindow()
+    c.payoff_input.setFocus()
+    shop.settle()
+    for key in "450000":
+        QTest.keyClick(QApplication.focusWidget(), key)
+        shop.settle()
+    assert QApplication.focusWidget() is c.payoff_input
+    assert c.payoff_input.text() == "450,000"
+    assert c.total_value.text() == "510,000"  # 60,000 interest + 450,000
+    assert c.main_button.isEnabled()
+
+
 # ====================================== receipt still with the boss (3.9)
 
 
@@ -444,18 +601,41 @@ def test_short_window_shows_the_receipts_as_a_slim_bar(shop):
     assert strip.bar.isVisible() and not strip.panel.isVisible()
 
 
-def test_tall_window_keeps_the_full_strip(shop):
+def test_hide_and_show_on_every_window_size(shop):
     add_receipts(shop, 3)
     shop.window.resize(1280, 1100)
     shop.settle()
     strip = shop.counter.strip
-    assert strip.panel.isVisible() and not strip.bar.isVisible()
-    assert not strip.hide_button.isVisible()
-    assert shop.counter.find_card.subtitle.isVisible()
-    shop.window.resize(1280, 800)
+    assert strip.panel.isVisible() and not strip.bar.isVisible()  # tall: starts full
+
+    strip.hide_button.click()  # Hide works on a tall window too
+    shop.settle()
+    assert strip.bar.isVisible() and not strip.panel.isVisible()
+    assert strip.bar_text.text() == "3 receipts for the boss"
+
+    shop.window.resize(1280, 800)  # the choice is kept when the window changes size
     shop.settle()
     assert strip.bar.isVisible()
-    assert not shop.counter.find_card.subtitle.isVisible()
+    QTest.mouseClick(strip.bar, Qt.MouseButton.LeftButton)
+    shop.settle()
+    assert strip.panel.isVisible()
+    shop.window.resize(1280, 1100)
+    shop.settle()
+    assert strip.panel.isVisible()
+
+
+def test_strip_goes_back_to_the_size_choice_when_the_tray_empties(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    job = shop.repo.renew(loan.id, today=TODAY, months_paid=2, expected_total=27_500).write_job
+    shop.store.jobs_changed.emit()
+    shop.window.resize(1280, 1100)
+    shop.settle()
+    strip = shop.counter.strip
+    strip.hide_button.click()
+    shop.store.give_back(job.id)  # given back from the full list another time
+    shop.settle()
+    assert strip.panel.isVisible()  # tall and empty: the full, empty strip again
+    assert strip.empty.isVisible()
 
 
 def test_customer_cards_fit_at_minimum_size_with_receipts_waiting(shop):

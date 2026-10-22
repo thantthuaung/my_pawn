@@ -40,10 +40,10 @@ The Boss screen opens full screen on a second monitor if one is connected.
 Otherwise press **Boss screen** at the top right. **F11** switches it between
 full screen and a window.
 
-On a short window (less than about 970 pixels tall, e.g. 1280×800), the
-receipts for the boss show as one slim bar, "3 receipts for the boss · Show",
-so the search and the customer cards fit. Click it to open the list, and
-**Hide** to close it again.
+**Hide** folds the receipts for the boss into one slim bar, "3 receipts for
+the boss · Show", and clicking the bar opens the list again. A short window
+(less than about 970 pixels tall, e.g. 1280×800) starts with the bar, so the
+search and the customer cards fit; a tall window starts with the full list.
 
 ## Fonts
 

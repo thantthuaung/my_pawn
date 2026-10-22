@@ -75,7 +75,6 @@ NO_BACK_TO_BOSS = "No, back to boss"
 # ------------------------------------------------------------ find a loan
 
 FIND_TITLE = "1 · Find the loan"
-FIND_HINT = "Type the first line on the receipt: the original date and amount."
 ORIGINAL_DATE = "Original date"
 ORIGINAL_AMOUNT = "Original amount"
 SEARCH = "Search"
@@ -90,6 +89,21 @@ START_HINT = (
     "Search with the first line of the receipt, check the name and address, "
     "then pick the matching loan."
 )
+
+
+DATE_PLACEHOLDER = "10 Sep 2026"
+ENTER_DATE = "Type the date like 10 Sep 2026, or pick it from the calendar."
+CALENDAR_OPEN = "Pick the date from the calendar (Alt+↓)"
+CALENDAR_TODAY = "Today"
+CALENDAR_BACK = "Back"
+CALENDAR_FORWARD = "Forward"
+CALENDAR_YEARS = "{first} – {last}"
+WEEKDAYS_SHORT = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+MONTHS_LONG = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+MONTHS_SHORT = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def matches(n: int, day: date, amount: int) -> str:

@@ -43,6 +43,7 @@ from pawnshop.repo import (
 )
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
+from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
     SECONDARY,
@@ -53,7 +54,6 @@ from pawnshop.ui.widgets import (
     Chip,
     ClickableCard,
     ConfirmPanel,
-    DateInput,
     FitScrollArea,
     MoneyInput,
     Notice,
@@ -169,9 +169,11 @@ class JobStrip(QWidget):
     """The receipts for the boss to write, oldest first.
 
     Full strip: one row of cards; more than fit scroll sideways, with "+n more".
-    Short windows (`compact`): a slim bar with the count instead, so the search
-    and the customer cards fit. Clicking the bar opens the full strip, and its
-    Hide link closes it again.
+    Its Hide link folds it into a slim bar with the count ("3 receipts for the
+    boss · Show"), and clicking the bar opens it again, at any window size.
+    Until staff choose, short windows (`compact`) start with the bar, so the
+    search and the customer cards fit, and tall windows with the full strip.
+    The choice is kept until the tray is empty again.
     """
 
     MIN_CARD_WIDTH = 360  # cards share the row, like the mockup's grid; never narrower than this
@@ -180,7 +182,7 @@ class JobStrip(QWidget):
         super().__init__()
         self.store = store
         self.compact = False
-        self.expanded = False  # the bar was opened in a short window
+        self.user_open: bool | None = None  # Show (True) or Hide (False) pressed; None: by window height
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -268,32 +270,33 @@ class JobStrip(QWidget):
             self._show_mode()
 
     def expand(self) -> None:
-        if self.cards:
-            self.expanded = True
-            self._show_mode()
-            self.hide_button.setFocus()  # Tab goes on to the first Given back
+        """Show: the full strip."""
+        self.user_open = True
+        self._show_mode()
+        self.hide_button.setFocus()  # Tab goes on to the first Given back
 
     def collapse(self) -> None:
-        self.expanded = False
+        """Hide: the slim bar."""
+        self.user_open = False
         self._show_mode()
         self.bar.setFocus()
 
     def is_full(self) -> bool:
         """The full strip is showing, not the bar."""
-        return not self.compact or (self.expanded and bool(self.cards))
+        return self.user_open if self.user_open is not None else not self.compact
 
     def _show_mode(self) -> None:
-        if not self.cards:
-            self.expanded = False  # nothing left to show: back to the bar
         full = self.is_full()
         self.panel.setVisible(full)
         self.bar.setVisible(not full)
-        self.hide_button.setVisible(full and self.compact)
         if full:
             self._fit()
 
     def refresh(self) -> None:
+        had_receipts = bool(self.cards)
         jobs = self.store.repo.open_write_jobs()  # oldest first
+        if had_receipts and not jobs:
+            self.user_open = None  # the tray is empty: back to the size's own choice
         ids = {job.id for job in jobs}
         if self._seen is not None and ids - self._seen:
             self._fresh = max(ids - self._seen)  # just collected: highlighted like in the mockup
@@ -310,10 +313,6 @@ class JobStrip(QWidget):
 
         self.bar_text.setText(s.strip_bar(len(jobs)) if jobs else s.STRIP_EMPTY)
         set_prop(self.bar_text, "empty", not jobs)
-        self.bar_dot.setVisible(bool(jobs))
-        self.bar_show.setVisible(bool(jobs))
-        self.bar.setFocusPolicy(Qt.FocusPolicy.StrongFocus if jobs else Qt.FocusPolicy.NoFocus)
-        self.bar.setCursor(Qt.CursorShape.PointingHandCursor if jobs else Qt.CursorShape.ArrowCursor)
         self._show_mode()
         self._fit()
 
@@ -428,7 +427,6 @@ class CounterScreen(QWidget):
             card.body.setContentsMargins(24, padding, 24, padding)
         self.find_card.body.setSpacing(10 if compact else 14)
         self.pick_card.body.setSpacing(8 if compact else 14)
-        self.find_card.subtitle.setVisible(not compact)  # the field labels say it too
         self.cards_layout.setSpacing(8 if compact else 10)
 
     # ---------------------------------------------------------- left column
@@ -439,9 +437,10 @@ class CounterScreen(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.left_layout = layout
 
-        find = Card(s.FIND_TITLE, s.FIND_HINT)
+        find = Card(s.FIND_TITLE)
         self.find_card = find
-        self.date_input = DateInput(self.store.today())
+        # Empty, with the cursor in it: a pawn date is never today, so there is no useful default.
+        self.date_input = DateInput(None, today=self.store.today)
         self.amount_input = MoneyInput()
         inputs = QHBoxLayout()
         inputs.setSpacing(12)
@@ -481,20 +480,26 @@ class CounterScreen(QWidget):
 
         self.search_button.clicked.connect(self.search)
         self.date_input.submitted.connect(self.search)
+        self.date_input.picked.connect(self.amount_input.setFocus)  # the amount is next
         self.amount_input.returnPressed.connect(self.search)
 
         area = FitScrollArea(column)  # scrolls instead of squashing if space is short
-        area.setFixedWidth(420)
+        area.setFixedWidth(440)  # the mockup's widest; room for the date and amount side by side
         return area
 
     def search(self) -> None:
+        day = self.date_input.value()
+        if day is None:
+            self.find_message.set(s.ENTER_DATE, "warning")
+            self.date_input.setFocus()
+            return
         amount = self.amount_input.value()
         if not amount:
             self.find_message.set(s.ENTER_AMOUNT, "warning")
             self.amount_input.setFocus()
             return
         self.find_message.hide()
-        self._last_search = (self.date_input.value(), amount)
+        self._last_search = (day, amount)
         self.loan = None
         self.stack.setCurrentWidget(self.start_page)
         self._show_results(focus=True)
@@ -952,9 +957,22 @@ class CounterScreen(QWidget):
         self._refresh_collect()
 
     def _refresh_collect(self) -> None:
-        loan = self.loan
-        if loan is None:
+        """Fill Collect for the chosen loan and mode (it runs again on every key
+        typed in the payoff box). The rows the mode uses are shown at the end and
+        only the others hidden: hiding the payoff row, even for a moment, would
+        take the cursor out of the box after every key."""
+        if self.loan is None:
             return
+        self._rows_shown: set[QWidget] = set()
+        self._fill_collect()
+        for row in self.mode_rows:
+            row.setVisible(row in self._rows_shown)
+
+    def _show_row(self, row: Row) -> None:
+        self._rows_shown.add(row)
+
+    def _fill_collect(self) -> None:
+        loan = self.loan
         today = self.store.today()
         self.confirm.hide()
         self.main_button.show()
@@ -964,8 +982,6 @@ class CounterScreen(QWidget):
         self.collect_message.hide()
         self.rate_warning_holder.hide()
         self.boss_note_holder.hide()
-        for row in self.mode_rows:
-            row.hide()
 
         if loan.status is not Status.ACTIVE:
             self.collect_card.hide()
@@ -987,7 +1003,7 @@ class CounterScreen(QWidget):
             quote = self.store.repo.quote_redeem(loan, today)
             self._show_interest(quote.interest)
             self.r_loan.set(s.AMOUNT_KS.format(amount=ks(loan.current_amount)))
-            self.r_loan.show()
+            self._show_row(self.r_loan)
             if open_jobs:
                 self.collect_message.set(s.RECEIPT_WITH_BOSS_WARNING, "warning")
             self._show_total(quote.total, quote.interest, s.NEXT_REDEEM, s.BUTTON_REDEEM, s.CONFIRM_REDEEM)
@@ -1017,7 +1033,7 @@ class CounterScreen(QWidget):
                 if some
                 else s.RENEW_PAYING_ALL.format(owed=s.months_text(owed.months))
             )
-            self.r_months.show()
+            self._show_row(self.r_months)
             quote = self.store.repo.quote_renew(loan, today, self.renew_months)
             self._show_interest(quote.interest)
             if quote.new_start_reason is NewStartReason.WHOLE_MONTHS_FROM_START:
@@ -1031,7 +1047,7 @@ class CounterScreen(QWidget):
             else:
                 reason = s.RENEW_HALF_MONTH
             self.r_new_date.set(fd(quote.new_start), reason)
-            self.r_new_date.show()
+            self._show_row(self.r_new_date)
             self.boss_note_holder.show()
             line = calc.paper_line(quote.new_start, loan.current_amount)
             self._show_total(
@@ -1044,7 +1060,7 @@ class CounterScreen(QWidget):
         # Partial payment
         interest = calc.interest_for(loan.current_amount, loan.current_rate, owed.months)
         self._show_interest(interest)
-        self.r_payoff.show()
+        self._show_row(self.r_payoff)
         self.boss_note_holder.show()
         paid = self.payoff_input.value()
         if paid is None or not 0 < paid < loan.current_amount:
@@ -1055,12 +1071,12 @@ class CounterScreen(QWidget):
         self.r_payoff.set()
         new_rate = calc.format_rate(quote.new_rate)
         self.r_new_amount.set(s.NEW_AMOUNT.format(amount=ks(quote.new_amount), rate=new_rate))
-        self.r_new_amount.show()
+        self._show_row(self.r_new_amount)
         if quote.new_start_reason is NewStartReason.PAID_AHEAD_KEPT:
             self.r_partial_date.set(fd(quote.new_start), s.PARTIAL_PAID_AHEAD.format(date=fd(quote.new_start)))
         else:
             self.r_partial_date.set(s.PARTIAL_TODAY.format(date=fd(quote.new_start)))
-        self.r_partial_date.show()
+        self._show_row(self.r_partial_date)
         if quote.rate_changed:
             settings = self.store.repo.rate_settings()
             low = calc.rate_band(quote.new_amount, settings) is RateBand.LOW
@@ -1100,8 +1116,8 @@ class CounterScreen(QWidget):
         self.r_interest.set(
             s.AMOUNT_KS.format(amount=ks(interest.collected)), s.ROUNDING_RULE, chip=s.rounding_text(interest)
         )
-        self.r_exact.show()
-        self.r_interest.show()
+        self._show_row(self.r_exact)
+        self._show_row(self.r_interest)
 
     def _show_total(
         self, total: int | None, interest: Interest, next_text: str, button_text: str, confirm_detail: str = ""
@@ -1233,9 +1249,16 @@ class CounterScreen(QWidget):
         self.pick_prompt.show()
         self.find_message.hide()
         self.amount_input.setText("")
-        self.date_input.set_value(self.store.today())
+        self.date_input.clear()
         self.stack.setCurrentWidget(self.start_page)
-        self.date_input.setFocus()
+        self.date_input.start_typing()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """When the Counter opens (the app starts, or staff come back to the tab)
+        with no customer chosen, the cursor waits in the Original date box."""
+        super().showEvent(event)
+        if not event.spontaneous() and self.loan is None:
+            self.date_input.start_typing()
 
     # ----------------------------------------------------- keeping up to date
 

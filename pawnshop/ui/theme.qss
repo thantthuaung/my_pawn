@@ -846,8 +846,7 @@ QPushButton[kind="month"]:checked:focus {
 
 /* ------------------------------------------------------------ inputs */
 
-QLineEdit,
-QDateEdit {
+QLineEdit {
     min-height: 46px; /* 52px in all */
     max-height: 46px;
     padding: 2px 14px;
@@ -858,15 +857,9 @@ QDateEdit {
     selection-background-color: #16233F;
 }
 
-QLineEdit:focus,
-QDateEdit:focus {
+QLineEdit:focus {
     border: 3px solid #9DB6F0;
     padding: 0 12px;
-}
-
-QDateEdit::drop-down {
-    width: 36px;
-    border: none;
 }
 
 /* An input inside a SuffixField, which draws the border: 50px inside the 1px
@@ -901,9 +894,17 @@ QWidget#suffixField[focused="true"] {
     border: 3px solid #9DB6F0;
 }
 
-QLabel[role="suffix"] {
+/* A date that cannot be read (e.g. 31 Feb): red, also when focused. */
+QWidget#suffixField[invalid="true"] {
+    border-color: #B42318;
+}
+
+/* The grey box on the right: "Ks", or the date box's calendar button. */
+QLabel[role="suffix"],
+QToolButton[role="suffix"] {
     padding: 0 14px;
     background: #F3F4F6;
+    border: none;
     border-left: 1px solid #DDE2E8;
     border-top-right-radius: 9px;
     border-bottom-right-radius: 9px;
@@ -911,10 +912,129 @@ QLabel[role="suffix"] {
     font-weight: 600;
 }
 
-QLabel[role="suffix"][focused="true"] {
+QLabel[role="suffix"][focused="true"],
+QToolButton[role="suffix"][focused="true"] {
     padding: 0 12px;
     border-top-right-radius: 7px;
     border-bottom-right-radius: 7px;
+}
+
+QToolButton[role="suffix"]:hover {
+    background: #E7EAEE;
+}
+
+QToolButton[role="suffix"]:pressed {
+    background: #DDE2E8;
+}
+
+/* ------------------------------------------------------------ calendar */
+/* The white card behind the calendar is painted by CalendarPopup (date_picker.py). */
+
+QPushButton[kind="calNav"],
+QPushButton[kind="calTitle"] {
+    min-height: 36px;
+    max-height: 36px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+}
+
+QPushButton[kind="calNav"] {
+    min-width: 36px;
+    max-width: 36px;
+    padding: 0;
+}
+
+QPushButton[kind="calTitle"] {
+    padding: 0 10px;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+QPushButton[kind="calNav"]:hover,
+QPushButton[kind="calTitle"]:hover {
+    background: #EEF0F3;
+}
+
+QPushButton[kind="calNav"]:disabled {
+    background: transparent;
+}
+
+/* Years view: 2015 – 2026 */
+QLabel[role="calRange"] {
+    min-height: 36px;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+QLabel[role="calWeekday"] {
+    min-height: 28px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #566070;
+}
+
+QPushButton[kind="calDay"],
+QPushButton[kind="calCell"] {
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    font-size: 15px;
+}
+
+QPushButton[kind="calDay"] {
+    min-width: 40px;
+    max-width: 40px;
+    min-height: 36px;
+    max-height: 36px;
+    font-weight: 500;
+}
+
+QPushButton[kind="calCell"] {
+    min-width: 88px;
+    max-width: 88px;
+    min-height: 44px;
+    max-height: 44px;
+    font-weight: 600;
+}
+
+QPushButton[kind="calDay"][other="true"] {
+    color: #B8BFCC;
+}
+
+QPushButton[kind="calDay"]:hover,
+QPushButton[kind="calCell"]:hover {
+    background: #EEF0F3;
+}
+
+QPushButton[kind="calDay"][today="true"],
+QPushButton[kind="calCell"][today="true"] {
+    border-color: #16233F;
+    font-weight: 700;
+}
+
+QPushButton[kind="calDay"][selected="true"],
+QPushButton[kind="calCell"][selected="true"] {
+    background: #16233F;
+    border-color: #16233F;
+    color: #FFFFFF;
+    font-weight: 700;
+}
+
+/* Years after this year: a pawn date is never in the future. */
+QPushButton[kind="calCell"]:disabled {
+    background: transparent;
+    color: #C9D0DA;
+}
+
+QPushButton[kind="calToday"] {
+    min-height: 30px; /* 32px */
+    max-height: 30px;
+    padding: 0 14px;
+    border: 1px solid #C9D0DA;
+    border-radius: 8px;
+    font-size: 14px;
 }
 
 /* ------------------------------------------------------------ boss screen */

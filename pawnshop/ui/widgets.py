@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date
 
-from PySide6.QtCore import QDate, QEvent, QLocale, QObject, QPoint, QRect, QRectF, QRegularExpression, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QRegularExpression, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -18,7 +17,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QDateEdit,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -33,9 +31,6 @@ from PySide6.QtWidgets import (
 )
 
 from pawnshop.ui import icons
-
-# US English writes September as "Sep" (UK English writes "Sept"), matching calc.format_date.
-ENGLISH = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
 
 # Colours that are drawn in code (icons); everything else is in theme.qss.
 ACCENT = "#16233F"
@@ -382,7 +377,8 @@ class SuffixField(QWidget):
 
     BORDER, FOCUS_BORDER = 1, 3
 
-    def __init__(self, line_edit: QLineEdit, suffix: str):
+    def __init__(self, line_edit: QLineEdit, suffix: str | QWidget):
+        """`suffix`: the unit text, or a widget such as the date box's calendar button."""
         super().__init__()
         self.setObjectName("suffixField")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -391,8 +387,12 @@ class SuffixField(QWidget):
         self.layout_ = QHBoxLayout(self)
         self.layout_.setSpacing(0)
         self.layout_.addWidget(line_edit, 1)
-        self.suffix = label(suffix, "suffix")
-        self.suffix.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if isinstance(suffix, str):
+            self.suffix = label(suffix, "suffix")
+            self.suffix.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        else:
+            self.suffix = suffix
+            suffix.setProperty("role", "suffix")
         self.layout_.addWidget(self.suffix)
         line_edit.installEventFilter(self)
         self._focused(False)
@@ -409,32 +409,6 @@ class SuffixField(QWidget):
         self.layout_.setContentsMargins(width, width, width, width)
         for widget in (self, self.input, self.suffix):
             set_prop(widget, "focused", focused)
-
-
-class DateInput(QDateEdit):
-    """Date input shown as 1 Oct 2026, with a calendar. Enter sends `submitted`."""
-
-    submitted = Signal()
-
-    def __init__(self, value: date):
-        super().__init__()
-        self.setLocale(ENGLISH)
-        self.setDisplayFormat("d MMM yyyy")
-        self.setCalendarPopup(True)
-        self.calendarWidget().setLocale(ENGLISH)
-        self.set_value(value)
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.submitted.emit()
-            return
-        super().keyPressEvent(event)
-
-    def value(self) -> date:
-        return self.date().toPython()
-
-    def set_value(self, value: date) -> None:
-        self.setDate(QDate(value.year, value.month, value.day))
 
 
 class ButtonRow(QFrame):

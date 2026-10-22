@@ -17,6 +17,12 @@ SHAPES = {
     "receipt": '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
     "package": '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/>',
     "monitor": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/>',
+    # Not in the mockups; drawn in the same line style.
+    "calendar": '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/>'
+    '<path d="M3 10h18"/>',
+    "chevron_left": '<path d="m15 18-6-6 6-6"/>',
+    "chevron_right": '<path d="m9 18 6-6-6-6"/>',
+    "chevron_down": '<path d="m6 9 6 6 6-6"/>',
 }
 
 SCALE = 2  # drawn at twice the size, so they stay sharp on high-resolution screens
