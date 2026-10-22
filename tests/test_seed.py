@@ -63,4 +63,4 @@ def test_seed_main_can_be_run_again(tmp_path, capsys):
     assert Repo(conn).is_sample()
     assert len(Repo(conn).all_loans()) > 20
     conn.close()
-    assert "Sample database created" in capsys.readouterr().out
+    assert "Creating the sample database" in capsys.readouterr().out

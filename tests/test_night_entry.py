@@ -16,10 +16,7 @@ from pawnshop.ui import strings as s
 
 
 def open_night_entry(shop):
-    shop.window.tab_bar.setCurrentIndex(1)
-    shop.window.activateWindow()
-    shop.settle()
-    return shop.night
+    return shop.open_tab(1)
 
 
 def type_loan(night, code="B-16", name="Daw Su Su", address="89 Anawrahta Road, Lanmadaw",
@@ -283,7 +280,13 @@ def test_an_unsaved_list_comes_back_when_the_app_opens_again(shop, tmp_path, qap
     again = Shop(tmp_path, qapp)
     try:
         assert [e.item_code for e in again.night.entries] == ["B-20", "B-21", "B-22", "B-23", "B-24"]
-        assert again.window.tab_bar.currentIndex() == 1  # opens on Night entry
+        assert again.window.tab_bar.currentIndex() == 1  # opens on Night entry, locked
+        note = again.window.night_gate.lock_page.note
+        assert note.isVisible()
+        assert note.text() == (
+            "Restored 5 unsaved entries from earlier today. Unlock Night entry to check them and save them."
+        )
+        again.open_tab(1)
         assert again.night.notice.isVisible()
         assert again.night.notice.text() == (
             "Restored 5 unsaved entries from earlier today. They are not saved yet. Check them, then press Save."

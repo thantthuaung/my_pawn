@@ -5,8 +5,10 @@ It only ever writes to the separate sample database, never to the real one:
 - it refuses any existing file that is not already a sample database.
 
 Run from the project folder:
-    Mac:     .venv/bin/python scripts/seed_sample_data.py
-    Windows: .venv\\Scripts\\python scripts\\seed_sample_data.py
+    Mac:     venv/bin/python scripts/seed_sample_data.py
+    Windows: venv\\Scripts\\python scripts\\seed_sample_data.py
+
+The sample's password for Night entry, Reports and Admin is 1234.
 """
 from __future__ import annotations
 
@@ -20,8 +22,11 @@ from pathlib import Path
 # Lets "python scripts/seed_sample_data.py" find the pawnshop package.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pawnshop import calc, db, paths  # noqa: E402
+from pawnshop import calc, db, paths, security  # noqa: E402
 from pawnshop.repo import SAMPLE_MARKER, NewLoan, Repo  # noqa: E402
+
+
+SAMPLE_PASSWORD = "1234"
 
 
 class UnsafeTarget(Exception):
@@ -196,10 +201,12 @@ def main(argv: list[str] | None = None) -> int:
     target = args.db or paths.sample_db_path()
     try:
         check_target(target, paths.real_db_path())
+        check_target(target, paths.real_data_folder() / paths.DB_FILENAME)  # also when PAWNSHOP_DATA_DIR is set
     except UnsafeTarget as error:
         print(error, file=sys.stderr)
         return 1
 
+    print(f"Creating the sample database: {target}")
     for old in (target, target.with_name(target.name + "-journal")):
         old.unlink(missing_ok=True)
     conn = db.connect(target)
@@ -207,12 +214,13 @@ def main(argv: list[str] | None = None) -> int:
         repo = Repo(conn)
         repo.mark_as_sample()
         seed(repo, date.today())
+        repo.set_password(*security.hash_password(SAMPLE_PASSWORD), "Sample database")
         loan_count = len(repo.all_loans())
         job_count = len(repo.open_write_jobs())
     finally:
         conn.close()
-    print(f"Sample database created: {target}")
     print(f"{loan_count} loans, {job_count} receipts waiting for the boss.")
+    print(f"Password for Night entry, Reports and Admin: {SAMPLE_PASSWORD}")
     return 0
 
 

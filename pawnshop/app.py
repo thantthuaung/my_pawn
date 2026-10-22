@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_IS_SAMPLE)
         return 1
 
-    store = Store(repo)
+    store = Store(repo, db_path=db_path)
     boss = BossScreen(store)
     window = MainWindow(
         store, boss, lambda: show_boss_screen(boss),
@@ -132,6 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     if len(QGuiApplication.screens()) > 1:
         show_boss_screen(boss)
         window.activateWindow()  # the keyboard stays on the Counter, not the boss's screen
+    if paths.is_overridden():
+        log.warning("%s is set: using %s, not the shop's data folder", paths.DATA_DIR_VARIABLE, paths.data_folder())
     log.info("Started with %s, font %s", db_path, QFontInfo(app.font()).family())
     code = app.exec()
     conn.close()

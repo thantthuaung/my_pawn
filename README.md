@@ -4,9 +4,9 @@ Desktop app for the pawn shop counter. The full specification is in
 [PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md), and the approved look is in
 [design/](design/README.md).
 
-Status: phase 5 (Counter, Boss screen, Night entry and Reports). Night entry
-and Reports are not locked yet; the password comes with Admin in phase 6. The
-full README, with building the `.exe` and backups, comes in phase 7.
+Status: phase 6 (Counter, Boss screen, Night entry, Reports and Admin, with
+the password, backups and restore). Building the Windows `.exe` comes in
+phase 7.
 
 ## Set up (once)
 
@@ -44,6 +44,52 @@ full screen and a window.
 the boss · Show", and clicking the bar opens the list again. A short window
 (less than about 970 pixels tall, e.g. 1280×800) starts with the bar, so the
 search and the customer cards fit; a tall window starts with the full list.
+
+## The password
+
+Night entry, Reports and Admin share **one password**. The Counter and the
+Boss screen need none.
+
+- The first time the app opens, it asks the owner to set the password (at
+  least 4 letters or numbers).
+- A tab locks again when you leave it or press **Lock** at the top right.
+- Change it in **Admin → Password**. The change log notes every change, never
+  the password itself.
+- The sample database's password is **1234**.
+
+### Forgotten password
+
+There is no reset button in the app on purpose. On the shop PC, open Command
+Prompt in this folder and run:
+
+```
+venv\Scripts\python scripts\reset_password.py
+```
+
+It asks for the new password twice (nothing shows while you type) and writes
+"Password reset" in Admin → Change log. The app can stay open. On the Mac:
+`venv/bin/python scripts/reset_password.py`. Add `--sample` to reset the
+sample database's password instead.
+
+## Backups
+
+**Automatic:** the app copies the database every time Night entry is saved
+and every time the app closes, into the `backups` folder next to the database
+(see "Sample data" below for where that is). The newest 30 are kept; older ones
+are deleted. **Admin → Backup** shows when the last one was made.
+
+**Back up now** (Admin → Backup) copies the database to a folder you choose,
+for example a USB drive, as `pawnshop_YYYY-MM-DD_HHMM.db`. The first time, it
+asks for the folder; **Change folder** picks another. Do this regularly and
+keep the USB drive away from the shop PC.
+
+**Restore from a backup** (Admin → Backup → Choose backup file…) replaces all
+the records with the ones in the backup file, after a check that asks first.
+Before it does, it copies the current records to the `backups` folder as
+`pawnshop_before_restore_….db`, so a restore can be undone by restoring that
+file. The password and this computer's settings (backup folder, export folder)
+stay as they were. A backup of the sample database can't be restored into the
+real one.
 
 ## Reports and Excel
 
@@ -92,7 +138,15 @@ The databases live in:
 - Windows: `%LOCALAPPDATA%\PawnShop\`
 
 `pawnshop.db` is the real one and `pawnshop_sample.db` is the sample. Errors
-are written to `pawnshop.log` (or `pawnshop_sample.log`) in the same folder.
+are written to `pawnshop.log` (or `pawnshop_sample.log`) in the same folder,
+and the automatic backups go in its `backups` folder. Admin → Backup shows the
+full path of the database.
+
+The tests never use this folder: they set `PAWNSHOP_DATA_DIR` to a temporary
+folder, and a test fails at once if anything tries to write to the real one.
+To try something by hand without touching your data, set it yourself first,
+e.g. on the Mac `PAWNSHOP_DATA_DIR=/tmp/pawnshop-try venv/bin/python -m pawnshop.app --sample`.
+(Changing `HOME` does not work for this on the Mac.)
 
 Night entry keeps the list that is not saved yet in
 `pawnshop_night_draft.json` in the same folder, rewritten every time a loan is

@@ -20,6 +20,10 @@ SHAPES = {
     "plus": '<path d="M12 5v14"/><path d="M5 12h14"/>',
     "x": '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
     "download": '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+    # Tick boxes (Admin, Forfeit items). The ticked one is filled in the colour asked for.
+    "box": '<rect x="3" y="3" width="18" height="18" rx="5"/>',
+    "box_ticked": '<rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/>'
+    '<path d="m7.5 12 3 3 6-6.5" stroke="#FFFFFF"/>',
     # Not in the mockups; drawn in the same line style.
     "calendar": '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/>'
     '<path d="M3 10h18"/>',
@@ -35,7 +39,7 @@ def pixmap(name: str, color: str, size: int, stroke: float = 2) -> QPixmap:
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
         f'stroke="{color}" stroke-width="{stroke}" stroke-linecap="round" '
-        f'stroke-linejoin="round">{SHAPES[name]}</svg>'
+        f'stroke-linejoin="round">{SHAPES[name].replace("currentColor", color)}</svg>'
     )
     renderer = QSvgRenderer(QByteArray(svg.encode()))
     image = QImage(size * SCALE, size * SCALE, QImage.Format.Format_ARGB32_Premultiplied)

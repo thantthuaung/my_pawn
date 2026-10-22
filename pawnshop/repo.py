@@ -23,7 +23,9 @@ from pawnshop.db import transaction
 SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
 _PROTECTED_SETTINGS = {"password_hash", "password_salt", "schema_version", SAMPLE_MARKER}
 # About this computer, not Admin changes, so saved without a change-log row.
-REMEMBERED_SETTINGS = {"export_folder"}
+REMEMBERED_SETTINGS = {"export_folder", "last_backup_at", "last_backup_file"}
+# A restore brings back the records, but these stay as they were on this computer.
+KEPT_ON_RESTORE = ("password_hash", "password_salt", "backup_folder", SAMPLE_MARKER, *sorted(REMEMBERED_SETTINGS))
 
 
 class Status(StrEnum):
@@ -447,6 +449,36 @@ class Repo:
             raise InvalidInput(f"{key} cannot be set here")
         with transaction(self.conn):
             self._put_setting(key, value)
+
+    # ------------------------------------------------------------ password
+
+    def password(self) -> tuple[str, str] | None:
+        """(hash, salt) of the one password (spec 6.1), or None before the owner sets it."""
+        stored, salt = self.get_setting("password_hash"), self.get_setting("password_salt")
+        return (stored, salt) if stored and salt else None
+
+    def set_password(self, stored_hash: str, salt: str, reason: str) -> None:
+        """Save a new password hash (security.hash_password). The change log says
+        that it changed and why, never the password or its hash."""
+        with transaction(self.conn):
+            self._put_setting("password_hash", stored_hash)
+            self._put_setting("password_salt", salt)
+            self._audit(None, "password", None, None, reason)
+
+    # ------------------------------------------------------------ restore
+
+    def settings_kept_on_restore(self) -> dict[str, str | None]:
+        return {key: self.get_setting(key) for key in KEPT_ON_RESTORE}
+
+    def after_restore(self, kept: dict[str, str | None], source: str, reason: str) -> None:
+        """Put back this computer's settings (settings_kept_on_restore) and log the restore."""
+        with transaction(self.conn):
+            for key, value in kept.items():
+                if value is None:
+                    self.conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+                else:
+                    self._put_setting(key, value)
+            self._audit(None, "restore", None, source, reason)
 
     def rate_settings(self) -> calc.RateSettings:
         return calc.RateSettings(

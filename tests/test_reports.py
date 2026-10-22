@@ -37,9 +37,7 @@ def mockup_day(shop):
 
 
 def open_reports(shop):
-    shop.window.tab_bar.setCurrentIndex(2)
-    shop.settle()
-    return shop.window.reports
+    return shop.open_tab(2)
 
 
 def table_rows(reports):
@@ -220,7 +218,7 @@ def test_the_export_folder_is_remembered_after_the_app_closes(shop, tmp_path, mo
     choose_file(monkeypatch, folder / "report.xlsx")
     reports.export_button.click()
     assert shop.repo.get_setting("export_folder") == str(folder)
-    assert shop.repo.audit_entries() == []  # not an Admin change
+    assert [e.what for e in shop.repo.audit_entries()] == ["password"]  # the folder is not an Admin change
     again = Shop(tmp_path, shop.qapp)  # the app opened again
     try:
         asked = choose_file(monkeypatch, None)

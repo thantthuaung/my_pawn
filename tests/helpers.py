@@ -5,24 +5,30 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
-from pawnshop import db
+from pawnshop import db, security
 from pawnshop.repo import NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.main_window import MainWindow
 from pawnshop.ui.store import Store
 
 TODAY = date(2026, 10, 21)
+PASSWORD = "gold-1234"
 
 
 class Shop:
-    """A test database with the main window (1280×800) and the Boss screen open."""
+    """A test database with the main window (1280×800) and the Boss screen open.
 
-    def __init__(self, tmp_path, qapp):
+    The password is set (PASSWORD) unless `password` is False (first use)."""
+
+    def __init__(self, tmp_path, qapp, password=True):
         self.qapp = qapp
-        self.conn = db.connect(tmp_path / "pawnshop.db")
+        self.db_path = tmp_path / "pawnshop.db"
+        self.conn = db.connect(self.db_path)
         self.repo = Repo(self.conn, now=lambda: datetime(2026, 10, 21, 10, 0))
+        if password and self.repo.password() is None:
+            self.repo.set_password(*security.hash_password(PASSWORD), "Set for the test")
         self.today = TODAY
-        self.store = Store(self.repo, today=lambda: self.today)
+        self.store = Store(self.repo, today=lambda: self.today, db_path=self.db_path)
         self.boss = BossScreen(self.store)
         self.draft_path = tmp_path / "pawnshop_night_draft.json"
         self.window = MainWindow(
@@ -44,6 +50,19 @@ class Shop:
         self.window.close()
         self.boss.close()
         self.conn.close()
+
+    def open_tab(self, index, password=PASSWORD):
+        """Click a tab and, for Night entry, Reports and Admin, type the password."""
+        self.window.tab_bar.setCurrentIndex(index)
+        self.window.activateWindow()
+        self.settle()
+        gate = self.window.pages.currentWidget()
+        if hasattr(gate, "lock_page") and not gate.is_unlocked():
+            gate.lock_page.password_input.setText(password)
+            gate.lock_page.unlock_button.click()
+            self.settle()
+            return gate.screen
+        return getattr(gate, "screen", gate)
 
     def add_loan(self, pawn_date, amount, code="B-14", name="U Aung Kyaw"):
         [loan] = self.repo.add_loans(

@@ -1224,6 +1224,212 @@ QLabel[role="itemDetail"] {
     color: #3B4453;
 }
 
+/* ------------------------------------------------------------ lock (spec 6.1) */
+
+QLabel#lockBadge {
+    background: #EFF0F2;
+    border-radius: 14px;
+}
+
+QLabel[role="lockTitle"] {
+    font-size: 24px;
+    font-weight: 700;
+}
+
+QLabel[role="lockHint"] {
+    color: #566070;
+}
+
+/* ------------------------------------------------------------ admin */
+
+/* A button laid out with labels inside (RichButton): its height comes from them. */
+QPushButton[kind="menu"],
+QPushButton[kind="checkRow"] {
+    min-height: 0;
+    max-height: 1000px;
+    padding: 0;
+    text-align: left;
+}
+
+QPushButton[kind="menu"] {
+    border: 3px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+}
+
+QPushButton[kind="menu"]:hover:!checked {
+    background: #F6F7F9;
+}
+
+QPushButton[kind="menu"]:checked {
+    background: #16233F;
+    border-color: #16233F;
+}
+
+QPushButton[kind="menu"]:focus {
+    border-color: #9DB6F0;
+}
+
+QLabel[role="menuTitle"] {
+    font-weight: 600;
+}
+
+QLabel[role="menuDetail"] {
+    font-size: 13px;
+    color: #566070;
+}
+
+QLabel[role="menuTitle"][on="true"] {
+    color: #FFFFFF;
+}
+
+QLabel[role="menuDetail"][on="true"] {
+    color: #E6E9F0;
+}
+
+QLabel[role="menuBadge"] {
+    min-width: 12px; /* 28px with the padding */
+    min-height: 28px;
+    max-height: 28px;
+    padding: 0 8px;
+    border-radius: 14px;
+    background: #FDF1E3;
+    color: #7A3A05;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+/* Forfeit items: a loan with a tick box, the whole row is the button. */
+QPushButton[kind="checkRow"],
+QPushButton[kind="checkRow"]:focus {
+    border: 1px solid #DDE2E8;
+    border-radius: 12px;
+    background: #FFFFFF;
+}
+
+QPushButton[kind="checkRow"]:hover {
+    border-color: #9AA3B2;
+}
+
+QPushButton[kind="checkRow"]:checked {
+    background: #EFF0F2;
+}
+
+QPushButton[kind="checkRow"]:focus {
+    border: 2px solid #9DB6F0;
+}
+
+QLabel[role="fieldHint"] {
+    font-size: 14px;
+    color: #566070;
+}
+
+QFrame#rateRow {
+    background: #F6F7F9;
+    border-radius: 12px;
+}
+
+QLabel[role="rateBand"] {
+    font-weight: 600;
+}
+
+/* Restore: styled as dangerous */
+QFrame#dangerConfirm {
+    background: #FFFFFF;
+    border: 2px solid #B42318;
+    border-radius: 12px;
+}
+
+QFrame#dangerBox {
+    background: #FEF3F2;
+    border: 1px solid #F3C3BE;
+    border-radius: 12px;
+}
+
+QLabel[role="dangerTitle"] {
+    font-weight: 700;
+    color: #912018;
+}
+
+QLabel[role="dangerText"] {
+    font-size: 14px;
+    color: #6E1A13;
+}
+
+QPushButton[kind="dangerOutline"],
+QPushButton[kind="dangerOutline"]:focus {
+    border-color: #B42318;
+    color: #B42318;
+}
+
+QPushButton[kind="dangerOutline"]:focus {
+    border-color: #9DB6F0;
+}
+
+QPushButton[kind="danger"],
+QPushButton[kind="danger"]:focus {
+    background: #B42318;
+    color: #FFFFFF;
+    border: 3px solid #B42318;
+    padding: 0 16px;
+}
+
+QPushButton[kind="danger"]:hover {
+    background: #912018;
+    border-color: #912018;
+}
+
+QPushButton[kind="danger"]:focus {
+    border-color: #9DB6F0;
+}
+
+/* Edit a loan: a box whose value was changed gets a 2px dark border, with 1px
+   less padding so the text stays in place. Focus still wins. */
+QLineEdit[changed="true"] {
+    border: 2px solid #16233F;
+    padding: 1px 13px;
+}
+
+QLineEdit[changed="true"]:focus {
+    border: 3px solid #9DB6F0;
+    padding: 0 12px;
+}
+
+QWidget#suffixField[changed="true"] {
+    border: 2px solid #16233F;
+}
+
+QLineEdit[bare="true"][changed="true"] {
+    border: none;
+    min-height: 48px;
+    max-height: 48px;
+    padding: 0 13px;
+}
+
+QLabel[role="suffix"][changed="true"],
+QToolButton[role="suffix"][changed="true"] {
+    padding: 0 13px;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+
+QFrame#segmentRow[changed="true"] {
+    border: 2px solid #16233F;
+}
+
+QPlainTextEdit {
+    padding: 8px 10px;
+    border: 1px solid #C9D0DA;
+    border-radius: 10px;
+    background: #FFFFFF;
+    selection-background-color: #16233F;
+}
+
+QPlainTextEdit:focus {
+    border: 3px solid #9DB6F0;
+    padding: 6px 8px;
+}
+
 /* ------------------------------------------------------------ boss screen */
 
 QWidget#bossScreen {

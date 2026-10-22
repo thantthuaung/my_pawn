@@ -141,10 +141,15 @@ def scroll_area(content: QWidget, horizontal: bool = False) -> QScrollArea:
 class FitScrollArea(QScrollArea):
     """Gives its content all the height there is, and scrolls only when even the
     content's minimum height does not fit (a plain QScrollArea scrolls as soon
-    as the preferred height does not fit)."""
+    as the preferred height does not fit).
 
-    def __init__(self, content: QWidget):
+    `squeeze=False` (whole pages): never less than the content's full height at
+    this width. A plain QScrollArea can squash a page whose text wraps, because
+    Qt works out its minimum height without the wrapping."""
+
+    def __init__(self, content: QWidget, squeeze: bool = True):
         super().__init__()
+        self.squeeze = squeeze
         self.setWidget(content)
         self.setWidgetResizable(False)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -163,11 +168,22 @@ class FitScrollArea(QScrollArea):
 
     def _fit(self) -> None:
         content, width = self.widget(), self.viewport().width()
-        needed = content.minimumSizeHint().height()
         layout = content.layout()
-        if layout is not None and layout.hasHeightForWidth():
-            needed = max(needed, layout.minimumHeightForWidth(width))  # text that wraps needs more
+        wraps = layout is not None and layout.hasHeightForWidth()
+        if self.squeeze:
+            needed = content.minimumSizeHint().height()
+            if wraps:
+                needed = max(needed, layout.minimumHeightForWidth(width))  # text that wraps needs more
+        else:
+            needed = content.sizeHint().height()
+            if wraps:
+                needed = max(needed, layout.heightForWidth(width))
         content.resize(width, max(self.viewport().height(), needed))
+
+
+def page_scroll(content: QWidget) -> FitScrollArea:
+    """The scroll area for a whole screen (Night entry, Reports, Admin)."""
+    return FitScrollArea(content, squeeze=False)
 
 
 class FlowLayout(QLayout):
@@ -375,7 +391,7 @@ class SuffixField(QWidget):
     A plain widget, not a QFrame: a QFrame keeps the inside it worked out for its
     first border, so it would not follow the thicker focus border."""
 
-    BORDER, FOCUS_BORDER = 1, 3
+    BORDER, CHANGED_BORDER, FOCUS_BORDER = 1, 2, 3
 
     def __init__(self, line_edit: QLineEdit, suffix: str | QWidget):
         """`suffix`: the unit text, or a widget such as the date box's calendar button."""
@@ -396,6 +412,7 @@ class SuffixField(QWidget):
             suffix.setProperty("role", "suffix")
         self.layout_.addWidget(self.suffix)
         line_edit.installEventFilter(self)
+        self._changed = False
         self._focused(False)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -403,13 +420,49 @@ class SuffixField(QWidget):
             self._focused(event.type() == QEvent.Type.FocusIn)
         return super().eventFilter(watched, event)
 
+    def set_changed(self, changed: bool) -> None:
+        """Admin: a 2px dark border on a box whose value was changed."""
+        if changed != self._changed:
+            self._changed = changed
+            self._focused(self.input.hasFocus())
+
     def _focused(self, focused: bool) -> None:
         # The focus ring is a thicker border: the inside steps in by the same amount,
-        # and theme.qss gives the input 2px less padding, so the digits stay in place.
-        width = self.FOCUS_BORDER if focused else self.BORDER
+        # and theme.qss gives the input less padding, so the digits stay in place.
+        changed = self._changed and not focused
+        width = self.FOCUS_BORDER if focused else self.CHANGED_BORDER if changed else self.BORDER
         self.layout_.setContentsMargins(width, width, width, width)
         for widget in (self, self.input, self.suffix):
             set_prop(widget, "focused", focused)
+            set_prop(widget, "changed", changed)
+
+
+class RichButton(QPushButton):
+    """A button with other widgets laid out inside it (e.g. two lines and a count),
+    so it still works with Tab, Space and Enter like any button."""
+
+    def __init__(self, kind: str):
+        super().__init__()
+        self.setProperty("kind", kind)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.inside = QHBoxLayout(self)
+
+    def add(self, widget: QWidget, stretch: int = 0) -> QWidget:
+        widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.inside.addWidget(widget, stretch)
+        return widget
+
+    def sizeHint(self) -> QSize:
+        return self.inside.sizeHint()
+
+    def minimumSizeHint(self) -> QSize:
+        return self.inside.minimumSize()
+
+    def hasHeightForWidth(self) -> bool:
+        return self.inside.hasHeightForWidth()
+
+    def heightForWidth(self, width: int) -> int:
+        return self.inside.heightForWidth(width)
 
 
 class ButtonRow(QFrame):

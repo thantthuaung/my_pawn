@@ -31,8 +31,8 @@ from pawnshop.ui.widgets import (
     button,
     clear_layout,
     label,
+    page_scroll,
     rich,
-    scroll_area,
     set_prop,
     tabular,
 )
@@ -117,7 +117,7 @@ class ReportsScreen(QWidget):
         page.addStretch()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(scroll_area(content))
+        outer.addWidget(page_scroll(content))
 
         self.calendar = CalendarPopup(self)
         self.calendar.chosen.connect(self.set_day)

@@ -11,6 +11,7 @@ The look follows design/mockup/night_entry.html.
 from __future__ import annotations
 
 import logging
+import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
@@ -37,7 +38,7 @@ from pawnshop.ui.widgets import (
     field,
     label,
     message,
-    scroll_area,
+    page_scroll,
     set_message,
 )
 
@@ -75,7 +76,7 @@ class NightEntryScreen(QWidget):
         page.addStretch()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(scroll_area(content))  # the page scrolls on a short window
+        outer.addWidget(page_scroll(content))  # the page scrolls on a short window
         self._restore()
         self._refresh_list()
 
@@ -358,7 +359,13 @@ class NightEntryScreen(QWidget):
         self.entries = []
         self.list_error.hide()
         self._list_changed()  # deletes the file
-        self.notice.set(s.saved_text(count, total), "success")
+        body = ""
+        try:
+            log.info("Automatic backup after Night entry: %s", self.store.auto_backup())
+        except (OSError, sqlite3.Error):
+            log.error("The automatic backup after Night entry failed", exc_info=True)
+            body = s.AUTO_BACKUP_FAILED
+        self.notice.set(s.saved_text(count, total), "success", body)
         self.code_input.setFocus()
 
     def unsaved_count(self) -> int:

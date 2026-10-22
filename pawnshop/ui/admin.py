@@ -1,0 +1,1150 @@
+"""Admin (spec 6.6): edit a loan, lost receipt, forfeit items, rates, password,
+backup and restore, and the change log. Behind the one password (lock.py).
+
+Every change goes through the repository, which writes the change log in the
+same database transaction. The look follows design/mockup/admin.html; the
+Password section is not in the mockup and is built the same way.
+"""
+from __future__ import annotations
+
+import logging
+import sqlite3
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from PySide6.QtCore import QRegularExpression, Qt, Signal
+from PySide6.QtGui import QRegularExpressionValidator, QShowEvent
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLineEdit,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from pawnshop import backup, calc, security
+from pawnshop.repo import AuditEntry, ItemCodeInUse, Loan, RepoError, Status
+from pawnshop.ui import icons
+from pawnshop.ui import strings as s
+from pawnshop.ui.counter import loan_chips
+from pawnshop.ui.date_picker import DateInput
+from pawnshop.ui.lock import new_password_problem, password_box
+from pawnshop.ui.store import Store
+from pawnshop.ui.widgets import (
+    ACCENT,
+    SECONDARY,
+    ButtonRow,
+    Card,
+    Chip,
+    ClickableCard,
+    ConfirmPanel,
+    MoneyInput,
+    RichButton,
+    SuffixField,
+    Table,
+    Tile,
+    button,
+    clear_layout,
+    field,
+    label,
+    message,
+    page_scroll,
+    set_message,
+    set_prop,
+    tabular,
+)
+
+log = logging.getLogger("pawnshop")
+
+MAX_MATCHES = 8  # loan cards shown for a search
+LOG_PAGE = 100  # change-log rows shown at a time
+LOG_COLUMNS = [(172, 0), (120, 11), (112, 0), (160, 15), (160, 15)]
+DATE_FIELDS = {"pawn_date", "current_start_date", "forfeit_from_date", "done_date"}
+AMOUNT_FIELDS = {"original_amount", "current_amount", "rate_threshold"}
+RATE_FIELDS = {"current_rate", "rate_low", "rate_high"}
+
+
+def _text_box(placeholder: str = "") -> QLineEdit:
+    box = QLineEdit()
+    box.setPlaceholderText(placeholder)
+    return box
+
+
+def _note_box(placeholder: str, lines: int) -> QPlainTextEdit:
+    box = QPlainTextEdit()
+    box.setPlaceholderText(placeholder)
+    box.setTabChangesFocus(True)
+    box.setFixedHeight(28 + 24 * lines)
+    return box
+
+
+def _rate_box() -> QLineEdit:
+    box = QLineEdit()
+    box.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,2}(\.\d{0,2})?")))
+    box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    tabular(box)
+    return box
+
+
+def _rate_value(text: str) -> Decimal | None:
+    try:
+        rate = Decimal(text.strip())
+    except InvalidOperation:
+        return None
+    return rate if rate.is_finite() and rate > 0 else None
+
+
+def _rate_text(rate: Decimal) -> str:
+    return f"{rate.normalize():f}"
+
+
+def breakable(path: object) -> str:
+    """A file path that can wrap onto the next line after each folder name
+    (a path has no spaces, so a long one would otherwise make the card too wide)."""
+    return str(path).replace("/", "/\u200b").replace("\\", "\\\u200b")
+
+
+def _column(width: int = 560) -> tuple[QHBoxLayout, QVBoxLayout]:
+    """A column of fixed width at the left of a card: (line to add to the card,
+    column to fill). Not a maximum width: with one, Qt plans wrapped text as if
+    it were full width, and squashes the boxes around it."""
+    holder = QWidget()
+    holder.setFixedWidth(width)
+    column = QVBoxLayout(holder)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(16)
+    line = QHBoxLayout()
+    line.addWidget(holder)
+    line.addStretch()
+    return line, column
+
+
+def _messages(*widgets: QWidget) -> None:
+    for widget in widgets:
+        widget.hide()
+
+
+# ------------------------------------------------------------ change log
+
+
+def log_value(what: str, value: str | None) -> str:
+    """A change-log value as people read it: 10 Sep 2026, 455,000, 3%, Active, Yes."""
+    if what == "password":
+        return s.LOG_HIDDEN
+    if value is None or value == "":
+        return "–"
+    if what in DATE_FIELDS:
+        return calc.format_date(date.fromisoformat(value))
+    if what in AMOUNT_FIELDS:
+        return calc.format_ks(int(value))
+    if what in RATE_FIELDS:
+        return calc.format_rate(Decimal(value))
+    if what == "status":
+        return s.XL_STATUS[Status(value)]
+    if what == "lost_receipt":
+        return s.YES if value == "1" else s.NO
+    if what == "backup_folder":
+        return breakable(value)
+    return value
+
+
+def log_cells(entry: AuditEntry) -> list[tuple[str, str]]:
+    if entry.loan_id is not None:
+        loan = s.loan_label(entry.item_code, entry.customer_name)
+    elif entry.what in RATE_FIELDS | AMOUNT_FIELDS:
+        loan = s.LOG_ALL_NEW_LOANS
+    else:
+        loan = s.LOG_SETTINGS
+    if entry.what == "password":
+        change = s.LOG_HIDDEN
+    else:
+        change = f"{log_value(entry.what, entry.old_value)} → {log_value(entry.what, entry.new_value)}"
+    return [
+        (s.log_time(entry.at), "cellSoft"),
+        (loan, "cellName"),
+        (s.LOG_WHAT.get(entry.what, entry.what), "cell"),
+        (change, "cell"),
+        (entry.reason or "–", "cellSoft"),
+    ]
+
+
+# ------------------------------------------------------------ pieces
+
+
+class MenuButton(RichButton):
+    """A left-menu item: its name, a short line under it, and an optional count."""
+
+    def __init__(self, title: str, detail: str):
+        super().__init__("menu")
+        self.setCheckable(True)
+        self.inside.setContentsMargins(14, 10, 14, 10)
+        self.inside.setSpacing(8)
+        texts = QWidget()
+        lines = QVBoxLayout(texts)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(2)
+        self.title = label(title, "menuTitle")
+        self.detail = label(detail, "menuDetail")
+        lines.addWidget(self.title)
+        lines.addWidget(self.detail)
+        self.add(texts, 1)
+        self.badge = self.add(label("", "menuBadge"))
+        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.badge.hide()
+        self.toggled.connect(self._toggled)
+
+    def _toggled(self, on: bool) -> None:
+        for widget in (self.title, self.detail):
+            set_prop(widget, "on", on)
+
+    def set_badge(self, n: int) -> None:
+        self.badge.setText(str(n))
+        self.badge.setVisible(n > 0)
+
+
+class LoanSearch(QWidget):
+    """Search by name, address or item code, then click the loan (Edit a loan, Lost receipt)."""
+
+    chosen = Signal(object)  # the Loan
+
+    def __init__(self, store: Store, describe: bool = False):
+        """`describe`: also show the item description on each card (Lost receipt)."""
+        super().__init__()
+        self.store = store
+        self.describe = describe
+        self.loan_id: int | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self.input = _text_box(s.SEARCH_PLACEHOLDER)
+        box = field(s.SEARCH_LOANS, self.input)
+        layout.addLayout(box)
+        self.hint = label("", "secondary", wrap=True)
+        self.hint.hide()
+        layout.addWidget(self.hint)
+        self.cards_layout = QVBoxLayout()
+        self.cards_layout.setSpacing(8)
+        layout.addLayout(self.cards_layout)
+        self.cards: list[ClickableCard] = []
+        self.input.textEdited.connect(self.search)
+
+    def search(self) -> None:
+        clear_layout(self.cards_layout)
+        self.cards = []
+        text = self.input.text().strip()
+        loans = self.store.repo.search_loans(text) if text else []
+        for loan in loans[:MAX_MATCHES]:
+            card = self._card(loan)
+            self.cards.append(card)
+            self.cards_layout.addWidget(card)
+        if not text:
+            self.hint.hide()
+        elif not loans:
+            self.hint.setText(s.NO_LOAN_MATCHES)
+        elif len(loans) > MAX_MATCHES:
+            self.hint.setText(s.MORE_MATCHES.format(shown=MAX_MATCHES, total=len(loans)))
+        elif len(loans) > 1:
+            self.hint.setText(s.PICK_A_LOAN)
+        self.hint.setVisible(bool(text) and len(loans) != 1)
+        if len(loans) == 1 and loans[0].id != self.loan_id:
+            self.pick(loans[0])  # one match: chosen straight away
+        else:
+            self._mark()
+
+    def _card(self, loan: Loan) -> ClickableCard:
+        card = ClickableCard("loanCard")
+        card.loan_id = loan.id
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
+        detail = s.MATCH_DETAIL.format(
+            address=loan.address, date=calc.format_date(loan.pawn_date), amount=calc.format_ks(loan.original_amount)
+        )
+        if self.describe:
+            detail = f"{detail} · {loan.description}"
+        texts.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
+        layout.addLayout(texts, 1)
+        for text, kind in loan_chips(loan):
+            layout.addWidget(Chip(text, kind), 0, Qt.AlignmentFlag.AlignVCenter)
+        card.clicked.connect(lambda loan_id=loan.id: self.pick(self.store.repo.get_loan(loan_id)))
+        return card
+
+    def pick(self, loan: Loan) -> None:
+        self.loan_id = loan.id
+        self._mark()
+        self.chosen.emit(loan)
+
+    def _mark(self) -> None:
+        for card in self.cards:
+            set_prop(card, "selected", card.loan_id == self.loan_id)
+
+    def refresh(self) -> None:
+        """Search again (after a save), keeping the chosen loan."""
+        if self.input.text().strip():
+            self.search()
+
+
+# ------------------------------------------------------------ sections
+
+
+class EditSection(QWidget):
+    """Edit any field of a loan. Changed boxes get a dark border; a reason is needed to save."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        self.loan: Loan | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(20)
+        search_card = Card(s.EDIT_TITLE)
+        self.search = LoanSearch(store)
+        search_card.body.addWidget(self.search)
+        layout.addWidget(search_card)
+        self.form = self._build_form()
+        self.form.hide()
+        layout.addWidget(self.form)
+        self.search.chosen.connect(self.show_loan)
+
+    def _build_form(self) -> Card:
+        card = Card()
+        card.body.setSpacing(18)
+        f = s.EDIT_FIELDS
+        self.code_input = _text_box()
+        self.name_input = _text_box()
+        self.address_input = _text_box()
+        self.description_input = _text_box()
+        self.status_row = ButtonRow("segment")
+        self.status_row.set_options([(st, s.XL_STATUS[st]) for st in Status], Status.ACTIVE)
+        self.pawn_date_input = DateInput(None, today=self.store.today)
+        self.original_input = MoneyInput()
+        self.original_box = SuffixField(self.original_input, s.KS)
+        self.done_date_input = DateInput(None, today=self.store.today)
+        self.done_date_input.edit.setPlaceholderText(s.DONE_DATE_EMPTY)
+        self.current_input = MoneyInput()
+        self.current_box = SuffixField(self.current_input, s.KS)
+        self.rate_input = _rate_box()
+        self.rate_box = SuffixField(self.rate_input, "%")
+        self.start_input = DateInput(None, today=self.store.today)
+        self.forfeit_from_input = DateInput(None, today=self.store.today)
+        self.lost_row = ButtonRow("segment")
+        self.lost_row.set_options([(False, s.NO), (True, s.YES)], False)
+        self.lost_note_input = _text_box()
+
+        self.rate_hint = label("", "fieldHint", wrap=True)
+        self.forfeit_hint = label("", "fieldHint", wrap=True)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(14)
+        top = Qt.AlignmentFlag.AlignTop
+        grid.addLayout(field(f["item_code"], self.code_input), 0, 0, top)
+        grid.addLayout(field(f["customer_name"], self.name_input), 0, 1, top)
+        grid.addLayout(field(f["address"], self.address_input), 0, 2, top)
+        grid.addLayout(field(f["description"], self.description_input), 1, 0, 1, 2, top)
+        grid.addLayout(field(f["status"], self.status_row), 1, 2, top)
+        grid.addLayout(field(f["pawn_date"], self.pawn_date_input), 2, 0, top)
+        grid.addLayout(field(f["original_amount"], self.original_box), 2, 1, top)
+        grid.addLayout(field(f["done_date"], self.done_date_input), 2, 2, top)
+        grid.addWidget(label(s.FIRST_LINE_HINT, "fieldHint", wrap=True), 3, 0, 1, 2)
+        grid.addLayout(field(f["current_amount"], self.current_box), 4, 0, top)
+        rate = field(f["current_rate"], self.rate_box)
+        rate.addWidget(self.rate_hint)
+        grid.addLayout(rate, 4, 1, top)
+        grid.addLayout(field(f["current_start_date"], self.start_input), 4, 2, top)
+        forfeit_from = field(f["forfeit_from_date"], self.forfeit_from_input)
+        forfeit_from.addWidget(self.forfeit_hint)
+        grid.addLayout(forfeit_from, 5, 0, top)
+        grid.addLayout(field(f["lost_receipt"], self.lost_row), 5, 1, top)
+        grid.addLayout(field(f["lost_receipt_note"], self.lost_note_input), 5, 2, top)
+        for column in range(3):
+            grid.setColumnStretch(column, 1)
+        card.body.addLayout(grid)
+
+        self.reason_input = _note_box(s.REASON_PLACEHOLDER, 2)
+        card.body.addLayout(field(s.REASON_LABEL, self.reason_input))
+        self.error = message("", "danger")
+        self.saved = message("", "success")
+        _messages(self.error, self.saved)
+        card.body.addWidget(self.error)
+        card.body.addWidget(self.saved)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(12)
+        self.save_button = button(s.SAVE_CHANGES, "primary")
+        self.undo_button = button(s.UNDO_EDITS)
+        for widget in (self.save_button, self.undo_button):
+            widget.setProperty("variant", "tall")
+            buttons.addWidget(widget)
+        buttons.addStretch()
+        card.body.addLayout(buttons)
+
+        # (key, read the box, the widget that shows "changed")
+        self.fields = [
+            ("item_code", lambda: self.code_input.text().strip().upper(), self.code_input),
+            ("customer_name", lambda: self.name_input.text().strip(), self.name_input),
+            ("address", lambda: self.address_input.text().strip(), self.address_input),
+            ("description", lambda: self.description_input.text().strip(), self.description_input),
+            ("status", self.status_row.current, self.status_row),
+            ("pawn_date", lambda: self._date(self.pawn_date_input), self.pawn_date_input),
+            ("original_amount", self.original_input.value, self.original_box),
+            ("done_date", lambda: self._date(self.done_date_input), self.done_date_input),
+            ("current_amount", self.current_input.value, self.current_box),
+            ("current_rate", lambda: _rate_value(self.rate_input.text()), self.rate_box),
+            ("current_start_date", lambda: self._date(self.start_input), self.start_input),
+            ("forfeit_from_date", lambda: self._date(self.forfeit_from_input), self.forfeit_from_input),
+            ("lost_receipt", self.lost_row.current, self.lost_row),
+            ("lost_receipt_note", lambda: self.lost_note_input.text().strip(), self.lost_note_input),
+        ]
+        self.current_input.textEdited.connect(self._amount_edited)  # first: the rate follows the amount
+        for box in (self.code_input, self.name_input, self.address_input, self.description_input,
+                    self.rate_input, self.lost_note_input, self.original_input, self.current_input):
+            box.textEdited.connect(self._edited)
+        for box in (self.pawn_date_input, self.done_date_input, self.start_input, self.forfeit_from_input):
+            box.edit.textChanged.connect(self._edited)
+        for row in (self.status_row, self.lost_row):
+            row.changed.connect(self._edited)
+        self.code_input.textEdited.connect(self._capitals)
+        self.reason_input.textChanged.connect(self.error.hide)
+        self.save_button.clicked.connect(self.save)
+        self.undo_button.clicked.connect(self.undo)
+        return card
+
+    @staticmethod
+    def _date(box: DateInput) -> date | None | str:
+        """The date, None for an empty box, or "invalid" for text that is not a date."""
+        if not box.edit.text().strip():
+            return None
+        return box.value() or "invalid"
+
+    def _amount_edited(self) -> None:
+        """A new current amount: the rate is filled in from the rate settings, and
+        the boss can still change it before saving. The saved amount brings back
+        the saved rate (it may come from older settings)."""
+        amount = self.current_input.value()
+        if not amount or self.loan is None:
+            return
+        if amount == self.loan.current_amount:
+            rate = self.loan.current_rate
+        else:
+            rate = calc.pick_rate(amount, self.store.repo.rate_settings())
+        self.rate_input.setText(_rate_text(rate))
+
+    def _capitals(self, text: str) -> None:
+        if text != text.upper():
+            position = self.code_input.cursorPosition()
+            self.code_input.setText(text.upper())
+            self.code_input.setCursorPosition(position)
+
+    def _original(self, key: str) -> object:
+        value = getattr(self.loan, key)
+        return "" if key == "lost_receipt_note" and value is None else value
+
+    def show_loan(self, loan: Loan) -> None:
+        self.loan = loan
+        self.undo()
+        _messages(self.saved)
+        self.form.show()
+
+    def undo(self) -> None:
+        """Put back what is saved."""
+        loan = self.loan
+        self.code_input.setText(loan.item_code)
+        self.name_input.setText(loan.customer_name)
+        self.address_input.setText(loan.address)
+        self.description_input.setText(loan.description)
+        self.status_row.set_current(loan.status)
+        self.pawn_date_input.set_value(loan.pawn_date)
+        self.original_input.set_value(loan.original_amount)
+        if loan.done_date:
+            self.done_date_input.set_value(loan.done_date)
+        else:
+            self.done_date_input.clear()
+        self.current_input.set_value(loan.current_amount)
+        self.rate_input.setText(_rate_text(loan.current_rate))
+        self.start_input.set_value(loan.current_start_date)
+        self.forfeit_from_input.set_value(loan.forfeit_from_date)
+        self.lost_row.set_current(loan.lost_receipt)
+        self.lost_note_input.setText(loan.lost_receipt_note or "")
+        self.reason_input.clear()
+        _messages(self.error, self.saved)
+        self._edited()
+
+    def changes(self) -> dict[str, object]:
+        """Every box whose value differs from what is saved (values as read from the boxes)."""
+        return {key: read() for key, read, _ in self.fields if read() != self._original(key)}
+
+    def _edited(self, *_: object) -> None:
+        if self.loan is None:
+            return
+        changed = self.changes()
+        for key, _, widget in self.fields:
+            if isinstance(widget, (SuffixField, DateInput)):
+                widget.set_changed(key in changed)
+            else:
+                set_prop(widget, "changed", key in changed)
+        amount = self.current_input.value()
+        if amount:
+            settings = self.store.repo.rate_settings()
+            rate = calc.format_rate(calc.pick_rate(amount, settings))
+            self.rate_hint.setText(s.RATE_HINT.format(rate=rate, amount=calc.format_ks(amount)))
+        self.rate_hint.setVisible(bool(amount))
+        start = self._date(self.forfeit_from_input)
+        if isinstance(start, date):
+            self.forfeit_hint.setText(s.FORFEIT_DATE_HINT.format(date=calc.format_date(calc.forfeit_date(start))))
+        self.forfeit_hint.setVisible(isinstance(start, date))
+        _messages(self.error, self.saved)
+
+    def _problem(self, changes: dict[str, object]) -> str | None:
+        f = s.EDIT_FIELDS
+        for key in ("item_code", "customer_name", "address", "description"):
+            if key in changes and not changes[key]:
+                return s.FIELD_NEEDED.format(field=f[key])
+        for key in ("original_amount", "current_amount"):
+            if key in changes and not changes[key]:
+                return s.AMOUNT_NEEDED.format(field=f[key])
+        if "current_rate" in changes and changes["current_rate"] is None:
+            return s.RATE_NEEDED
+        for key in DATE_FIELDS:
+            value = changes.get(key, "ok")
+            if value == "invalid" or (value is None and key != "done_date"):
+                return s.DATE_NEEDED.format(field=f[key])
+        status = self.status_row.current()
+        done_date = self._date(self.done_date_input)
+        if status is Status.DONE and done_date is None:
+            return s.DONE_NEEDS_DATE
+        if status is Status.ACTIVE and done_date is not None:
+            return s.ACTIVE_HAS_NO_DONE_DATE
+        if self.lost_row.current() and not self.lost_note_input.text().strip():
+            return s.LOST_NEEDS_NOTE
+        return None
+
+    def save(self) -> None:
+        changes = self.changes()
+        reason = self.reason_input.toPlainText().strip()
+        if not changes:
+            set_message(self.error, s.NOTHING_CHANGED, "danger")
+            return
+        problem = self._problem(changes)
+        if problem:
+            set_message(self.error, problem, "danger")
+            return
+        if not reason:
+            set_message(self.error, s.TYPE_REASON, "danger")
+            self.reason_input.setFocus()
+            return
+        if "lost_receipt_note" in changes:
+            changes["lost_receipt_note"] = changes["lost_receipt_note"] or None
+        try:
+            count = self.store.update_loan(self.loan.id, changes, reason)
+        except ItemCodeInUse as error:
+            set_message(self.error, s.CODE_TAKEN.format(code=error.item_code), "danger")
+            return
+        except RepoError as error:
+            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.loan = self.store.repo.get_loan(self.loan.id)
+        self.undo()
+        set_message(self.saved, s.EDIT_SAVED if count == 1 else s.EDIT_SAVED_MANY.format(n=count), "success")
+        self.search.refresh()
+
+    def refresh(self) -> None:
+        """Another screen may have changed the loan: show what is saved, unless edits are open."""
+        if self.loan is not None and not self.changes():
+            self.loan = self.store.repo.get_loan(self.loan.id)
+            saved_visible = self.saved.isVisible()
+            self.undo()
+            self.saved.setVisible(saved_visible)
+
+
+class LostSection(QWidget):
+    """Mark a receipt as lost, with a note on how the customer was checked."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        self.loan: Loan | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.LOST_TITLE, s.LOST_HINT)
+        card.body.setSpacing(16)
+        self.search = LoanSearch(store, describe=True)
+        card.body.addWidget(self.search)
+        self.note_input = _note_box(s.LOST_NOTE_PLACEHOLDER, 3)
+        self.note_field = QWidget()
+        note_layout = field(s.LOST_NOTE_LABEL, self.note_input)
+        note_layout.setContentsMargins(0, 0, 0, 0)
+        self.note_field.setLayout(note_layout)
+        card.body.addWidget(self.note_field)
+        self.error = message("", "danger")
+        self.done = message("", "success")
+        self.already = message("", "warning")
+        _messages(self.error, self.done, self.already)
+        for widget in (self.error, self.done, self.already):
+            card.body.addWidget(widget)
+        self.mark_button = button(s.MARK_LOST, "primary")
+        self.mark_button.setProperty("variant", "tall")
+        card.body.addWidget(self.mark_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(card)
+        self.search.chosen.connect(self.show_loan)
+        self.refresh = self.search.refresh
+        self.note_input.textChanged.connect(self.error.hide)
+        self.mark_button.clicked.connect(self.mark)
+        self._show_form(False)
+
+    def _show_form(self, shown: bool) -> None:
+        self.note_field.setVisible(shown)
+        self.mark_button.setVisible(shown)
+
+    def show_loan(self, loan: Loan) -> None:
+        self.loan = loan
+        self.note_input.clear()
+        _messages(self.error, self.done)
+        self.already.setVisible(loan.lost_receipt)
+        if loan.lost_receipt:
+            self.already.setText(s.ALREADY_LOST.format(note=loan.lost_receipt_note or "–"))
+        self._show_form(not loan.lost_receipt)
+
+    def mark(self) -> None:
+        note = self.note_input.toPlainText().strip()
+        if not note:
+            set_message(self.error, s.LOST_NOTE_NEEDED, "danger")
+            self.note_input.setFocus()
+            return
+        try:
+            self.store.mark_lost_receipt(self.loan.id, note)
+        except RepoError as error:
+            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self._show_form(False)
+        set_message(self.done, s.LOST_DONE, "success")
+        self.search.refresh()
+
+
+class CheckRow(RichButton):
+    """A loan with a tick box; the whole row can be clicked (Forfeit items)."""
+
+    def __init__(self, loan: Loan, detail: str):
+        super().__init__("checkRow")
+        self.loan_id = loan.id
+        self.setCheckable(True)
+        self.inside.setContentsMargins(16, 14, 16, 14)
+        self.inside.setSpacing(14)
+        self.box = self.add(label())
+        texts = QWidget()
+        lines = QVBoxLayout(texts)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(2)
+        lines.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
+        lines.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
+        self.add(texts, 1)
+        self.add(Chip(s.PAST_DATE, "danger"))
+        self.toggled.connect(self._show_tick)
+        self._show_tick(False)
+
+    def _show_tick(self, on: bool) -> None:
+        self.box.setPixmap(icons.pixmap("box_ticked" if on else "box", ACCENT if on else SECONDARY, 24))
+
+
+class ForfeitSection(QWidget):
+    """Loans past their 1-year date, with tick boxes, then one button to forfeit them."""
+
+    count_changed = Signal(int)
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.FORFEIT_TITLE, s.FORFEIT_HINT)
+        card.body.setSpacing(16)
+        self.rows_layout = QVBoxLayout()
+        self.rows_layout.setSpacing(10)
+        card.body.addLayout(self.rows_layout)
+        self.rows: list[CheckRow] = []
+        self.empty = label(s.NOTHING_TO_FORFEIT, "listEmpty", wrap=True)
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card.body.addWidget(self.empty)
+        self.done = message("", "success")
+        self.error = message("", "danger")
+        _messages(self.done, self.error)
+        card.body.addWidget(self.done)
+        card.body.addWidget(self.error)
+        self.forfeit_button = button("", "primary")
+        self.forfeit_button.setProperty("variant", "tall")
+        card.body.addWidget(self.forfeit_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.confirm = ConfirmPanel(s.YES_FORFEIT, s.GO_BACK)
+        line, column = _column()
+        column.addWidget(self.confirm)
+        card.body.addLayout(line)
+        layout.addWidget(card)
+        self.forfeit_button.clicked.connect(self._ask)
+        self.confirm.confirmed.connect(self.forfeit)
+        self.confirm.cancelled.connect(lambda: self.forfeit_button.setFocus())
+
+    def refresh(self) -> None:
+        clear_layout(self.rows_layout)
+        today = self.store.today()
+        loans = self.store.repo.loans_past_forfeit(today)
+        self.rows = []
+        for loan in loans:
+            days = (today - loan.forfeit_date).days
+            if days:
+                detail = s.FORFEIT_DETAIL.format(
+                    amount=calc.format_ks(loan.current_amount), date=calc.format_date(loan.forfeit_date),
+                    ago=f"{days} {'day' if days == 1 else 'days'} ago",
+                )
+            else:
+                detail = s.FORFEIT_DETAIL_TODAY.format(amount=calc.format_ks(loan.current_amount))
+            row = CheckRow(loan, detail)  # unticked: the boss ticks each item to forfeit
+            row.toggled.connect(self._ticked)
+            self.rows.append(row)
+            self.rows_layout.addWidget(row)
+        self.empty.setVisible(not loans)
+        self.confirm.hide()
+        self._ticked()
+        self.count_changed.emit(len(loans))
+
+    def ticked(self) -> list[int]:
+        return [row.loan_id for row in self.rows if row.isChecked()]
+
+    def _ticked(self) -> None:
+        n = len(self.ticked())
+        self.forfeit_button.setText(s.forfeit_button(n))
+        self.forfeit_button.setEnabled(n > 0)
+        self.forfeit_button.setVisible(bool(self.rows))
+        self.confirm.hide()
+
+    def _ask(self) -> None:
+        _messages(self.done, self.error)
+        self.confirm.ask(s.forfeit_question(len(self.ticked())))
+
+    def forfeit(self) -> None:
+        try:
+            count = self.store.forfeit_loans(self.ticked())
+        except RepoError as error:
+            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.refresh()
+        set_message(self.done, s.forfeit_done(count), "success")
+
+
+class RatesSection(QWidget):
+    """The two rates and the amount where the rate changes. New loans only."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.RATES_TITLE, s.RATES_HINT)
+        card.body.setSpacing(16)
+        self.low_input, self.high_input = _rate_box(), _rate_box()
+        self.threshold_input = MoneyInput()
+        self.low_label, self.high_label = label("", "rateBand"), label("", "rateBand")
+        line, column = _column()
+        rows = QVBoxLayout()
+        rows.setSpacing(10)
+        for caption, box, width in (
+            (self.low_label, SuffixField(self.low_input, "%"), 150),
+            (self.high_label, SuffixField(self.high_input, "%"), 150),
+            (label(s.THRESHOLD_LABEL, "rateBand"), SuffixField(self.threshold_input, s.KS), 230),
+        ):
+            row = QFrame()
+            row.setObjectName("rateRow")
+            inside = QHBoxLayout(row)
+            inside.setContentsMargins(16, 12, 16, 12)
+            inside.addWidget(caption, 1)
+            box.setFixedWidth(width)
+            inside.addWidget(box)
+            rows.addWidget(row)
+        column.addLayout(rows)
+        column.addWidget(message(s.RATES_NOTE, "warning"))
+        rounding = QFrame()
+        rounding.setObjectName("rateRow")
+        inside = QVBoxLayout(rounding)
+        inside.setContentsMargins(16, 14, 16, 14)
+        inside.setSpacing(6)
+        inside.addWidget(label(s.ROUNDING_TITLE, "itemTitle"))
+        inside.addWidget(label(s.ROUNDING_TEXT, "itemDetail", wrap=True))
+        column.addWidget(rounding)
+        self.error = message("", "danger")
+        self.saved = message("", "success")
+        _messages(self.error, self.saved)
+        column.addWidget(self.error)
+        column.addWidget(self.saved)
+        card.body.addLayout(line)
+        self.save_button = button(s.SAVE_RATES, "primary")
+        self.save_button.setProperty("variant", "tall")
+        card.body.addWidget(self.save_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(card)
+        for box in (self.low_input, self.high_input, self.threshold_input):
+            box.textEdited.connect(self._edited)
+            box.returnPressed.connect(self.save)
+        self.save_button.clicked.connect(self.save)
+
+    def refresh(self) -> None:
+        settings = self.store.repo.rate_settings()
+        self.low_input.setText(_rate_text(settings.rate_low))
+        self.high_input.setText(_rate_text(settings.rate_high))
+        self.threshold_input.set_value(settings.threshold)
+        _messages(self.error, self.saved)
+        self._edited()
+
+    def _edited(self) -> None:
+        amount = calc.format_ks(self.threshold_input.value() or 0)
+        self.low_label.setText(s.RATE_LOW_BAND.format(threshold=amount))
+        self.high_label.setText(s.RATE_HIGH_BAND.format(threshold=amount))
+        _messages(self.error, self.saved)
+
+    def save(self) -> None:
+        low, high = _rate_value(self.low_input.text()), _rate_value(self.high_input.text())
+        threshold = self.threshold_input.value()
+        if low is None or high is None:
+            set_message(self.error, s.RATE_NOT_NUMBER, "danger")
+            return
+        if not threshold:
+            set_message(self.error, s.THRESHOLD_NOT_AMOUNT, "danger")
+            return
+        try:
+            changed = self.store.set_rates(low, high, threshold, s.RATES_REASON)
+        except RepoError as error:
+            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        set_message(self.saved, s.RATES_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
+
+
+class PasswordSection(QWidget):
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.PASSWORD_TITLE, s.PASSWORD_HINT)
+        card.body.setSpacing(16)
+        line, inside = _column(420)
+        inside.setSpacing(14)
+        self.current_input, self.new_input, self.repeat_input = password_box(), password_box(), password_box()
+        for caption, box in ((s.CURRENT_PASSWORD, self.current_input), (s.NEW_PASSWORD, self.new_input),
+                             (s.REPEAT_PASSWORD, self.repeat_input)):
+            inside.addLayout(field(caption, box))
+            box.returnPressed.connect(self.change)
+            box.textEdited.connect(self._edited)
+        self.error = message("", "danger")
+        self.saved = message("", "success")
+        _messages(self.error, self.saved)
+        inside.addWidget(self.error)
+        inside.addWidget(self.saved)
+        card.body.addLayout(line)
+        self.change_button = button(s.CHANGE_PASSWORD, "primary")
+        self.change_button.setProperty("variant", "tall")
+        card.body.addWidget(self.change_button, 0, Qt.AlignmentFlag.AlignLeft)
+        card.body.addWidget(label(s.FORGOTTEN_PASSWORD, "secondary", wrap=True))
+        layout.addWidget(card)
+        self.change_button.clicked.connect(self.change)
+
+    def _edited(self) -> None:
+        _messages(self.error, self.saved)
+
+    def refresh(self) -> None:
+        for box in (self.current_input, self.new_input, self.repeat_input):
+            box.clear()
+        _messages(self.error, self.saved)
+
+    def change(self) -> None:
+        stored = self.store.repo.password()
+        if stored is None or not security.check_password(self.current_input.text(), *stored):
+            set_message(self.error, s.CURRENT_PASSWORD_WRONG, "danger")
+            self.current_input.selectAll()
+            self.current_input.setFocus()
+            return
+        problem = new_password_problem(self.new_input.text(), self.repeat_input.text())
+        if problem:
+            set_message(self.error, problem, "danger")
+            self.new_input.setFocus()
+            return
+        self.store.repo.set_password(*security.hash_password(self.new_input.text()), s.PASSWORD_CHANGED_REASON)
+        self.refresh()
+        set_message(self.saved, s.PASSWORD_CHANGED, "success")
+
+
+class BackupSection(QWidget):
+    """Back up now (to a folder such as a USB drive), the automatic backups, and restore."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        self.restore_file: Path | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.BACKUP_TITLE, s.BACKUP_HINT)
+        card.body.setSpacing(16)
+        tiles = QGridLayout()
+        tiles.setSpacing(12)
+        self.last_tile = Tile(s.LAST_BACKUP)
+        self.auto_tile = Tile(s.LAST_AUTO_BACKUP)
+        self.folder_tile = Tile(s.BACKUP_FOLDER)
+        for column, tile in enumerate((self.last_tile, self.auto_tile, self.folder_tile)):
+            tiles.addWidget(tile, 0, column)
+            tiles.setColumnStretch(column, 1)
+        card.body.addLayout(tiles)
+        self.database_text = label("", "secondary", wrap=True)
+        self.database_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        card.body.addWidget(self.database_text)
+        self.result = message("", "success")
+        self.result.hide()
+        card.body.addWidget(self.result)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(12)
+        self.backup_button = button(s.BACK_UP_NOW, "primary")
+        self.folder_button = button(s.CHANGE_FOLDER)
+        for widget in (self.backup_button, self.folder_button):
+            widget.setProperty("variant", "tall")
+            buttons.addWidget(widget)
+        buttons.addStretch()
+        card.body.addLayout(buttons)
+
+        danger = QFrame()
+        danger.setObjectName("dangerBox")
+        inside = QHBoxLayout(danger)
+        inside.setContentsMargins(18, 18, 18, 18)
+        inside.setSpacing(12)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(label(s.RESTORE_TITLE, "dangerTitle"))
+        texts.addWidget(label(s.RESTORE_HINT, "dangerText", wrap=True))
+        inside.addLayout(texts, 1)
+        self.restore_button = button(s.CHOOSE_BACKUP_FILE, "dangerOutline")
+        self.restore_button.setProperty("variant", "large")
+        inside.addWidget(self.restore_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        card.body.addSpacing(8)
+        card.body.addWidget(danger)
+        self.confirm = ConfirmPanel(s.YES_RESTORE, s.GO_BACK)
+        self.confirm.setObjectName("dangerConfirm")
+        self.confirm.yes_button.setProperty("kind", "danger")
+        card.body.addWidget(self.confirm)
+        layout.addWidget(card)
+
+        self.backup_button.clicked.connect(self.back_up_now)
+        self.folder_button.clicked.connect(self.change_folder)
+        self.restore_button.clicked.connect(self.choose_restore)
+        self.confirm.confirmed.connect(self.restore)
+
+    def folder(self) -> Path | None:
+        folder = self.store.repo.get_setting("backup_folder")
+        return Path(folder) if folder else None
+
+    def refresh(self) -> None:
+        repo = self.store.repo
+        last_at, last_file = repo.get_setting("last_backup_at"), repo.get_setting("last_backup_file")
+        self.last_tile.set(s.log_time(last_at) if last_at else s.NEVER, breakable(last_file or ""))
+        db_path = self.store.db_path
+        last_auto = backup.last_auto_backup(db_path) if db_path else None
+        auto_detail = s.AUTO_BACKUP_DETAIL.format(n=backup.AUTO_KEEP, folder=breakable(backup.auto_folder(db_path))) if db_path else ""
+        when = s.log_time(last_auto[0].isoformat(sep=" ")) if last_auto else s.NEVER
+        self.auto_tile.set(when, auto_detail)
+        folder = self.folder()
+        self.folder_tile.set(breakable(folder) if folder else s.NO_FOLDER)
+        self.database_text.setText(s.DATABASE_FILE.format(path=breakable(db_path)) if db_path else "")
+        self.confirm.hide()
+
+    def _say(self, text: str, kind: str) -> None:
+        set_message(self.result, text, kind)
+
+    def change_folder(self) -> bool:
+        start = str(self.folder() or Path.home())
+        chosen = QFileDialog.getExistingDirectory(self, s.CHOOSE_BACKUP_FOLDER, start)
+        if not chosen:
+            return False
+        self.store.repo.set_setting("backup_folder", str(Path(chosen)), s.FOLDER_REASON)
+        self.refresh()
+        return True
+
+    def back_up_now(self) -> None:
+        if self.folder() is None and not self.change_folder():
+            return
+        folder = self.folder()
+        if not folder.is_dir():
+            self._say(s.BACKUP_FOLDER_MISSING.format(folder=folder), "danger")
+            return
+        try:
+            path = self.store.back_up_now(folder)
+        except (OSError, sqlite3.Error) as error:
+            log.error("Backup to %s failed", folder, exc_info=True)
+            self._say(s.BACKUP_FAILED.format(reason=getattr(error, "strerror", None) or error), "danger")
+            return
+        log.info("Backed up to %s", path)
+        self.refresh()
+        self._say(s.BACKED_UP.format(path=breakable(path)), "success")
+
+    def choose_restore(self) -> None:
+        self.result.hide()
+        start = self.folder() if self.folder() and self.folder().is_dir() else backup.auto_folder(self.store.db_path)
+        chosen, _ = QFileDialog.getOpenFileName(self, s.RESTORE_TITLE, str(start), s.BACKUP_FILE_TYPE)
+        if not chosen:
+            return
+        path = Path(chosen)
+        try:
+            if path.resolve() == self.store.db_path.resolve():
+                raise backup.BadBackup(backup.BadBackup.NOT_PAWNSHOP, "the database in use")
+            info = backup.check_backup(path, into_sample=self.store.repo.is_sample())
+        except backup.BadBackup as error:
+            self._say(s.BAD_BACKUP[error.kind], "danger")
+            return
+        self.restore_file = path
+        when = s.log_time(info.newest_change) if info.newest_change else s.NEVER
+        self.confirm.ask(
+            s.RESTORE_QUESTION.format(file=path.name),
+            s.RESTORE_DETAIL.format(loans=s.loans_count(info.loans), when=when),
+        )
+
+    def restore(self) -> None:
+        try:
+            copy = self.store.restore(self.restore_file, s.RESTORE_REASON)
+        except (OSError, sqlite3.Error, RepoError) as error:
+            log.error("Restore from %s failed", self.restore_file, exc_info=True)
+            self._say(s.RESTORE_FAILED.format(reason=error), "danger")
+            return
+        log.info("Restored from %s; the records from before are in %s", self.restore_file, copy)
+        self.refresh()
+        self._say(s.RESTORED.format(file=self.restore_file.name, copy=breakable(copy)), "success")
+
+
+class LogSection(QWidget):
+    """The change log, newest first, read-only."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        self.shown = LOG_PAGE
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.LOG_TITLE, s.LOG_HINT)
+        card.body.setSpacing(16)
+        columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.LOG_COLUMNS, LOG_COLUMNS)]
+        self.table = Table(columns)
+        card.body.addWidget(self.table)
+        self.empty = label(s.LOG_EMPTY, "listEmpty")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card.body.addWidget(self.empty)
+        more = QHBoxLayout()
+        self.count_text = label("", "secondary")
+        more.addWidget(self.count_text, 1)
+        self.more_button = button(s.SHOW_MORE)
+        more.addWidget(self.more_button)
+        card.body.addLayout(more)
+        layout.addWidget(card)
+        self.more_button.clicked.connect(self.show_more)
+
+    def refresh(self) -> None:
+        entries = self.store.repo.audit_entries()
+        self.table.clear()
+        for entry in entries[: self.shown]:
+            self.table.add_row(log_cells(entry))
+        self.table.setVisible(bool(entries))
+        self.empty.setVisible(not entries)
+        more = len(entries) > self.shown
+        self.count_text.setText(s.LOG_SHOWING.format(shown=self.shown, total=f"{len(entries):,}"))
+        self.count_text.setVisible(more)
+        self.more_button.setVisible(more)
+
+    def show_more(self) -> None:
+        self.shown += LOG_PAGE
+        self.refresh()
+
+
+# ------------------------------------------------------------ the screen
+
+
+class AdminScreen(QWidget):
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        content = QWidget()
+        page = QVBoxLayout(content)
+        page.setContentsMargins(32, 24, 32, 48)
+        page.setSpacing(20)
+        heading = QVBoxLayout()
+        heading.setSpacing(4)
+        heading.addWidget(label(s.ADMIN_TITLE, "pageTitle"))
+        heading.addWidget(label(s.ADMIN_HINT, "pageHint", wrap=True))
+        page.addLayout(heading)
+
+        body = QHBoxLayout()
+        body.setSpacing(24)
+        menu = QFrame()
+        menu.setObjectName("card")
+        menu.setFixedWidth(240)
+        menu_layout = QVBoxLayout(menu)
+        menu_layout.setContentsMargins(8, 8, 8, 8)
+        menu_layout.setSpacing(4)
+        self.menu: dict[str, MenuButton] = {}
+        for key, (title, detail) in s.ADMIN_SECTIONS.items():
+            item = MenuButton(title, detail)
+            item.clicked.connect(lambda _=False, key=key: self.show_section(key))
+            menu_layout.addWidget(item)
+            self.menu[key] = item
+        body.addWidget(menu, 0, Qt.AlignmentFlag.AlignTop)
+
+        self.edit = EditSection(store)
+        self.lost = LostSection(store)
+        self.forfeit = ForfeitSection(store)
+        self.rates = RatesSection(store)
+        self.password = PasswordSection(store)
+        self.backup = BackupSection(store)
+        self.change_log = LogSection(store)
+        self.sections: dict[str, QWidget] = {
+            "edit": self.edit, "lost": self.lost, "forfeit": self.forfeit, "rates": self.rates,
+            "password": self.password, "backup": self.backup, "log": self.change_log,
+        }
+        # Only the chosen section is shown; hidden ones take no room, so the page
+        # is only as tall as the section on screen.
+        sections = QVBoxLayout()
+        sections.setSpacing(0)
+        for section in self.sections.values():
+            section.hide()
+            sections.addWidget(section)
+        sections.addStretch()
+        body.addLayout(sections, 1)
+        page.addLayout(body)
+        page.addStretch()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.scroll = page_scroll(content)
+        outer.addWidget(self.scroll)
+
+        self.forfeit.count_changed.connect(self.menu["forfeit"].set_badge)
+        store.loans_changed.connect(self._data_changed)
+        store.day_changed.connect(self._data_changed)
+        self.current = ""
+        self.show_section("edit")
+
+    def show_section(self, key: str) -> None:
+        self.current = key
+        for name, section in self.sections.items():
+            section.setVisible(name == key)
+            self.menu[name].setChecked(name == key)
+        self.refresh()
+        self.scroll.verticalScrollBar().setValue(0)
+
+    def refresh(self) -> None:
+        """The section on screen, and the count of items to forfeit."""
+        self.forfeit.refresh()
+        if self.current != "forfeit":
+            self.sections[self.current].refresh()
+
+    def _data_changed(self) -> None:
+        if self.isVisible():
+            self.refresh()
+        else:
+            self.forfeit.refresh()  # keep the menu count right
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not event.spontaneous():
+            self.refresh()

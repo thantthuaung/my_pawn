@@ -1,6 +1,10 @@
-"""Main window (spec 6): one header row with the tabs, today's date and the Boss screen button."""
+"""Main window (spec 6): one header row with the tabs, today's date, Lock and the
+Boss screen button. Night entry, Reports and Admin sit behind the one password
+(lock.py); a tab locks again when the user leaves it or presses Lock."""
 from __future__ import annotations
 
+import logging
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,21 +23,16 @@ from PySide6.QtWidgets import (
 
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
+from pawnshop.ui.admin import AdminScreen
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
+from pawnshop.ui.lock import LockGate
 from pawnshop.ui.night_entry import NightEntryScreen
 from pawnshop.ui.reports import ReportsScreen
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label
 
-
-def _coming_later(screen: str, phase: int) -> QWidget:
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    text = label(s.COMING_LATER.format(screen=screen, phase=phase), "secondary")
-    text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    layout.addWidget(text)
-    return page
+log = logging.getLogger("pawnshop")
 
 
 class MainWindow(QMainWindow):
@@ -78,6 +77,9 @@ class MainWindow(QMainWindow):
             row.addWidget(Chip(s.SAMPLE_BANNER, "sample"))
         self.today_label = label("", "today")
         row.addWidget(self.today_label)
+        self.lock_button = button(s.LOCK, icon="lock")
+        self.lock_button.hide()
+        row.addWidget(self.lock_button)
         self.boss_button = button(s.OPEN_BOSS_SCREEN, icon="monitor")
         row.addWidget(self.boss_button)
         layout.addWidget(header)
@@ -85,22 +87,62 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.counter = CounterScreen(store)
         self.pages.addWidget(self.counter)
-        self.night_entry = NightEntryScreen(store, night_draft)  # unlocked until the password (phase 6)
-        self.pages.addWidget(self.night_entry)
-        self.reports = ReportsScreen(store)  # unlocked until the password (phase 6)
-        self.pages.addWidget(self.reports)
-        self.admin = _coming_later(s.SCREEN_ADMIN, 6)
-        self.pages.addWidget(self.admin)
+        self.night_entry = NightEntryScreen(store, night_draft)
+        self.reports = ReportsScreen(store)
+        self.admin = AdminScreen(store)
+        self.night_gate = LockGate(store, self.night_entry, s.TAB_NIGHT_ENTRY)
+        self.reports_gate = LockGate(store, self.reports, s.TAB_REPORTS)
+        self.admin_gate = LockGate(store, self.admin, s.TAB_ADMIN)
+        self.gates = (self.night_gate, self.reports_gate, self.admin_gate)
+        for gate in self.gates:
+            self.pages.addWidget(gate)
+            gate.unlocked.connect(self._show_lock_button)
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(page)
 
-        self.tab_bar.currentChanged.connect(self.pages.setCurrentIndex)
+        self.tab_bar.currentChanged.connect(self._tab_changed)
+        self.lock_button.clicked.connect(self.lock)
         self.boss_button.clicked.connect(show_boss_screen)
-        self.reports.open_admin.connect(lambda: self.tab_bar.setCurrentIndex(self.pages.indexOf(self.admin)))
+        self.reports.open_admin.connect(self.open_forfeit_items)
         store.day_changed.connect(self._show_today)
+        store.restored.connect(self.counter.next_customer)
         self._show_today()
-        if self.night_entry.restored:  # unsaved loans from last time: show them first
-            self.tab_bar.setCurrentIndex(self.pages.indexOf(self.night_entry))
+        self._open_first()
+
+    def _open_first(self) -> None:
+        """Night entry's list from last time first; on first use, Admin to set the password."""
+        notice = self.night_entry.notice
+        if self.night_entry.restored or notice.isVisibleTo(self.night_entry):
+            self.night_gate.lock_page.note.set(notice.title.text(), notice.property("kind"), s.UNLOCK_TO_SAVE)
+            self.show_tab(self.night_gate)
+        elif self.store.repo.password() is None:
+            self.show_tab(self.admin_gate)
+
+    def show_tab(self, page: QWidget) -> None:
+        self.tab_bar.setCurrentIndex(self.pages.indexOf(page))
+
+    def _tab_changed(self, index: int) -> None:
+        """A tab locks again when the user leaves it (spec 6.1)."""
+        leaving = self.pages.currentWidget()
+        if leaving in self.gates and leaving is not self.pages.widget(index):
+            leaving.lock()
+        self.pages.setCurrentIndex(index)
+        self._show_lock_button()
+
+    def _show_lock_button(self) -> None:
+        current = self.pages.currentWidget()
+        self.lock_button.setVisible(current in self.gates and current.is_unlocked())
+
+    def lock(self) -> None:
+        current = self.pages.currentWidget()
+        if current in self.gates:
+            current.lock()
+        self._show_lock_button()
+
+    def open_forfeit_items(self) -> None:
+        """Reports → "Mark them in Admin": Admin's Forfeit items, after the password."""
+        self.admin.show_section("forfeit")
+        self.show_tab(self.admin_gate)
 
     def _show_today(self) -> None:
         self.today_label.setText(s.today_header(self.store.today()))
@@ -110,12 +152,18 @@ class MainWindow(QMainWindow):
         if unsaved and not self.close_anyway(unsaved):
             event.ignore()
             return
+        try:
+            path = self.store.auto_backup()
+            if path:
+                log.info("Automatic backup when closing: %s", path)
+        except (OSError, sqlite3.Error):
+            log.error("The automatic backup when closing failed", exc_info=True)
         self.boss_screen.close()
         super().closeEvent(event)
 
     def close_anyway(self, unsaved: int) -> bool:
         """Night entry has loans that are not saved: show them and ask before closing."""
-        self.tab_bar.setCurrentIndex(self.pages.indexOf(self.night_entry))
+        self.show_tab(self.night_gate)
         answer = QMessageBox.question(
             self, s.UNSAVED_TITLE, s.unsaved_question(unsaved),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

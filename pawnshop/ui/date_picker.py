@@ -354,13 +354,20 @@ class DateInput(SuffixField):
         self.setFocusProxy(self.edit)
         self.setMinimumWidth(196)  # "30 May 2026" in full, next to the calendar button
         self._today = today
-        self.popup = CalendarPopup(self)
-        self.popup.chosen.connect(self._chosen)
+        self._popup: CalendarPopup | None = None
         self.calendar_button.clicked.connect(self.open_calendar)
         self.edit.editingFinished.connect(self._tidy)
         self.edit.returnPressed.connect(self.submitted.emit)
         if value is not None:
             self.set_value(value)
+
+    @property
+    def popup(self) -> CalendarPopup:
+        """The calendar, made the first time it is needed (a screen has many date boxes)."""
+        if self._popup is None:
+            self._popup = CalendarPopup(self)
+            self._popup.chosen.connect(self._chosen)
+        return self._popup
 
     def start_typing(self) -> None:
         """Put the cursor in the box; anything already in it is selected, so typing replaces it."""

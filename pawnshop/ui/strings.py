@@ -6,7 +6,7 @@ The wording follows the approved mockups in design/mockup/.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from pawnshop import calc
@@ -22,8 +22,6 @@ TAB_COUNTER = "Counter"
 TAB_NIGHT_ENTRY = "Night entry"
 TAB_REPORTS = "Reports"
 TAB_ADMIN = "Admin"
-SCREEN_ADMIN = "Admin"
-COMING_LATER = "{screen} comes in phase {phase}."
 
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -294,6 +292,7 @@ SAVE_CODE_IN_USE = (
     "Remove it from the list and add it again with the right box code."
 )
 UNSAVED_TITLE = "Night entry is not saved"
+AUTO_BACKUP_FAILED = "The loans are saved, but the automatic backup failed. Back up in Admin → Backup soon."
 RESTORED_BODY = "They are not saved yet. Check them, then press Save."
 DRAFT_UNREADABLE = (
     "The unsaved list from last time couldn't be read, so it was not brought back. "
@@ -478,6 +477,215 @@ XL_YES = "Yes"
 def export_file_name(day: date, sample: bool) -> str:
     """pawnshop_report_2026-10-21.xlsx"""
     return f"pawnshop_{'SAMPLE_' if sample else ''}report_{day.isoformat()}.xlsx"
+
+
+# ------------------------------------------------------------ password (spec 6.1)
+
+LOCK = "Lock"
+LOCKED_TITLE = "{screen} is locked"
+LOCKED_HINT = "Enter the password to open it."
+PASSWORD = "Password"
+UNLOCK = "Unlock"
+TYPE_PASSWORD = "Type the password first."
+WRONG_PASSWORD = "That is not the password. Try again."
+SET_PASSWORD_TITLE = "Set the password"
+SET_PASSWORD_HINT = (
+    "Night entry, Reports and Admin share one password. The owner sets it now "
+    "and can change it later in Admin."
+)
+NEW_PASSWORD = "New password"
+REPEAT_PASSWORD = "Type it again"
+SET_PASSWORD = "Set password"
+PASSWORD_TOO_SHORT = "Use at least {n} letters or numbers."
+PASSWORDS_DIFFER = "The two passwords are not the same. Type them again."
+PASSWORD_SET_REASON = "Set when the app was first used"
+UNLOCK_TO_SAVE = "Unlock Night entry to check them and save them."
+
+# ------------------------------------------------------------ admin (spec 6.6)
+
+ADMIN_TITLE = "Admin"
+ADMIN_HINT = "Every change made here is saved in the change log, with the reason."
+ADMIN_SECTIONS = {
+    "edit": ("Edit a loan", "Fix any detail"),
+    "lost": ("Lost receipt", "Mark it and add a note"),
+    "forfeit": ("Forfeit items", "Past the 1-year date"),
+    "rates": ("Rates", "For new loans"),
+    "password": ("Password", "Change it"),
+    "backup": ("Backup", "Save or restore records"),
+    "log": ("Change log", "Every admin change"),
+}
+SEARCH_LOANS = "Search by name, address or item code"
+SEARCH_PLACEHOLDER = "e.g. Hnin, Bogyoke or C-07"
+NO_LOAN_MATCHES = "No loan matches. Try part of a name, the street, or the box code."
+MORE_MATCHES = "Showing the first {shown} of {total}. Type more to find the one you need."
+PICK_A_LOAN = "Click the loan you want."
+MATCH_DETAIL = "{address} · pawned {date} · {amount}"
+
+EDIT_TITLE = "Edit a loan"
+EDIT_FIELDS = {
+    "item_code": "Item code (box)",
+    "customer_name": "Name",
+    "address": "Address",
+    "description": "Description and weight",
+    "status": "Status",
+    "pawn_date": "Original date (on the receipt)",
+    "original_amount": "Original amount",
+    "done_date": "Done date",
+    "current_amount": "Current amount",
+    "current_rate": "Rate",
+    "current_start_date": "Counting from",
+    "forfeit_from_date": "1-year date counts from",
+    "lost_receipt": "Receipt lost",
+    "lost_receipt_note": "Lost receipt note",
+}
+FIRST_LINE_HINT = "The Counter finds the loan by these two. Change them only if they were typed wrong."
+RATE_HINT = "The rate settings give {rate} for {amount}."
+FORFEIT_DATE_HINT = "1-year date: {date}"
+NO, YES = "No", "Yes"
+DONE_DATE_EMPTY = "Only for Done loans"
+REASON_LABEL = "Reason for this change (required)"
+REASON_PLACEHOLDER = "e.g. Address typed short at night entry"
+SAVE_CHANGES = "Save changes"
+UNDO_EDITS = "Undo my edits"
+NOTHING_CHANGED = "Nothing has changed yet."
+TYPE_REASON = "Type the reason for this change."
+EDIT_SAVED = "Saved. The change is in the change log."
+EDIT_SAVED_MANY = "Saved {n} changes. They are in the change log."
+FIELD_NEEDED = "{field} can't be empty."
+AMOUNT_NEEDED = "{field} must be more than 0."
+RATE_NEEDED = "Type the rate as a number, e.g. 3 or 2.5."
+DATE_NEEDED = "{field}: type the date like 10 Sep 2026."
+DONE_NEEDS_DATE = "A Done loan needs its done date."
+ACTIVE_HAS_NO_DONE_DATE = "An Active loan has no done date. Clear the done date, or change the status."
+LOST_NEEDS_NOTE = "Write how the customer was checked in the lost receipt note."
+CODE_TAKEN = "{code} is already used by another active loan."
+
+LOST_TITLE = "Lost receipt"
+LOST_HINT = "Check the customer against the book first. Then mark the loan so the counter knows it is handled by hand."
+LOST_NOTE_LABEL = "How did you check it is them? (required)"
+LOST_NOTE_PLACEHOLDER = "e.g. Matched name, address and item description in the book"
+MARK_LOST = "Mark receipt as lost"
+LOST_NOTE_NEEDED = "Write how you checked the customer first."
+LOST_DONE = "Marked. The counter will show “Receipt lost” for this loan, and your note is in the change log."
+ALREADY_LOST = "This receipt is already marked as lost. Note: {note}"
+
+FORFEIT_TITLE = "Forfeit items"
+FORFEIT_HINT = "These loans are past their 1-year date. Once forfeited, the item belongs to the shop."
+FORFEIT_DETAIL = "{amount} Ks · 1-year date was {date} ({ago})"
+FORFEIT_DETAIL_TODAY = "{amount} Ks · 1-year date is today"
+PAST_DATE = "Past date"
+NOTHING_TO_FORFEIT = "Nothing is past its 1-year date."
+TICK_ITEMS = "Tick the items to forfeit"
+FORFEIT_REASON = "Past the 1-year date"
+GO_BACK = "Go back"
+YES_FORFEIT = "Yes, mark them"
+
+RATES_TITLE = "Rates"
+RATES_HINT = "Monthly interest, set by the loan amount."
+RATE_LOW_BAND = "{threshold} or less"
+RATE_HIGH_BAND = "Over {threshold}"
+THRESHOLD_LABEL = "Amount where the rate changes"
+RATES_NOTE = "New rates apply to new loans only. Loans already saved keep the rate they were given."
+ROUNDING_TITLE = "Rounding"
+ROUNDING_TEXT = (
+    "Interest is rounded to the nearest 500 Ks. Under 250 rounds down, 250 and up rounds up to 500. "
+    "Under 750 rounds down to 500, 750 and up rounds up to the next 1,000."
+)
+SAVE_RATES = "Save rates"
+RATES_SAVED = "Saved. New loans use these rates from now on."
+RATES_REASON = "Changed in Admin"
+RATE_NOT_NUMBER = "Type each rate as a number more than 0, e.g. 3 or 2.5."
+THRESHOLD_NOT_AMOUNT = "Type the amount where the rate changes, e.g. 2,000,000."
+
+PASSWORD_TITLE = "Password"
+PASSWORD_HINT = "One password opens Night entry, Reports and Admin."
+CURRENT_PASSWORD = "Current password"
+CHANGE_PASSWORD = "Change password"
+CURRENT_PASSWORD_WRONG = "The current password is not right."
+PASSWORD_CHANGED = "Password changed. Use the new one from now on."
+PASSWORD_CHANGED_REASON = "Changed in Admin"
+FORGOTTEN_PASSWORD = (
+    "Forgotten password: on the shop PC, run scripts/reset_password.py from the "
+    "project folder (see the README)."
+)
+
+BACKUP_TITLE = "Backup"
+BACKUP_HINT = "All the shop's records are in one file. Back up to a USB drive regularly."
+LAST_BACKUP = "Last backup (Back up now)"
+LAST_AUTO_BACKUP = "Last automatic backup"
+BACKUP_FOLDER = "Backup folder"
+NEVER = "Never"
+NO_FOLDER = "Not chosen yet"
+AUTO_BACKUP_DETAIL = "After every Night entry save and when the app closes. The newest {n} are kept in {folder}"
+DATABASE_FILE = "Database file: {path}"
+BACK_UP_NOW = "Back up now"
+CHANGE_FOLDER = "Change folder"
+CHOOSE_BACKUP_FOLDER = "Choose the backup folder (e.g. the USB drive)"
+FOLDER_REASON = "Changed in Admin"
+BACKED_UP = "Backup saved: {path}"
+BACKUP_FOLDER_MISSING = "The backup folder {folder} can't be found. Plug in the USB drive, or press Change folder."
+BACKUP_FAILED = "The backup was not saved: {reason}"
+RESTORE_TITLE = "Restore from a backup"
+RESTORE_HINT = "Replaces all current records with the backup file. A copy of the current records is made first."
+CHOOSE_BACKUP_FILE = "Choose backup file…"
+BACKUP_FILE_TYPE = "Pawn shop backup (*.db)"
+RESTORE_QUESTION = "Replace all records with {file}?"
+RESTORE_DETAIL = "It has {loans}, last changed {when}. The current records are copied to the backups folder first."
+YES_RESTORE = "Yes, restore"
+RESTORED = "Restored from {file}. The records from before are kept in {copy}"
+RESTORE_REASON = "Restored in Admin"
+RESTORE_FAILED = "Nothing was restored: {reason}"
+BAD_BACKUP = {
+    "not_database": "This file is not a pawn shop backup.",
+    "damaged": "This backup file is damaged, so it can't be used.",
+    "too_new": "This backup was made by a newer version of the app.",
+    "not_pawnshop": "This file is not a pawn shop backup.",
+    "sample": "This is a backup of the sample database, not the shop's records.",
+}
+
+LOG_TITLE = "Change log"
+LOG_HINT = "Every change made in Admin, newest first. Entries cannot be edited or deleted."
+LOG_COLUMNS = ("When", "Loan", "What changed", "Before → after", "Reason")
+LOG_EMPTY = "No changes yet."
+LOG_SHOWING = "Showing the newest {shown} of {total} changes."
+SHOW_MORE = "Show more"
+LOG_ALL_NEW_LOANS = "All new loans"
+LOG_SETTINGS = "–"
+LOG_HIDDEN = "(not shown)"
+LOG_WHAT = {
+    **EDIT_FIELDS,
+    "rate_low": "Rate, low band",
+    "rate_high": "Rate, high band",
+    "rate_threshold": "Rate threshold",
+    "backup_folder": "Backup folder",
+    "partial_resets_forfeit": "Partial payment restarts 1-year date",
+    "password": "Password",
+    "restore": "Restored from backup",
+}
+
+
+def loan_label(code: str, name: str) -> str:
+    """C-07 · Daw Hnin Wai"""
+    return f"{code} · {name}"
+
+
+def forfeit_button(n: int) -> str:
+    return f"Mark {n} {'item' if n == 1 else 'items'} as forfeited" if n else TICK_ITEMS
+
+
+def forfeit_question(n: int) -> str:
+    return f"Mark {n} {'item' if n == 1 else 'items'} as forfeited?"
+
+
+def forfeit_done(n: int) -> str:
+    return f"Marked {n} {'item' if n == 1 else 'items'} as forfeited. They are in the change log."
+
+
+def log_time(stamp: str) -> str:
+    """'2026-10-21 21:15:00' -> 21 Oct 2026 · 9:15 PM"""
+    moment = datetime.fromisoformat(stamp)
+    hour = moment.hour % 12 or 12
+    return f"{calc.format_date(moment.date())} · {hour}:{moment:%M} {'AM' if moment.hour < 12 else 'PM'}"
 
 
 # ------------------------------------------------------------ boss screen
