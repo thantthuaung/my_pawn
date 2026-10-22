@@ -16,6 +16,7 @@ from pathlib import Path
 from PySide6.QtCore import QRegularExpression, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator, QShowEvent
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -55,6 +56,7 @@ from pawnshop.ui.widgets import (
     page_scroll,
     set_message,
     set_prop,
+    tab_after,
     tabular,
 )
 
@@ -241,6 +243,7 @@ class LoanSearch(QWidget):
             card = self._card(loan)
             self.cards.append(card)
             self.cards_layout.addWidget(card)
+        tab_after(self.input, self.cards)
         if not text:
             self.hint.hide()
         elif not loans:
@@ -659,6 +662,7 @@ class ForfeitSection(QWidget):
     def __init__(self, store: Store):
         super().__init__()
         self.store = store
+        self.tab_anchor: QWidget | None = None  # the Tab key comes to the rows from here (the menu)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         card = Card(s.FORFEIT_TITLE, s.FORFEIT_HINT)
@@ -706,6 +710,8 @@ class ForfeitSection(QWidget):
             self.rows.append(row)
             self.rows_layout.addWidget(row)
         self.empty.setVisible(not loans)
+        if self.tab_anchor is not None:
+            tab_after(self.tab_anchor, [*self.rows, self.forfeit_button, self.confirm.no_button, self.confirm.yes_button])
         self.confirm.hide()
         self._ticked()
         self.count_changed.emit(len(loans))
@@ -1084,9 +1090,13 @@ class AdminScreen(QWidget):
         menu_layout.setContentsMargins(8, 8, 8, 8)
         menu_layout.setSpacing(4)
         self.menu: dict[str, MenuButton] = {}
+        # One choice at a time: Tab stops on the chosen item, the arrow keys move up and down.
+        self.menu_group = QButtonGroup(self)
+        self.menu_group.setExclusive(True)
         for key, (title, detail) in s.ADMIN_SECTIONS.items():
             item = MenuButton(title, detail)
             item.clicked.connect(lambda _=False, key=key: self.show_section(key))
+            self.menu_group.addButton(item)
             menu_layout.addWidget(item)
             self.menu[key] = item
         body.addWidget(menu, 0, Qt.AlignmentFlag.AlignTop)
@@ -1118,6 +1128,7 @@ class AdminScreen(QWidget):
         self.scroll = page_scroll(content)
         outer.addWidget(self.scroll)
 
+        self.forfeit.tab_anchor = list(self.menu.values())[-1]
         self.forfeit.count_changed.connect(self.menu["forfeit"].set_badge)
         store.loans_changed.connect(self._data_changed)
         store.day_changed.connect(self._data_changed)
@@ -1129,6 +1140,7 @@ class AdminScreen(QWidget):
         for name, section in self.sections.items():
             section.setVisible(name == key)
             self.menu[name].setChecked(name == key)
+            self.menu[name].setFocusPolicy(Qt.FocusPolicy.StrongFocus if name == key else Qt.FocusPolicy.ClickFocus)
         self.refresh()
         self.scroll.verticalScrollBar().setValue(0)
 

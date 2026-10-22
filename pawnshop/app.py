@@ -11,9 +11,9 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication, QKeyEvent
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
@@ -59,6 +59,30 @@ def apply_style(app: QApplication) -> None:
     font.setPixelSize(16)
     app.setFont(font)
     app.setStyleSheet(THEME.read_text(encoding="utf-8"))
+
+
+class EnterPressesButtons(QObject):
+    """Enter on a focused button presses it, like Space. Qt only does this in
+    dialogs, but staff at the counter press Enter (keyboard-only use, phase 7)."""
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+            and isinstance(watched, QPushButton)
+            and watched.hasFocus()
+            and watched.isEnabled()
+        ):
+            watched.click()
+            return True
+        return False
+
+
+def setup_keyboard(app: QApplication) -> None:
+    app._enter_presses_buttons = EnterPressesButtons(app)  # kept alive with the app
+    app.installEventFilter(app._enter_presses_buttons)
 
 
 def setup_error_log(log_path: Path) -> None:
@@ -108,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     log_path = db_path.with_suffix(".log")
     setup_error_log(log_path)
     apply_style(app)  # after the log, so a font that fails to load is written there
+    setup_keyboard(app)
 
     if args.sample and not db_path.exists():
         QMessageBox.information(None, s.APP_TITLE, s.NO_SAMPLE_DATABASE)

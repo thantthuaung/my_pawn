@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -71,6 +71,11 @@ class MainWindow(QMainWindow):
         lock = icons.icon("lock", TEXT_2, 16, on_color=WHITE)
         for title in (s.TAB_NIGHT_ENTRY, s.TAB_REPORTS, s.TAB_ADMIN):
             self.tab_bar.addTab(lock, title)
+        # Ctrl+1 to Ctrl+4 open the tabs from anywhere (Cmd on the Mac).
+        for index in range(self.tab_bar.count()):
+            keys = QKeySequence(f"Ctrl+{index + 1}")
+            self.tab_bar.setTabToolTip(index, keys.toString(QKeySequence.SequenceFormat.NativeText))
+            QShortcut(keys, self, lambda index=index: self.tab_bar.setCurrentIndex(index))
         row.addWidget(self.tab_bar)
         row.addStretch()
         if is_sample:

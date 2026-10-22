@@ -1,10 +1,12 @@
-# PyInstaller build file for the shop's Windows .exe. Build it on the Windows
-# PC (spec section 2); the full steps come in phase 7. From this folder:
+# PyInstaller build file for the shop's Windows app. Build it on the Windows PC
+# (spec section 2): the step-by-step guide is in README.md, "Build the Windows
+# app". In short, from this folder:
 #
-#     venv\Scripts\python -m pip install pyinstaller
-#     venv\Scripts\python -m PyInstaller pawnshop.spec
+#     venv\Scripts\python -m pip install -r requirements-build.txt
+#     venv\Scripts\python -m PyInstaller pawnshop.spec --noconfirm
 #
-# The app is then in dist\PawnShop\ (PawnShop.exe and its _internal folder).
+# The app is then in dist\PawnShop\: PawnShop.exe and its _internal folder,
+# which must stay together.
 from pathlib import Path
 
 ROOT = Path(SPECPATH)
@@ -19,7 +21,10 @@ a = Analysis(
         (str(UI / "theme.qss"), "pawnshop/ui"),
         (str(UI / "fonts"), "pawnshop/ui/fonts"),  # Inter and its licence
     ],
+    # Not used by the app: leaving them out makes the build smaller.
+    excludes=["tkinter", "pytest", "_pytest", "pip", "setuptools"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PawnShop", console=False)
-coll = COLLECT(exe, a.binaries, a.datas, name="PawnShop")
+# No UPX compression: compressed .exe files are often flagged by antivirus programs.
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PawnShop", console=False, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="PawnShop", upx=False)

@@ -1,19 +1,70 @@
 # Pawn Shop Counter App
 
-Desktop app for the pawn shop counter. The full specification is in
-[PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md), and the approved look is in
-[design/](design/README.md).
+A desktop app for the pawn shop counter: find a loan from the paper receipt,
+collect the money (redeem, renew or partial payment), send receipts to the boss
+to write on, type in the day's loans at night, see the day's reports, and fix
+records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 
-Status: phase 6 (Counter, Boss screen, Night entry, Reports and Admin, with
-the password, backups and restore). Building the Windows `.exe` comes in
-phase 7.
+- What it must do, and the shop's rules: [PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md)
+- The approved look: [design/](design/README.md)
 
-## Set up (once)
+**Contents**
 
-Python **3.12** is needed on both computers. The virtual environment folder is
-called `venv` (no dot in front, see "Mac: Qt cannot start" below).
+1. [The screens](#the-screens)
+2. [Set up for development (Mac or Windows)](#set-up-for-development-mac-or-windows)
+3. [Run the app](#run-the-app)
+4. [Run the tests](#run-the-tests)
+5. [Build the Windows app on the shop PC](#build-the-windows-app-on-the-shop-pc)
+6. [The password](#the-password)
+7. [Backups and restore](#backups-and-restore)
+8. [Reports and Excel](#reports-and-excel)
+9. [Where the data lives](#where-the-data-lives)
+10. [Sample data](#sample-data)
+11. [Fonts](#fonts)
+12. [Troubleshooting](#troubleshooting)
 
-Mac:
+## The screens
+
+| Tab | Password | What it is for |
+|---|---|---|
+| **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect. The receipts waiting for the boss are at the top. |
+| **Night entry** | yes | Type in the day's receipts, then save them all at once. |
+| **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
+| **Admin** | yes | Edit a loan, lost receipt, forfeit items, rates, password, backup and restore, change log. |
+| **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
+
+The Boss screen opens full screen on a second monitor if one is connected.
+Otherwise press **Boss screen** at the top right. **F11** switches it between
+full screen and a window.
+
+On the Counter, **Hide** folds the receipts for the boss into one slim bar
+("3 receipts for the boss · Show"); clicking the bar opens them again. A short
+window (less than about 970 pixels tall, e.g. 1280×800) starts with the bar, so
+the search and the customer cards fit.
+
+### Keyboard
+
+Everything can be done without the mouse:
+
+- **Tab** and **Shift+Tab** move between boxes and buttons, in the order they
+  are on screen. **Enter** or **Space** presses the button that has the focus
+  (it has a light blue ring).
+- **Enter** in the Counter's date or amount box searches; in Night entry it
+  adds the loan.
+- Where only one choice can be picked (Redeem | Renew | Partial payment, the
+  months to renew, the Admin menu, the Reports filters), Tab stops once and
+  the **arrow keys** move between the choices.
+- **Ctrl+1** Counter, **Ctrl+2** Night entry, **Ctrl+3** Reports,
+  **Ctrl+4** Admin (Cmd instead of Ctrl on the Mac).
+- In a date box: **Up/Down** change the day, **Alt+Down** or **F4** opens the
+  calendar, where the arrow keys, Page Up/Down and Enter work and Esc closes it.
+
+## Set up for development (Mac or Windows)
+
+Python **3.12** is needed. The virtual environment folder is called `venv`
+(no dot in front, see [Mac: Qt cannot start](#mac-qt-cannot-start)).
+
+Mac (Terminal, in this folder):
 
 ```
 python3.12 -m venv venv
@@ -29,21 +80,152 @@ venv\Scripts\python -m pip install -r requirements.txt
 
 ## Run the app
 
-With the sample data (safe to try anything):
+With the sample data (safe to try anything; make it first, see
+[Sample data](#sample-data)):
 
 - Mac: `venv/bin/python -m pawnshop.app --sample`
 - Windows: `venv\Scripts\python -m pawnshop.app --sample`
 
 With the real database: the same command without `--sample`.
 
-The Boss screen opens full screen on a second monitor if one is connected.
-Otherwise press **Boss screen** at the top right. **F11** switches it between
-full screen and a window.
+## Run the tests
 
-**Hide** folds the receipts for the boss into one slim bar, "3 receipts for
-the boss · Show", and clicking the bar opens the list again. A short window
-(less than about 970 pixels tall, e.g. 1280×800) starts with the bar, so the
-search and the customer cards fit; a tall window starts with the full list.
+- Mac: `venv/bin/python -m pytest`
+- Windows: `venv\Scripts\python -m pytest`
+
+The screen tests draw the windows off screen, so no window opens. The tests
+never touch the real data: see [Where the data lives](#where-the-data-lives).
+
+## Build the Windows app on the shop PC
+
+The Windows app (`PawnShop.exe`) must be built **on Windows**; it can't be
+built on the Mac. This takes about 20 minutes the first time. You need the
+shop PC, an internet connection for step 1 and 4, and a USB stick.
+
+### 1. Install Python 3.12
+
+1. Open <https://www.python.org/downloads/windows/> and download the newest
+   **Python 3.12** "Windows installer (64-bit)" (3.12.x, not 3.13 or newer).
+2. Run it. On the first screen tick **"Add python.exe to PATH"**, then click
+   **Install Now**. Keep the other options as they are (they install the `py`
+   launcher, which the steps below use).
+3. Check it: open **Command Prompt** (Start menu, type `cmd`, Enter) and type
+
+   ```
+   py -3.12 --version
+   ```
+
+   It should say `Python 3.12.something`.
+
+### 2. Get the project onto the PC
+
+On the Mac, commit your work first, then make a zip of the committed files
+(it leaves out `venv`, databases and screenshots, which must not be copied):
+
+```
+git archive --format=zip --prefix=shwe-tha-min/ -o ~/Desktop/shwe-tha-min.zip HEAD
+```
+
+Copy `shwe-tha-min.zip` to a USB stick, plug it into the shop PC, and:
+
+1. Make the folder `C:\PawnShop` (File Explorer → This PC → Local Disk (C:) →
+   New folder).
+2. Copy the zip there, right-click it → **Extract All…** → Extract to
+   `C:\PawnShop`. You now have `C:\PawnShop\shwe-tha-min\` with `README.md`
+   and `pawnshop.spec` inside.
+
+Do not put the project on the Desktop or in Documents: on many PCs those are
+synced by OneDrive, which causes the same kind of trouble iCloud caused on the
+Mac.
+
+### 3. Open Command Prompt in the project folder
+
+In File Explorer, open `C:\PawnShop\shwe-tha-min`, click the address bar,
+type `cmd` and press Enter. A Command Prompt opens in that folder. All the
+commands below are typed there.
+
+### 4. Install what the app needs
+
+```
+py -3.12 -m venv venv
+venv\Scripts\python -m pip install -r requirements-build.txt
+```
+
+`requirements-build.txt` is the app's own list plus PyInstaller, the tool that
+builds the `.exe`, at the exact versions used on the Mac.
+
+### 5. Run the tests
+
+```
+venv\Scripts\python -m pytest
+```
+
+The last line must say `passed` with no `failed`. If anything fails, stop and
+send the output to whoever looks after the app.
+
+### 6. Build
+
+```
+venv\Scripts\python -m PyInstaller pawnshop.spec --noconfirm
+```
+
+It takes a minute or two and ends with `Build complete!`.
+
+### 7. Where the finished app is
+
+```
+C:\PawnShop\shwe-tha-min\dist\PawnShop\
+    PawnShop.exe
+    _internal\        (everything the app needs; keep it next to PawnShop.exe)
+```
+
+Copy the `dist\PawnShop` folder into `C:\PawnShop` and rename the copy to
+`App`, so you have `C:\PawnShop\App\PawnShop.exe` with `_internal` beside it.
+The shop uses this copy, so the project folder can be rebuilt later without
+disturbing it.
+
+Make a Desktop shortcut: right-click `C:\PawnShop\App\PawnShop.exe` → **Send
+to** → **Desktop (create shortcut)** (on Windows 11, click **Show more
+options** first), then rename the shortcut to "Pawn Shop".
+
+### 8. First start
+
+1. Double-click the shortcut. The first time, Windows may show **"Windows
+   protected your PC"** because the app is not signed by a company: click
+   **More info** → **Run anyway**. It does not ask again.
+2. The app opens on Admin and asks the owner to **set the password**.
+3. In **Admin → Backup**, plug in the backup USB drive and press **Back up
+   now**; the first time it asks which folder to use.
+4. With the second monitor connected, check that the Boss screen opens on it.
+
+The shop's records are not in `C:\PawnShop` at all: they are in
+`%LOCALAPPDATA%\PawnShop\` (Admin → Backup shows the full path). Rebuilding or
+replacing the app never touches them.
+
+### 9. Check on the shop PC
+
+These can only be checked on Windows, so try them once after the first build:
+
+- Burmese names show correctly (they use the Myanmar Text font).
+- The Boss screen opens full screen on the second monitor, and F11 works.
+- The window fits the screen. The app needs at least 1280×800; with Windows
+  display scaling at 125% or 150% on a small screen it may not fit (Settings →
+  System → Display → Scale).
+- Export to Excel, then **Open it**: the file opens in Excel.
+- Back up now to the USB drive, then look at the file on the drive.
+- Close the app: `%LOCALAPPDATA%\PawnShop\backups\` gets a new automatic backup.
+
+### Updating the app later
+
+1. Make a new zip on the Mac (step 2) and extract it on the PC to a new folder,
+   e.g. `C:\PawnShop\shwe-tha-min-2`.
+2. Repeat steps 3 to 6 in that folder.
+3. Close the app, then replace `C:\PawnShop\App` with the new `dist\PawnShop`
+   folder (delete the old `App` folder's contents, copy the new ones in).
+
+The database, backups and password stay as they are. If a new version changes
+the database, it upgrades it the first time it opens; make a **Back up now**
+before updating, just in case.
 
 ## The password
 
@@ -60,36 +242,42 @@ Boss screen need none.
 ### Forgotten password
 
 There is no reset button in the app on purpose. On the shop PC, open Command
-Prompt in this folder and run:
+Prompt in the project folder (step 3 above) and run:
 
 ```
 venv\Scripts\python scripts\reset_password.py
 ```
 
-It asks for the new password twice (nothing shows while you type) and writes
-"Password reset" in Admin → Change log. The app can stay open. On the Mac:
-`venv/bin/python scripts/reset_password.py`. Add `--sample` to reset the
-sample database's password instead.
+It shows which database it will change, asks for the new password twice
+(nothing shows while you type), and writes "Password reset" in Admin → Change
+log. The app can stay open. On the Mac: `venv/bin/python scripts/reset_password.py`.
+Add `--sample` to reset the sample database's password instead.
 
-## Backups
+## Backups and restore
 
 **Automatic:** the app copies the database every time Night entry is saved
-and every time the app closes, into the `backups` folder next to the database
-(see "Sample data" below for where that is). The newest 30 are kept; older ones
-are deleted. **Admin → Backup** shows when the last one was made.
+and every time the app closes, into the `backups` folder next to the database.
+The newest 30 are kept; older ones are deleted. **Admin → Backup** shows when
+the last one was made.
 
 **Back up now** (Admin → Backup) copies the database to a folder you choose,
 for example a USB drive, as `pawnshop_YYYY-MM-DD_HHMM.db`. The first time, it
 asks for the folder; **Change folder** picks another. Do this regularly and
-keep the USB drive away from the shop PC.
+keep the USB drive away from the shop PC, so a fire or theft can't take both.
 
-**Restore from a backup** (Admin → Backup → Choose backup file…) replaces all
-the records with the ones in the backup file, after a check that asks first.
-Before it does, it copies the current records to the `backups` folder as
-`pawnshop_before_restore_….db`, so a restore can be undone by restoring that
-file. The password and this computer's settings (backup folder, export folder)
-stay as they were. A backup of the sample database can't be restored into the
-real one.
+**Restore from a backup** (Admin → Backup → Choose backup file…):
+
+1. Pick the backup file (a `.db` file from the USB drive or the `backups`
+   folder).
+2. The app checks it and says how many loans it has and when it was last
+   changed. Press **Yes, restore** only if that is the one you want.
+3. The current records are first copied to the `backups` folder as
+   `pawnshop_before_restore_….db`, so a restore can be undone by restoring
+   that file.
+
+The password and this computer's settings (backup folder, export folder) stay
+as they were. Damaged files and files from a newer version of the app are
+refused, and so is a backup of the sample database in the real one.
 
 ## Reports and Excel
 
@@ -104,8 +292,54 @@ file with two sheets:
 
 Amounts and dates are real numbers and dates in Excel, so they can be added up
 and sorted. If saving fails because the file is open in Excel, close it and
-export again. A file from the sample database is named `pawnshop_SAMPLE_report_…`
-and says SAMPLE DATA at the top.
+export again. A file from the sample database is named
+`pawnshop_SAMPLE_report_…` and says SAMPLE DATA at the top.
+
+## Where the data lives
+
+- Windows: `%LOCALAPPDATA%\PawnShop\` (e.g. `C:\Users\Shop\AppData\Local\PawnShop\`)
+- Mac: `~/Library/Application Support/PawnShop/`
+
+| File | What it is |
+|---|---|
+| `pawnshop.db` | the shop's records: every loan, payment, receipt line and change |
+| `pawnshop_sample.db` | the sample database, for trying things |
+| `pawnshop.log` | errors, for whoever looks after the app (`pawnshop_sample.log` for the sample) |
+| `pawnshop_night_draft.json` | Night entry's list while it is not saved yet (see below) |
+| `backups\` | the automatic backups, and the copies made before a restore |
+
+Night entry rewrites `pawnshop_night_draft.json` every time a loan is added or
+removed. If the app closes, crashes or loses power before **Save**, the list
+comes back the next time it opens. The file is deleted when the list is saved.
+
+### Keeping tests and experiments away from the real data
+
+Setting `PAWNSHOP_DATA_DIR` makes the app and the scripts use another folder
+instead. The tests always set it to a temporary folder, and a test fails at
+once if anything would open, create or write a file in the real data folder.
+
+To try something by hand without touching any real data:
+
+- Mac: `PAWNSHOP_DATA_DIR=/tmp/pawnshop-try venv/bin/python -m pawnshop.app --sample`
+- Windows: `set PAWNSHOP_DATA_DIR=C:\Temp\pawnshop-try` then the usual command,
+  in the same Command Prompt.
+
+When it is set, the log says so. Never set it on the shop PC for normal use.
+(Changing `HOME` does **not** do this on the Mac: Qt finds Application Support
+without looking at `HOME`.)
+
+## Sample data
+
+This creates a separate sample database full of test loans (password 1234).
+It never touches the real database, and running it again replaces the old
+sample.
+
+- Mac: `venv/bin/python scripts/seed_sample_data.py`
+- Windows: `venv\Scripts\python scripts\seed_sample_data.py`
+
+On the shop PC, the built app can open it too: make a second shortcut to
+`PawnShop.exe` and add ` --sample` after the target in its Properties. It shows
+SAMPLE DATA at the top.
 
 ## Fonts
 
@@ -115,45 +349,16 @@ The app uses the Inter font, bundled in `pawnshop/ui/fonts/` with its licence
 letters, so Burmese names use Myanmar Text on Windows and Myanmar Sangam MN on
 the Mac.
 
-## Run the tests
+## Troubleshooting
 
-Mac: `venv/bin/python -m pytest`
+### "Something went wrong"
 
-Windows: `venv\Scripts\python -m pytest`
+The app shows this instead of a technical error and writes the details to
+`pawnshop.log` (see [Where the data lives](#where-the-data-lives)). If it
+happened while collecting money, check the loan again on the Counter before
+collecting a second time.
 
-The screen tests draw the windows off screen, so no window opens.
-
-## Sample data
-
-This creates a separate sample database full of test loans. It never touches
-the real database, and running it again replaces the old sample.
-
-Mac: `venv/bin/python scripts/seed_sample_data.py`
-
-Windows: `venv\Scripts\python scripts\seed_sample_data.py`
-
-The databases live in:
-
-- Mac: `~/Library/Application Support/PawnShop/`
-- Windows: `%LOCALAPPDATA%\PawnShop\`
-
-`pawnshop.db` is the real one and `pawnshop_sample.db` is the sample. Errors
-are written to `pawnshop.log` (or `pawnshop_sample.log`) in the same folder,
-and the automatic backups go in its `backups` folder. Admin → Backup shows the
-full path of the database.
-
-The tests never use this folder: they set `PAWNSHOP_DATA_DIR` to a temporary
-folder, and a test fails at once if anything tries to write to the real one.
-To try something by hand without touching your data, set it yourself first,
-e.g. on the Mac `PAWNSHOP_DATA_DIR=/tmp/pawnshop-try venv/bin/python -m pawnshop.app --sample`.
-(Changing `HOME` does not work for this on the Mac.)
-
-Night entry keeps the list that is not saved yet in
-`pawnshop_night_draft.json` in the same folder, rewritten every time a loan is
-added or removed. If the app closes, crashes or loses power, the list comes back
-the next time it opens. The file is deleted when the list is saved.
-
-## Mac: Qt cannot start
+### Mac: Qt cannot start
 
 If you see `Could not find the Qt platform plugin "cocoa"` (or "offscreen"),
 macOS has marked the library files as hidden, and Qt skips hidden files.
@@ -164,3 +369,19 @@ with a dot, which is why the environment is `venv`, not `.venv`. To check and fi
 find venv -flags +hidden | wc -l      # should be 0
 chflags -R nohidden venv
 ```
+
+### Mac: Tab skips buttons
+
+macOS normally lets Tab reach only text boxes. To test keyboard use on the
+Mac, turn on System Settings → Keyboard → **Keyboard navigation**. Windows
+needs no setting.
+
+### Windows: the build fails or the app does not start
+
+- `'py' is not recognized`: Python is not installed, or the installer's
+  "Add python.exe to PATH" was not ticked. Run the installer again and choose
+  **Modify**.
+- An antivirus program removed `PawnShop.exe`: add `C:\PawnShop` to its
+  exceptions and build again.
+- The app does not open at all: run `C:\PawnShop\App\PawnShop.exe` once from
+  Command Prompt and look at `%LOCALAPPDATA%\PawnShop\pawnshop.log`.

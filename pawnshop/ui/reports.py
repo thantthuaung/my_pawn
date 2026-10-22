@@ -30,6 +30,7 @@ from pawnshop.ui.widgets import (
     Table,
     button,
     clear_layout,
+    keyboard_links,
     label,
     page_scroll,
     rich,
@@ -97,6 +98,7 @@ class ReportsScreen(QWidget):
         page.addLayout(self._build_header())
         self.notice = Notice("success")  # after Export to Excel
         self.notice.body.setTextFormat(Qt.TextFormat.RichText)
+        keyboard_links(self.notice.body)
         self.notice.body.linkActivated.connect(self._open_export)
         page.addWidget(self.notice)
         page.addLayout(self._build_tiles())
@@ -110,6 +112,7 @@ class ReportsScreen(QWidget):
             s.PAST_FORFEIT_TITLE, f"{escape(s.PAST_FORFEIT_HINT)} {_link('admin', s.MARK_IN_ADMIN)}"
         )
         self.past_card.subtitle.setTextFormat(Qt.TextFormat.RichText)
+        keyboard_links(self.past_card.subtitle)
         self.past_card.subtitle.linkActivated.connect(lambda _: self.open_admin.emit())
         for card in (self.soon_card, self.past_card):
             lists.addWidget(card, 1, Qt.AlignmentFlag.AlignTop)

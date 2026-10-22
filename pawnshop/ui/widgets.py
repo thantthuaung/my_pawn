@@ -106,6 +106,22 @@ def button(text: str, kind: str | None = None, icon: str | None = None, icon_siz
     return widget
 
 
+def tab_after(anchor: QWidget, widgets: Sequence[QWidget]) -> None:
+    """Put `widgets` in the Tab order right after `anchor`. Widgets made later
+    (search results, receipt cards) would otherwise come last, after everything."""
+    previous = anchor
+    for widget in widgets:
+        QWidget.setTabOrder(previous, widget)
+        previous = widget
+
+
+def keyboard_links(widget: QLabel) -> None:
+    """Links in a label can be reached with Tab and followed with Enter."""
+    widget.setTextInteractionFlags(
+        Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard
+    )
+
+
 def field(caption: str, widget: QWidget) -> QVBoxLayout:
     """A caption with its input right under it."""
     layout = QVBoxLayout()
@@ -130,6 +146,7 @@ def scroll_area(content: QWidget, horizontal: bool = False) -> QScrollArea:
     area.setWidget(content)
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # no empty Tab stop; it scrolls to whatever has focus
     content.setObjectName("scrollContent")
     if horizontal:
         area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -153,6 +170,7 @@ class FitScrollArea(QScrollArea):
         self.setWidget(content)
         self.setWidgetResizable(False)
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content.setObjectName("scrollContent")
         content.installEventFilter(self)
@@ -470,6 +488,9 @@ class ButtonRow(QFrame):
 
     "segment": the Redeem | Renew | Partial payment control, on a grey track.
     "month": the Renew for buttons, separate and wrapping onto a new row if needed.
+
+    Like a group of option buttons on Windows: Tab stops once, on the chosen
+    button, and the arrow keys move to the next one and choose it.
     """
 
     changed = Signal(object)
@@ -490,6 +511,7 @@ class ButtonRow(QFrame):
             self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.buttons: dict[object, QPushButton] = {}
         self.group.idClicked.connect(self._clicked)
+        self.group.idToggled.connect(lambda *_: self._one_tab_stop())
         self._keys: list[object] = []
 
     def set_options(self, options: Sequence[tuple[object, str]], current: object) -> None:
@@ -518,6 +540,13 @@ class ButtonRow(QFrame):
     def set_current(self, key: object) -> None:
         if key in self.buttons:
             self.buttons[key].setChecked(True)
+        self._one_tab_stop()
+
+    def _one_tab_stop(self) -> None:
+        checked = self.group.checkedButton()
+        for widget in self.buttons.values():
+            stop = widget is checked or (checked is None and widget is next(iter(self.buttons.values())))
+            widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus if stop else Qt.FocusPolicy.ClickFocus)
 
 
 class ConfirmPanel(QFrame):

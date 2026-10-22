@@ -1,0 +1,5 @@
+# Only for building the Windows app on the shop PC (README, "Build the Windows app").
+# The same versions as the trial build on the Mac.
+-r requirements.txt
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.9

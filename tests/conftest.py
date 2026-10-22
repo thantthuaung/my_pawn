@@ -25,6 +25,7 @@ def qapp():
 
     app = QApplication.instance() or QApplication([])
     app_module.apply_style(app)
+    app_module.setup_keyboard(app)
     return app
 
 

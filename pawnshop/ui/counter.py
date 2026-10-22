@@ -69,6 +69,7 @@ from pawnshop.ui.widgets import (
     scroll_area,
     set_message,
     set_prop,
+    tab_after,
     tabular,
 )
 
@@ -153,6 +154,9 @@ class JobCard(QFrame):
         self.given_back_button.clicked.connect(self._ask)
         self.confirm.cancelled.connect(self._back_to_boss)
         self.confirm.confirmed.connect(lambda: self.store.give_back(self.job.id))
+
+    def tab_widgets(self) -> list[QWidget]:
+        return [self.given_back_button, self.confirm.no_button, self.confirm.yes_button]
 
     def _ask(self) -> None:
         self.given_back_button.hide()
@@ -308,6 +312,7 @@ class JobStrip(QWidget):
         for card in self.cards:
             self.row.addWidget(card, 0, Qt.AlignmentFlag.AlignTop)
         self.row.addStretch()
+        tab_after(self.hide_button, [widget for card in self.cards for widget in card.tab_widgets()])
         self.empty.setVisible(not jobs)
         self.scroll.setVisible(bool(jobs))
 
@@ -512,6 +517,7 @@ class CounterScreen(QWidget):
         for card in self.result_cards:
             self.cards_layout.addWidget(card)
         self.cards_layout.addStretch()
+        tab_after(self.search_button, self.result_cards)
         self.pick_prompt.hide()
         if loans:
             self.no_match.hide()
@@ -1027,6 +1033,8 @@ class CounterScreen(QWidget):
                     [(option.months, s.renew_option_label(option)) for option in options],
                     self.renew_months,
                 )
+                # Made now, so put in the Tab order after Redeem | Renew | Partial, before Collect.
+                tab_after(list(self.mode_control.buttons.values())[-1], list(self.month_buttons.buttons.values()))
             some = self.renew_months != owed.months
             self.r_months.set(
                 detail=s.RENEW_PAYING_SOME.format(months=s.months_text(self.renew_months), owed=s.months_text(owed.months))
