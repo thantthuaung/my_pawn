@@ -534,7 +534,11 @@ class CounterScreen(QWidget):
             self.results_head.show()
         else:
             self.results_head.hide()
-            self.no_match.set(s.NO_MATCH.format(date=fd(day), amount=ks(amount)), "warning", s.NO_MATCH_CHECK)
+            go_live = self.store.repo.go_live_date()
+            if go_live and day < go_live:  # an old loan, still in the paper book (spec 10.6)
+                self.no_match.set(s.BEFORE_GO_LIVE_COUNTER.format(date=fd(go_live)), "warning")
+            else:
+                self.no_match.set(s.NO_MATCH.format(date=fd(day), amount=ks(amount)), "warning", s.NO_MATCH_CHECK)
         self._mark_selected()
         if focus and self.result_cards:
             self.result_cards[0].setFocus()

@@ -145,7 +145,7 @@ From the start date on, the normal rules apply again.
 
 ### 3.8 Forfeit
 
-- An item can be forfeited **one year** after the loan's current start date: `add_months(start, 12)`.
+- The forfeit date is **one year** after the loan's current start date: `add_months(start, 12)`. The item can be forfeited from the **day after** it (see 10.5).
 - Renewals and partial payments move the start date, so they also move the forfeit date.
 - Forfeiting is **never automatic**. Reports and Admin list loans close to or past their forfeit date, and the boss marks them Forfeited in Admin.
 
@@ -479,15 +479,23 @@ The interface must feel modern, calm and very easy to use at a busy counter.
 6. **Admin, password, audit log, backup and restore.**
 7. **Polish and packaging.** Check every screen at 1280×800, do keyboard-only testing, write the README, and add the PyInstaller spec with Windows build steps.
 
-## 10. Assumptions to confirm with the shop
+## 10. Decisions from the shop
 
-Build these exactly as written, but keep each one easy to change:
+The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactly as written, but keep each one easy to change:
 
-1. A partial payment also restarts the 1-year forfeit clock. This is controlled by the `partial_resets_forfeit` setting, default on.
+1. A partial payment also restarts the 1-year forfeit clock. This is controlled by the `partial_resets_forfeit` setting, which stays **on**.
    - Decided: the clock is stored in `loans.forfeit_from_date`, and the forfeit date is `add_months(forfeit_from_date, 12)`.
    - A new loan sets it to the pawn date. A renewal **always** moves it to the new start date. A partial payment moves it to the new start date **only when** `partial_resets_forfeit` is on.
    - With the setting on, `forfeit_from_date` always equals `current_start_date`, so 3.8 holds as written.
-2. A partial payment made while paid ahead keeps the paid-ahead start date instead of moving it to today.
+2. A partial payment made while paid ahead keeps the paid-ahead start date instead of moving it to today. Confirmed: keep.
 3. After a partial payment, the rate is picked from the rate settings in force on that day.
-4. Write-job numbers restart at 1 each day.
-5. Decided: an item can be forfeited **on** its forfeit date, not only from the day after. "Past the 1-year date" includes loans whose forfeit date is today.
+4. Write-job (receipt) numbers restart at 1 each day. Confirmed: keep.
+5. Changed: an item can be forfeited only from the **day after** its forfeit date. Example: start 10 Nov 2026, forfeit date 10 Nov 2027, it can be marked forfeited from 11 Nov 2027.
+   - "Past the 1-year date" (Reports, and Admin → Forfeit items) lists the loans from that day on.
+   - A loan whose forfeit date is today is in "Forfeit in the next 30 days" ("Tomorrow"). That list shows the 1-year date and the day it can be forfeited from.
+   - (Before: on the forfeit date itself.)
+6. New: the go-live date. The shop starts fresh: only new loans go into the app. The 1,000+ loans already in the paper book stay on paper until they finish.
+   - Admin → Go-live date: the boss sets it on the first day. It is logged in the change log. It can't be after today, or after the pawn date of a loan already in the app.
+   - Counter: if the searched date is before it, show "This receipt is from before the app started on {go-live date}. Use the paper book."
+   - Night entry: receipt dates before it are blocked, with the message "This receipt is from before the app started. Keep it in the paper book." Admin can't move a loan's pawn date before it either.
+   - Reports (and its Excel file): a short note that the totals only include loans in the app.

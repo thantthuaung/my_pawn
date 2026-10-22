@@ -652,16 +652,18 @@ def test_mark_lost_receipt(repo):
     assert (entry.what, entry.old_value, entry.new_value) == ("lost_receipt", "0", "1")
 
 
-def test_forfeit_on_the_forfeit_date_not_before(repo):
-    loan = add_loan(repo, date(2025, 10, 22), 455_000)  # forfeit date 22 Oct 2026
+def test_forfeit_only_from_the_day_after_the_forfeit_date(repo):
+    loan = add_loan(repo, date(2025, 10, 21), 455_000)  # forfeit date 21 Oct 2026: today
+    assert loan.forfeitable_from == date(2026, 10, 22)
     assert repo.loans_past_forfeit(TODAY) == []
-    assert repo.loans_forfeit_soon(TODAY) == [loan]
-    with pytest.raises(InvalidInput):
+    assert repo.loans_forfeit_soon(TODAY) == [loan]  # from tomorrow
+    with pytest.raises(InvalidInput, match="cannot be forfeited until 2026-10-22"):
         repo.forfeit_loans([loan.id], today=TODAY)
 
-    on_the_day = date(2026, 10, 22)
-    assert repo.loans_past_forfeit(on_the_day) == [loan]
-    assert repo.forfeit_loans([loan.id], today=on_the_day) == 1
+    day_after = date(2026, 10, 22)
+    assert repo.loans_past_forfeit(day_after) == [loan]
+    assert repo.loans_forfeit_soon(day_after) == []
+    assert repo.forfeit_loans([loan.id], today=day_after) == 1
     loan = repo.get_loan(loan.id)
     assert loan.status is Status.FORFEITED
     assert repo.transactions_for_loan(loan.id)[-1].type is TxType.FORFEIT
@@ -669,9 +671,12 @@ def test_forfeit_on_the_forfeit_date_not_before(repo):
 
 
 def test_forfeit_soon_window(repo):
-    soon = add_loan(repo, date(2025, 11, 20), 100_000, code="B-01")  # forfeit 20 Nov 2026
-    add_loan(repo, date(2025, 11, 21), 100_000, code="B-02")  # 21 Nov: 31 days away
+    """The next 30 days: loans that can be forfeited from tomorrow to 30 days from now."""
+    soon = add_loan(repo, date(2025, 11, 19), 100_000, code="B-01")  # forfeit 19 Nov, from 20 Nov: 30 days
+    add_loan(repo, date(2025, 11, 20), 100_000, code="B-02")  # forfeit 20 Nov, from 21 Nov: 31 days
+    add_loan(repo, date(2025, 10, 20), 100_000, code="B-03")  # forfeit yesterday: already past
     assert repo.loans_forfeit_soon(TODAY) == [soon]
+    assert [loan.item_code for loan in repo.loans_past_forfeit(TODAY)] == ["B-03"]
 
 
 def test_set_rates_logs_and_affects_new_loans_only(repo):

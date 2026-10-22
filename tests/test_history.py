@@ -12,8 +12,9 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QLineEdit, QPla
 
 from helpers import PASSWORD, TODAY
 from pawnshop import backup, db, export
-from pawnshop.history import Change, EventKind, Receipt, day_events, filter_events, loan_events
+from pawnshop.history import Change, EventKind, Receipt, day_events, filter_events, loan_events, search_all_days
 from pawnshop.repo import NewLoan, Repo, Snapshot
+from pawnshop.ui import history as history_screen
 from pawnshop.ui import strings as s
 
 YESTERDAY = date(2026, 10, 20)
@@ -215,6 +216,50 @@ def test_search_by_name_or_item_code_and_filter_by_type(repo, clock):
     assert len(filter_events(events, None, "  ")) == len(events)
 
 
+# ------------------------------------------------------------ All days
+
+
+def at(event):
+    return event.at.strftime("%Y-%m-%d %H:%M")
+
+
+def test_all_days_finds_a_name_or_code_on_every_day_newest_first(repo, clock):
+    busy_day(repo, clock)
+    events, more = search_all_days(repo, "kyaw min")
+    assert not more
+    assert [(at(e), e.kind) for e in events] == [
+        ("2026-10-21 18:00", EventKind.ADMIN),
+        ("2026-10-21 15:30", EventKind.GIVEN_BACK),
+        ("2026-10-21 10:00", EventKind.RENEW),
+        ("2026-09-10 20:00", EventKind.NIGHT_ENTRY),  # the save it was in, with its other loans
+    ]
+    assert [(at(e), e.kind) for e in search_all_days(repo, "a-22")[0]] == [
+        ("2026-10-21 11:00", EventKind.REDEEM),
+        ("2026-10-21 09:05", EventKind.GIVEN_BACK),
+        ("2026-10-20 15:00", EventKind.RENEW),
+        ("2026-09-10 20:00", EventKind.NIGHT_ENTRY),
+    ]
+    assert search_all_days(repo, "  ") == ([], False)
+    assert search_all_days(repo, "nobody") == ([], False)
+
+
+def test_all_days_finds_names_and_codes_as_they_were_then(repo, clock):
+    kyaw, *_ = busy_day(repo, clock)
+    clock.at(TODAY, 21)
+    repo.update_loan(kyaw.id, {"customer_name": "U Kyaw Min Oo", "item_code": "B-99"}, "Wrong name and box")
+    assert [(at(e), e.kind) for e in search_all_days(repo, "B-99")[0]] == [("2026-10-21 21:00", EventKind.ADMIN)]
+    assert [e.kind for e in search_all_days(repo, "B-14")[0]] == [
+        EventKind.ADMIN, EventKind.GIVEN_BACK, EventKind.RENEW, EventKind.NIGHT_ENTRY,
+    ]
+
+
+def test_all_days_keeps_the_newest_when_there_are_too_many(repo, clock):
+    busy_day(repo, clock)
+    events, more = search_all_days(repo, "a", limit=3)
+    assert more and len(events) == 3
+    assert events == search_all_days(repo, "a")[0][:3]
+
+
 # ------------------------------------------------------------ Excel
 
 
@@ -396,6 +441,73 @@ def test_export_the_day_to_excel(shop, tmp_path, monkeypatch):
     assert [row[1] for row in rows if row[1] in ("Renew", "Redeem", "Night entry")] == ["Renew", "Redeem", "Night entry"]
     assert history.notice.isVisible() and history.notice.title.text() == "Exported to Excel"
     assert shop.repo.get_setting("export_folder") == str(tmp_path)
+
+
+def search_every_day(history, text):
+    history.scope.buttons[True].click()
+    QTest.keyClicks(history.search_input, text)
+    assert history.search_timer.isActive()  # waits until typing pauses
+    history.search_timer.timeout.emit()
+
+
+def test_all_days_on_the_screen_has_dates_newest_first(shop):
+    kyaw, zaw, clock = shop_day(shop)
+    history = open_history(shop)
+    history.scope.buttons[True].click()
+    assert history.date_text.text() == "Every day" and history.day_title.text() == "Search every day"
+    assert history.empty.text() == "Type a name or item code to search every day."
+    assert not history.export_button.isEnabled()
+    search_every_day(history, "kyaw")
+    rows = table_rows(history.search_table)
+    assert [row.event.kind for row in rows] == [EventKind.RENEW, EventKind.NIGHT_ENTRY]
+    assert "21 Oct 2026 · 10:30 AM" in [label.text() for label in rows[0].findChildren(QLabel)]
+    assert "10 Sep 2026 · 8:00 PM" in [label.text() for label in rows[1].findChildren(QLabel)]
+    assert history.search_table.isVisible() and not history.table.isVisible()
+    assert history.filters.buttons[None].text() == "All (2)" and history.export_button.isEnabled()
+
+    QTest.mouseClick(rows[0], Qt.MouseButton.LeftButton)  # a row opens the loan, as on one day
+    shop.settle()
+    assert history.loan_title.text() == "U Kyaw Min · B-14"
+    assert history.back_button.text() == "Back to the search"
+    history.back_button.click()
+    assert history.all_days and len(table_rows(history.search_table)) == 2
+
+    history.set_day(TODAY)  # Change date: that one day again
+    assert not history.all_days and history.scope.current() is False
+    assert history.table.isVisible() and not history.search_table.isVisible()
+
+
+def test_all_days_says_when_it_shows_only_the_newest(shop, monkeypatch):
+    shop_day(shop)
+    real = history_screen.search_all_days
+    monkeypatch.setattr(history_screen, "search_all_days", lambda repo, text: real(repo, text, limit=1))
+    history = open_history(shop)
+    search_every_day(history, "B-1")
+    assert len(table_rows(history.search_table)) == 1
+    assert history.more_note.isVisible()
+    assert history.more_note.text() == "Showing the newest 200. Type more of the name or item code to find fewer."
+
+
+def test_all_days_never_changes_a_record_and_exports_what_it_found(shop, tmp_path, monkeypatch):
+    shop_day(shop)
+    history = open_history(shop)
+    before = shop.repo.conn.total_changes
+    search_every_day(history, "zaw")
+    history.filters.buttons[EventKind.REDEEM].click()
+    assert shop.repo.conn.total_changes == before
+    path = tmp_path / "found.xlsx"
+    asked = []
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName",
+        staticmethod(lambda parent, title, suggested, kind: asked.append(suggested) or (str(path), "")),
+    )
+    history.export_button.click()
+    assert asked[0].endswith("pawnshop_history_all_days_2026-10-21.xlsx")
+    sheet = load_workbook(path)["History"]
+    assert sheet["A1"].value == "Pawn shop history · every day · “zaw”"
+    rows = [row for row in sheet.iter_rows() if row[1].value in ("Redeem", "Night entry")]
+    assert [row[1].value for row in rows] == ["Redeem", "Night entry"]  # all it found, newest first
+    assert rows[0][0].value == datetime(2026, 10, 21, 11, 0) and rows[0][0].number_format == "d mmm yyyy h:mm AM/PM"
 
 
 def test_keyboard_opens_a_row(shop):

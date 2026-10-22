@@ -65,7 +65,8 @@ log = logging.getLogger("pawnshop")
 MAX_MATCHES = 8  # loan cards shown for a search
 LOG_PAGE = 100  # change-log rows shown at a time
 LOG_COLUMNS = [(172, 0), (120, 11), (112, 0), (160, 15), (160, 15)]
-DATE_FIELDS, AMOUNT_FIELDS, RATE_FIELDS = s.DATE_FIELDS, s.AMOUNT_FIELDS, s.RATE_FIELDS
+AMOUNT_FIELDS, RATE_FIELDS = s.AMOUNT_FIELDS, s.RATE_FIELDS
+DATE_FIELDS = s.DATE_FIELDS - {"go_live_date"}  # the loan's own dates
 
 
 def _text_box(placeholder: str = "") -> QLineEdit:
@@ -482,7 +483,12 @@ class EditSection(QWidget):
         self.rate_hint.setVisible(bool(amount))
         start = self._date(self.forfeit_from_input)
         if isinstance(start, date):
-            self.forfeit_hint.setText(s.FORFEIT_DATE_HINT.format(date=calc.format_date(calc.forfeit_date(start))))
+            self.forfeit_hint.setText(
+                s.FORFEIT_DATE_HINT.format(
+                    date=calc.format_date(calc.forfeit_date(start)),
+                    from_day=calc.format_date(calc.can_forfeit_from(start)),
+                )
+            )
         self.forfeit_hint.setVisible(isinstance(start, date))
         _messages(self.error, self.saved)
 
@@ -500,6 +506,9 @@ class EditSection(QWidget):
             value = changes.get(key, "ok")
             if value == "invalid" or (value is None and key != "done_date"):
                 return s.DATE_NEEDED.format(field=f[key])
+        go_live = self.store.repo.go_live_date()
+        if "pawn_date" in changes and go_live and changes["pawn_date"] < go_live:
+            return s.BEFORE_GO_LIVE_ENTRY
         status = self.status_row.current()
         done_date = self._date(self.done_date_input)
         if status is Status.DONE and done_date is None:
@@ -680,14 +689,11 @@ class ForfeitSection(QWidget):
         loans = self.store.repo.loans_past_forfeit(today)
         self.rows = []
         for loan in loans:
-            days = (today - loan.forfeit_date).days
-            if days:
-                detail = s.FORFEIT_DETAIL.format(
-                    amount=calc.format_ks(loan.current_amount), date=calc.format_date(loan.forfeit_date),
-                    ago=f"{days} {'day' if days == 1 else 'days'} ago",
-                )
-            else:
-                detail = s.FORFEIT_DETAIL_TODAY.format(amount=calc.format_ks(loan.current_amount))
+            days = (today - loan.forfeit_date).days  # at least 1: forfeiting starts the day after
+            detail = s.FORFEIT_DETAIL.format(
+                amount=calc.format_ks(loan.current_amount), date=calc.format_date(loan.forfeit_date),
+                ago=f"{days} {'day' if days == 1 else 'days'} ago",
+            )
             row = CheckRow(loan, detail)  # unticked: the boss ticks each item to forfeit
             row.toggled.connect(self._ticked)
             self.rows.append(row)
@@ -806,6 +812,69 @@ class RatesSection(QWidget):
             set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
             return
         set_message(self.saved, s.RATES_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
+
+
+class GoLiveSection(QWidget):
+    """The first day the shop used the app (spec 10.6). Set on that day; logged."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.GO_LIVE_TITLE, s.GO_LIVE_HINT)
+        card.body.setSpacing(16)
+        line, column = _column(420)
+        column.setSpacing(14)
+        self.now = message("", "info")
+        column.addWidget(self.now)
+        self.date_input = DateInput(None, today=self.store.today)
+        column.addLayout(field(s.GO_LIVE_FIELD, self.date_input))
+        self.error = message("", "danger")
+        self.saved = message("", "success")
+        _messages(self.error, self.saved)
+        column.addWidget(self.error)
+        column.addWidget(self.saved)
+        card.body.addLayout(line)
+        self.save_button = button(s.SAVE_GO_LIVE, "primary")
+        self.save_button.setProperty("variant", "tall")
+        card.body.addWidget(self.save_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(card)
+        self.date_input.edit.textEdited.connect(lambda _: _messages(self.error, self.saved))
+        self.date_input.submitted.connect(self.save)
+        self.save_button.clicked.connect(self.save)
+
+    def refresh(self) -> None:
+        go_live = self.store.repo.go_live_date()
+        if go_live:
+            set_message(self.now, s.GO_LIVE_NOW.format(date=calc.format_date(go_live)), "info")
+        else:
+            set_message(self.now, s.GO_LIVE_NOT_SET, "warning")
+        self.date_input.set_value(go_live or self.store.today())
+        _messages(self.error, self.saved)
+
+    def save(self) -> None:
+        day, today = self.date_input.value(), self.store.today()
+        earliest = self.store.repo.earliest_pawn_date()
+        if day is None:
+            problem = s.ENTER_DATE
+        elif day > today:
+            problem = s.GO_LIVE_FUTURE.format(today=calc.format_date(today))
+        elif earliest is not None and day > earliest:
+            problem = s.GO_LIVE_AFTER_LOANS.format(date=calc.format_date(earliest))
+        else:
+            problem = None
+        if problem:
+            set_message(self.error, problem, "danger")
+            self.date_input.setFocus()
+            return
+        try:
+            changed = self.store.set_go_live_date(day, s.GO_LIVE_REASON)
+        except RepoError as error:
+            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.refresh()
+        set_message(self.saved, s.GO_LIVE_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
 
 
 class PasswordSection(QWidget):
@@ -1088,12 +1157,13 @@ class AdminScreen(QWidget):
         self.lost = LostSection(store)
         self.forfeit = ForfeitSection(store)
         self.rates = RatesSection(store)
+        self.go_live = GoLiveSection(store)
         self.password = PasswordSection(store)
         self.backup = BackupSection(store)
         self.change_log = LogSection(store)
         self.sections: dict[str, QWidget] = {
             "edit": self.edit, "lost": self.lost, "forfeit": self.forfeit, "rates": self.rates,
-            "password": self.password, "backup": self.backup, "log": self.change_log,
+            "golive": self.go_live, "password": self.password, "backup": self.backup, "log": self.change_log,
         }
         # Only the chosen section is shown; hidden ones take no room, so the page
         # is only as tall as the section on screen.

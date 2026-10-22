@@ -383,6 +383,27 @@ def test_forfeit_the_ticked_items_after_a_check(shop):
     assert admin.menu["forfeit"].badge.text() == "1"
 
 
+def test_forfeit_items_start_the_day_after_the_1_year_date(shop):
+    """Spec 10.5: a loan whose 1-year date is today can be forfeited from tomorrow."""
+    due_today = shop.add_loan(date(2025, 10, 21), 120_000, code="B-08", name="Ko Ko")
+    yesterday = shop.add_loan(date(2025, 10, 20), 90_000, code="B-09", name="Ma Ma")
+    forfeit = open_admin(shop, "forfeit").forfeit
+    assert [row.loan_id for row in forfeit.rows] == [yesterday.id]
+    assert "90,000 Ks · 1-year date was 20 Oct 2026 (1 day ago)" in visible_texts(forfeit)
+    shop.set_today(date(2026, 10, 22))
+    forfeit.refresh()
+    assert [row.loan_id for row in forfeit.rows] == [yesterday.id, due_today.id]
+
+
+def test_edit_shows_when_the_item_can_be_forfeited(shop):
+    loan = shop.add_loan(date(2026, 11, 10), 455_000, code="C-07", name="Daw Hnin Wai")
+    edit = open_admin(shop, "edit").edit
+    edit.search.input.setText("C-07")
+    edit.search.search()
+    shop.settle()
+    assert edit.forfeit_hint.text() == "1-year date: 10 Nov 2027 · can be forfeited from 11 Nov 2027"
+
+
 def test_nothing_to_forfeit(shop):
     forfeit = open_admin(shop, "forfeit").forfeit
     assert forfeit.empty.isVisible() and not forfeit.forfeit_button.isVisible()

@@ -352,10 +352,19 @@ def test_money_must_be_int(amount):
 # ================================================ Extra: forfeit
 
 
-def test_can_forfeit_from_the_forfeit_date():
+def test_can_forfeit_only_from_the_day_after_the_forfeit_date():
+    """Spec 10.5: start 10 Nov 2026, forfeit date 10 Nov 2027, forfeited from 11 Nov 2027."""
     start = date(2026, 11, 10)
+    assert calc.forfeit_date(start) == date(2027, 11, 10)
+    assert calc.can_forfeit_from(start) == date(2027, 11, 11)
     assert not calc.can_forfeit(start, date(2027, 11, 9))
-    assert calc.can_forfeit(start, date(2027, 11, 10))
+    assert not calc.can_forfeit(start, date(2027, 11, 10))  # on the forfeit date: not yet
+    assert calc.can_forfeit(start, date(2027, 11, 11))
+
+
+def test_can_forfeit_from_after_a_month_end_forfeit_date():
+    assert calc.can_forfeit_from(date(2027, 2, 28)) == date(2028, 2, 29)  # forfeit date 28 Feb 2028
+    assert calc.can_forfeit_from(date(2026, 12, 31)) == date(2028, 1, 1)
 
 
 # ================================================ Extra: display

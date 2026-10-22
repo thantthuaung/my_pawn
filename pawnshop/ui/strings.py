@@ -120,7 +120,7 @@ CHIP_LOST = "Receipt lost"
 
 # ------------------------------------------------------------ loan summary
 
-FORFEITS = "Forfeits {date}"
+FORFEITS = "Forfeits after {date}"  # the 1-year date; it can be forfeited from the day after
 CLOSED = "Closed {date}"
 TILE_ORIGINAL = "Original"
 TILE_CURRENT = "Current amount"
@@ -359,11 +359,11 @@ PAYMENT_COLUMNS = ("Type", "Customer", "Item code", "Interest", "Rounding", "Loa
 NO_PAYMENTS = "No payments on this day."
 NO_PAYMENTS_OF_TYPE = "No {type} payments on this day."
 FORFEIT_SOON_TITLE = "Forfeit in the next 30 days"
-FORFEIT_SOON_HINT = "These reach their 1-year date soon."
+FORFEIT_SOON_HINT = "These pass their 1-year date soon."
 PAST_FORFEIT_TITLE = "Past the 1-year date"
 PAST_FORFEIT_HINT = "These items now belong to the shop."
 MARK_IN_ADMIN = "Mark them in Admin"
-NO_FORFEIT_SOON = "Nothing reaches its 1-year date in the next 30 days."
+NO_FORFEIT_SOON = "Nothing can be forfeited in the next 30 days."
 NO_PAST_FORFEIT = "Nothing is past its 1-year date."
 FORFEIT_FROM_TODAY = "The two forfeit lists are counted from today, {today}, whatever day the report is for."
 EXPORT_TITLE = "Export to Excel"
@@ -420,18 +420,17 @@ def new_loans_detail(n: int) -> str:
     return f"{loans_count(n)} from night entry" if n else "No new loans on this day"
 
 
-def forfeit_soon_detail(amount: int, counting_from: date, forfeit: date) -> str:
-    """250,000 Ks · counting from 2 Nov 2025 · forfeits 2 Nov 2026"""
+def forfeit_soon_detail(amount: int, forfeit: date, forfeitable_from: date) -> str:
+    """250,000 Ks · 1-year date 2 Nov 2026 · can be forfeited from 3 Nov 2026"""
     return (
-        f"{calc.format_ks(amount)} Ks · counting from {calc.format_date(counting_from)}"
-        f" · forfeits {calc.format_date(forfeit)}"
+        f"{calc.format_ks(amount)} Ks · 1-year date {calc.format_date(forfeit)}"
+        f" · can be forfeited from {calc.format_date(forfeitable_from)}"
     )
 
 
-def past_forfeit_detail(amount: int, forfeit: date, today: date) -> str:
+def past_forfeit_detail(amount: int, forfeit: date) -> str:
     """120,000 Ks · 1-year date was 3 Oct 2026"""
-    was = "is today" if forfeit == today else f"was {calc.format_date(forfeit)}"
-    return f"{calc.format_ks(amount)} Ks · 1-year date {was}"
+    return f"{calc.format_ks(amount)} Ks · 1-year date was {calc.format_date(forfeit)}"
 
 
 def days_until(days: int) -> str:
@@ -440,9 +439,7 @@ def days_until(days: int) -> str:
 
 
 def days_past(days: int) -> str:
-    """18 days past"""
-    if days == 0:
-        return "Today"
+    """18 days past (the 1-year date; at least 1, as forfeiting starts the day after)"""
     return "1 day past" if days == 1 else f"{days} days past"
 
 
@@ -464,7 +461,9 @@ XL_PAYMENT_COLUMNS = (
 XL_TOTAL = "Total"
 XL_NEW_LOANS = "New loans entered"
 XL_NEW_LOAN_COLUMNS = ("Item code", "Name", "Address", "Description", "Amount")
-XL_FORFEIT_SOON_COLUMNS = ("Name", "Item code", "Current amount", "Counting from", "1-year date", "Days left")
+XL_FORFEIT_SOON_COLUMNS = (
+    "Name", "Item code", "Current amount", "Counting from", "1-year date", "Can be forfeited from", "Days left",
+)
 XL_PAST_FORFEIT_COLUMNS = ("Name", "Item code", "Current amount", "Counting from", "1-year date", "Days past")
 XL_NOTHING = "None"
 XL_LOAN_COLUMNS = (
@@ -512,6 +511,7 @@ ADMIN_SECTIONS = {
     "lost": ("Lost receipt", "Mark it and add a note"),
     "forfeit": ("Forfeit items", "Past the 1-year date"),
     "rates": ("Rates", "For new loans"),
+    "golive": ("Go-live date", "When the app started"),
     "password": ("Password", "Change it"),
     "backup": ("Backup", "Save or restore records"),
     "log": ("Change log", "Every admin change"),
@@ -542,7 +542,7 @@ EDIT_FIELDS = {
 }
 FIRST_LINE_HINT = "The Counter finds the loan by these two. Change them only if they were typed wrong."
 RATE_HINT = "The rate settings give {rate} for {amount}."
-FORFEIT_DATE_HINT = "1-year date: {date}"
+FORFEIT_DATE_HINT = "1-year date: {date} · can be forfeited from {from_day}"
 NO, YES = "No", "Yes"
 DONE_DATE_EMPTY = "Only for Done loans"
 REASON_LABEL = "Reason for this change (required)"
@@ -574,7 +574,6 @@ ALREADY_LOST = "This receipt is already marked as lost. Note: {note}"
 FORFEIT_TITLE = "Forfeit items"
 FORFEIT_HINT = "These loans are past their 1-year date. Once forfeited, the item belongs to the shop."
 FORFEIT_DETAIL = "{amount} Ks · 1-year date was {date} ({ago})"
-FORFEIT_DETAIL_TODAY = "{amount} Ks · 1-year date is today"
 PAST_DATE = "Past date"
 NOTHING_TO_FORFEIT = "Nothing is past its 1-year date."
 TICK_ITEMS = "Tick the items to forfeit"
@@ -595,6 +594,32 @@ ROUNDING_TEXT = (
 )
 SAVE_RATES = "Save rates"
 RATES_SAVED = "Saved. New loans use these rates from now on."
+
+# The go-live date (spec 10.6): loans from before it stay in the paper book.
+GO_LIVE_TITLE = "Go-live date"
+GO_LIVE_HINT = (
+    "The first day the shop used the app. Loans from before it stay in the paper book until "
+    "they finish: the Counter sends those receipts to the book, and Night entry won't take them."
+)
+GO_LIVE_NOW = "The app started on {date}."
+GO_LIVE_NOT_SET = "Not set yet. Set it on the first day the shop uses the app."
+GO_LIVE_FIELD = "First day in the app"
+SAVE_GO_LIVE = "Save go-live date"
+GO_LIVE_SAVED = "Saved. It is in the change log."
+GO_LIVE_FUTURE = "The go-live date can't be after today, {today}."
+GO_LIVE_AFTER_LOANS = "The app already has a loan from {date}, so the go-live date can't be later than that."
+GO_LIVE_REASON = "Set in Admin"
+BEFORE_GO_LIVE_COUNTER = "This receipt is from before the app started on {date}. Use the paper book."
+BEFORE_GO_LIVE_ENTRY = "This receipt is from before the app started. Keep it in the paper book."
+SAVE_BEFORE_GO_LIVE = (
+    "{code} is from before the app started on {date}. Remove it from the list and keep it in the paper book."
+)
+
+
+def app_only_note(go_live: date | None) -> str:
+    """Reports: the totals are the app's only, not the paper book's."""
+    started = f", which started on {calc.format_date(go_live)}" if go_live else ""
+    return f"Totals only include loans in the app{started}. Loans still in the paper book are not counted."
 RATES_REASON = "Changed in Admin"
 RATE_NOT_NUMBER = "Type each rate as a number more than 0, e.g. 3 or 2.5."
 THRESHOLD_NOT_AMOUNT = "Type the amount where the rate changes, e.g. 2,000,000."
@@ -663,6 +688,7 @@ LOG_WHAT = {
     "partial_resets_forfeit": "Partial payment restarts 1-year date",
     "password": "Password",
     "restore": "Restored from backup",
+    "go_live_date": "Go-live date",
 }
 
 
@@ -699,7 +725,7 @@ def moment_text(moment: datetime) -> str:
 
 
 # How the change log shows a field's value (Admin's Change log and History).
-DATE_FIELDS = {"pawn_date", "current_start_date", "forfeit_from_date", "done_date"}
+DATE_FIELDS = {"pawn_date", "current_start_date", "forfeit_from_date", "done_date", "go_live_date"}
 AMOUNT_FIELDS = {"original_amount", "current_amount", "rate_threshold"}
 RATE_FIELDS = {"current_rate", "rate_low", "rate_high"}
 
@@ -762,6 +788,15 @@ HISTORY_AS_THEN = f"{HISTORY_NAMES_AS_THEN} Click a row to see that loan's whole
 NO_EVENTS = "Nothing happened on this day."
 NO_EVENTS_MATCH = "Nothing on this day matches."
 BACK_TO_DAY = "Back to {date}"
+BACK_TO_SEARCH = "Back to the search"
+ONE_DAY = "One day"
+ALL_DAYS = "All days"
+HISTORY_EVERY_DAY = "Every day"
+HISTORY_SEARCH_ALL = "Search every day"
+SEARCH_ALL_EMPTY = "Type a name or item code to search every day."
+NOTHING_FOUND = "Nothing found on any day."
+SEARCH_MORE = "Showing the newest {n}. Type more of the name or item code to find fewer."
+XL_HISTORY_SEARCH_TITLE = "Pawn shop history · every day · “{text}”"
 LOAN_HISTORY_HINT = "Everything that happened to this loan, oldest first, on every day."
 HISTORY_LOAN_DETAIL = "First line {line} · {address}"
 HISTORY_LOAN_NOW = " · {amount} Ks now"
@@ -812,6 +847,11 @@ def receipt_day(receipt_day: date, day: date) -> str:
 def history_file_name(day: date, sample: bool) -> str:
     """pawnshop_history_2026-10-21.xlsx"""
     return f"pawnshop_{'SAMPLE_' if sample else ''}history_{day.isoformat()}.xlsx"
+
+
+def history_search_file_name(today: date, sample: bool) -> str:
+    """All days: pawnshop_history_all_days_2026-10-21.xlsx"""
+    return f"pawnshop_{'SAMPLE_' if sample else ''}history_all_days_{today.isoformat()}.xlsx"
 
 
 # ------------------------------------------------------------ boss screen

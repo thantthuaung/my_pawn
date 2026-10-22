@@ -132,6 +132,62 @@ def day_events(repo: Repo, day: date) -> list[Event]:
     return _in_time_order(events)
 
 
+SEARCH_LIMIT = 200  # All days: the newest this many events
+
+
+def search_all_days(repo: Repo, text: str, limit: int = SEARCH_LIMIT) -> tuple[list[Event], bool]:
+    """All days: the events whose name or item code (as it was then) contains `text`,
+    newest first. The same events each day's history finds. The second value is
+    True when there were more than `limit`, and only the newest were returned."""
+    found: list[Event] = []
+    for day in _days_matching(repo, text):  # newest first
+        found += reversed(filter_events(day_events(repo, day), None, text))
+        if len(found) > limit:
+            return found[:limit], True
+    return found, False
+
+
+def _days_matching(repo: Repo, text: str) -> list[date]:
+    """The days that may have a matching event, newest first (each is checked again
+    by filter_events, so a day too many costs time, never a wrong result)."""
+    needle = _folded(text)
+    if not needle:
+        return []
+
+    def hit(*values: str | None) -> bool:
+        return any(value and needle in _folded(value) for value in values)
+
+    conn, days, loans = repo.conn, set(), set()
+    for row in conn.execute(
+        "SELECT loan_id, type, business_date, created_at, snap_customer_name, snap_item_code FROM transactions"
+    ):
+        if hit(row["snap_customer_name"], row["snap_item_code"]):
+            loans.add(row["loan_id"])
+            days.add(row["created_at"][:10] if row["type"] == "pawn" else row["business_date"])
+    for row in conn.execute(
+        """
+        SELECT w.given_back_at, t.snap_customer_name, t.snap_item_code
+        FROM write_jobs w JOIN transactions t ON t.id = w.transaction_id
+        WHERE w.given_back_at IS NOT NULL AND w.close_reason IS NULL
+        """
+    ):
+        if hit(row["snap_customer_name"], row["snap_item_code"]):
+            days.add(row["given_back_at"][:10])
+    # Admin changes: of loans whose name or code matches now, at a payment, or before or after an edit.
+    for row in conn.execute("SELECT id, customer_name, item_code FROM loans"):
+        if hit(row["customer_name"], row["item_code"]):
+            loans.add(row["id"])
+    for row in conn.execute(
+        "SELECT loan_id, old_value, new_value FROM audit_log WHERE what IN ('customer_name', 'item_code')"
+    ):
+        if hit(row["old_value"], row["new_value"]):
+            loans.add(row["loan_id"])
+    for row in conn.execute("SELECT loan_id, at FROM audit_log WHERE loan_id IS NOT NULL"):
+        if row["loan_id"] in loans:
+            days.add(row["at"][:10])
+    return sorted((date.fromisoformat(day) for day in days), reverse=True)
+
+
 def loan_events(repo: Repo, loan_id: int) -> list[Event]:
     """One loan's whole story, oldest first: pawned, every payment, receipts given back, Admin changes."""
     conn = repo.conn

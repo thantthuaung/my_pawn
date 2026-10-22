@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, 
 
 from pawnshop import calc, night_draft
 from pawnshop.calc import RateBand
-from pawnshop.repo import ItemCodeInUse, NewLoan, RepoError
+from pawnshop.repo import BeforeGoLive, ItemCodeInUse, NewLoan, RepoError
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
@@ -153,10 +153,18 @@ class NightEntryScreen(QWidget):
         return box
 
     def _check_date(self) -> None:
-        """A warning, not a block: receipts are usually from today, or from last
-        night when they are typed in after midnight."""
+        """Not today or yesterday: a warning, not a block (receipts are usually from today,
+        or from last night when typed in after midnight). Before the go-live date: Add
+        refuses it, and it says so here at once."""
         day, today = self.date_input.value(), self.store.today()
-        self.date_warning.setVisible(day is not None and day not in (today, today - timedelta(days=1)))
+        before = self._before_go_live(day)
+        self.date_warning.setText(s.BEFORE_GO_LIVE_ENTRY if before else s.DATE_NOT_TODAY)
+        self.date_warning.setVisible(before or (day is not None and day not in (today, today - timedelta(days=1))))
+
+    def _before_go_live(self, day: date | None) -> bool:
+        """A receipt from before the app started stays in the paper book (spec 10.6)."""
+        go_live = self.store.repo.go_live_date()
+        return day is not None and go_live is not None and day < go_live
 
     def _code_edited(self, text: str) -> None:
         """Box codes in capitals as they are typed, and a warning at once if one is taken."""
@@ -225,6 +233,9 @@ class NightEntryScreen(QWidget):
             return
         if day > self.store.today():
             self._form_problem(s.DATE_IN_FUTURE.format(today=calc.format_date(self.store.today())), self.date_input)
+            return
+        if self._before_go_live(day):
+            self._form_problem(s.BEFORE_GO_LIVE_ENTRY, self.date_input)
             return
         problem = self._code_problem(texts["code"])
         if problem:
@@ -352,6 +363,10 @@ class NightEntryScreen(QWidget):
             self.store.add_loans(self.entries)
         except ItemCodeInUse as error:
             set_message(self.list_error, s.SAVE_CODE_IN_USE.format(code=error.item_code), "danger")
+            return
+        except BeforeGoLive as error:  # e.g. a list restored from before the go-live date was set
+            text = s.SAVE_BEFORE_GO_LIVE.format(code=error.item_code, date=calc.format_date(error.go_live))
+            set_message(self.list_error, text, "danger")
             return
         except RepoError as error:
             set_message(self.list_error, s.SAVE_FAILED.format(reason=error), "danger")

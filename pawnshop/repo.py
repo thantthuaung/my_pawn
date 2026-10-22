@@ -21,7 +21,8 @@ from pawnshop import calc
 from pawnshop.db import transaction
 
 SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
-_PROTECTED_SETTINGS = {"password_hash", "password_salt", "schema_version", SAMPLE_MARKER}
+GO_LIVE = "go_live_date"  # the first day the shop used the app (spec 10.6)
+_PROTECTED_SETTINGS = {"password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE}
 # About this computer, not Admin changes, so saved without a change-log row.
 REMEMBERED_SETTINGS = {"export_folder", "last_backup_at", "last_backup_file"}
 # A restore brings back the records, but these stay as they were on this computer.
@@ -79,6 +80,15 @@ class ReceiptWithBoss(RepoError):
         self.job = job
 
 
+class BeforeGoLive(RepoError):
+    """A receipt from before the app started: it stays in the paper book (spec 10.6)."""
+
+    def __init__(self, item_code: str, go_live: date):
+        super().__init__(f"{item_code} is from before the app started on {go_live}")
+        self.item_code = item_code
+        self.go_live = go_live
+
+
 class LineState(StrEnum):
     WRITTEN = "written"
     WAITING = "waiting"  # with the boss
@@ -124,6 +134,11 @@ class Loan:
     @property
     def forfeit_date(self) -> date:
         return calc.forfeit_date(self.forfeit_from_date)
+
+    @property
+    def forfeitable_from(self) -> date:
+        """The day after the forfeit date (spec 10.5)."""
+        return calc.can_forfeit_from(self.forfeit_from_date)
 
 
 @dataclass(frozen=True)
@@ -499,6 +514,34 @@ class Repo:
                     self._put_setting(key, value)
             self._audit(None, "restore", None, source, reason)
 
+    # ------------------------------------------------------------ go-live
+
+    def go_live_date(self) -> date | None:
+        """The first day the shop used the app, or None before Admin sets it (spec 10.6)."""
+        value = self.get_setting(GO_LIVE)
+        return date.fromisoformat(value) if value else None
+
+    def earliest_pawn_date(self) -> date | None:
+        row = self.conn.execute("SELECT MIN(pawn_date) FROM loans").fetchone()
+        return date.fromisoformat(row[0]) if row[0] else None
+
+    def set_go_live_date(self, day: date, *, today: date, reason: str) -> bool:
+        """Set it in Admin, logged. Not after today, nor after a loan already in the app
+        (receipts from before it stay in the paper book). False if it did not change."""
+        _date("go_live_date", day)
+        if day > today:
+            raise InvalidInput("the go-live date can't be after today")
+        with transaction(self.conn):
+            earliest = self.earliest_pawn_date()
+            if earliest is not None and day > earliest:
+                raise InvalidInput(f"the app already has a loan from {earliest}")
+            return self._put_setting_logged(GO_LIVE, day.isoformat(), reason)
+
+    def _check_after_go_live(self, item_code: str, pawn_date: str) -> None:
+        go_live = self.go_live_date()
+        if go_live is not None and date.fromisoformat(pawn_date) < go_live:
+            raise BeforeGoLive(item_code, go_live)
+
     def rate_settings(self) -> calc.RateSettings:
         return calc.RateSettings(
             rate_low=Decimal(self.get_setting("rate_low")),
@@ -579,16 +622,17 @@ class Repo:
         )
 
     def loans_past_forfeit(self, today: date) -> list[Loan]:
-        """Active loans on or after their forfeit date (spec 10.5)."""
+        """Active loans past their forfeit date, so they can be forfeited (spec 10.5)."""
         loans = [
             loan for loan in self.active_loans() if calc.can_forfeit(loan.forfeit_from_date, today)
         ]
         return sorted(loans, key=lambda loan: (loan.forfeit_date, loan.id))
 
     def loans_forfeit_soon(self, today: date, within_days: int = 30) -> list[Loan]:
-        """Active loans whose forfeit date is after today and within `within_days`."""
+        """Active loans that cannot be forfeited yet but can within `within_days`
+        (a forfeit date of today: from tomorrow)."""
         last = today + timedelta(days=within_days)
-        loans = [loan for loan in self.active_loans() if today < loan.forfeit_date <= last]
+        loans = [loan for loan in self.active_loans() if today < loan.forfeitable_from <= last]
         return sorted(loans, key=lambda loan: (loan.forfeit_date, loan.id))
 
     # ------------------------------------------------- reading transactions
@@ -670,6 +714,8 @@ class Repo:
         ]
         if not cleaned:
             raise InvalidInput("there are no loans to save")
+        for loan in cleaned:
+            self._check_after_go_live(loan["item_code"], loan["pawn_date"])
         codes = [c["item_code"] for c in cleaned]
         for code in codes:
             if codes.count(code) > 1:
@@ -1007,6 +1053,8 @@ class Repo:
             changed = {f: v for f, v in new_values.items() if v != row[f]}
             if not changed:
                 return 0
+            if "pawn_date" in changed:
+                self._check_after_go_live(changed.get("item_code", row["item_code"]), changed["pawn_date"])
             code = changed.get("item_code", row["item_code"])
             status = changed.get("status", row["status"])
             if status == Status.ACTIVE and ("item_code" in changed or "status" in changed):
@@ -1043,7 +1091,7 @@ class Repo:
                 loan = self._active_loan(loan_id)
                 if not calc.can_forfeit(loan.forfeit_from_date, today):
                     raise InvalidInput(
-                        f"{loan.item_code} cannot be forfeited before {loan.forfeit_date}"
+                        f"{loan.item_code} cannot be forfeited until {loan.forfeitable_from}"
                     )
                 self._insert_transaction(loan_id, TxType.FORFEIT, today, note=reason)
                 self._write_loan(loan_id, _convert({"status": Status.FORFEITED}))

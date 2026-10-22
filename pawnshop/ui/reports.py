@@ -111,6 +111,8 @@ class ReportsScreen(QWidget):
         self.notice.body.linkActivated.connect(self._open_export)
         page.addWidget(self.notice)
         page.addLayout(self._build_tiles())
+        self.app_only_note = label("", "secondary", wrap=True)  # not the paper book (spec 10.6)
+        page.addWidget(self.app_only_note)
         page.addWidget(self._build_payments())
         self.forfeit_note = label("", "secondary", wrap=True)
         page.addWidget(self.forfeit_note)
@@ -211,6 +213,7 @@ class ReportsScreen(QWidget):
         )
         self.total_tile.set(totals.total, s.TILE_TOTAL_DETAIL)
         self.new_loans_tile.set(report.new_loans_total, s.new_loans_detail(len(report.new_loans)))
+        self.app_only_note.setText(s.app_only_note(report.go_live))
         self.payments_title.setText(
             s.PAYMENTS_TODAY if self.day == today else s.PAYMENTS_ON.format(date=calc.format_date(self.day))
         )
@@ -276,10 +279,10 @@ class ReportsScreen(QWidget):
             texts.setSpacing(2)
             texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
             if soon:
-                detail = s.forfeit_soon_detail(loan.current_amount, loan.forfeit_from_date, loan.forfeit_date)
-                chip = Chip(s.days_until((loan.forfeit_date - today).days), "warning", "medium")
+                detail = s.forfeit_soon_detail(loan.current_amount, loan.forfeit_date, loan.forfeitable_from)
+                chip = Chip(s.days_until((loan.forfeitable_from - today).days), "warning", "medium")
             else:
-                detail = s.past_forfeit_detail(loan.current_amount, loan.forfeit_date, today)
+                detail = s.past_forfeit_detail(loan.current_amount, loan.forfeit_date)
                 chip = Chip(s.days_past((today - loan.forfeit_date).days), "danger", "medium")
             texts.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
             layout.addLayout(texts, 1)

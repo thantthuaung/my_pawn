@@ -1,5 +1,5 @@
-"""History: a day-by-day diary of everything that happened, and one loan's
-whole story. Behind the password, like Reports.
+"""History: a day-by-day diary of everything that happened, a search of every
+day, and one loan's whole story. Behind the password, like Reports.
 
 Read-only: nothing here can change or delete a record. The events come from
 pawnshop.history and the Excel file from pawnshop.export.
@@ -11,12 +11,21 @@ from datetime import date, datetime
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
 from pawnshop import calc, export
-from pawnshop.history import DAY_KINDS, Event, EventKind, day_events, filter_events, loan_events
+from pawnshop.history import (
+    DAY_KINDS,
+    SEARCH_LIMIT,
+    Event,
+    EventKind,
+    day_events,
+    filter_events,
+    loan_events,
+    search_all_days,
+)
 from pawnshop.repo import NotFound, Status
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import loan_chips
@@ -60,7 +69,7 @@ log = logging.getLogger("pawnshop")
 
 def event_lines(event: Event, day: date | None) -> list[str]:
     """What happened, in a few short lines (plain text). `day`: the day shown, for
-    "Receipt No. 2 from 20 Oct" (None: a loan's history, every day)."""
+    "Receipt No. 2 from 20 Oct" (None: every day; then the event's own day)."""
     t = event.transaction
     kind = event.kind
     if kind is EventKind.REDEEM:
@@ -79,7 +88,7 @@ def event_lines(event: Event, day: date | None) -> list[str]:
             ),
         ]
     if kind is EventKind.GIVEN_BACK:
-        receipt_day = s.receipt_day(event.receipt.day, day or event.receipt.day)
+        receipt_day = s.receipt_day(event.receipt.day, day or event.at.date())
         line = calc.paper_line(t.new_start_date, t.new_amount)
         return [s.HISTORY_GIVEN_BACK.format(n=event.receipt.number, day=receipt_day, line=line)]
     if kind is EventKind.PAWN:
@@ -103,6 +112,11 @@ class HistoryScreen(QWidget):
         self.shown: list[Event] = []  # after the filter and the search
         self.loan_id: int | None = None  # the loan whose history is open
         self.exported_path: Path | None = None
+        self.all_days = False  # the search looks across every day
+        self.more = False  # All days found more than SEARCH_LIMIT events
+        self.search_timer = QTimer(self)  # All days searches once typing pauses
+        self.search_timer.setSingleShot(True)
+        self.search_timer.setInterval(250)
 
         self.pages = QStackedWidget()
         self.pages.addWidget(page_scroll(self._build_day_page()))
@@ -116,7 +130,9 @@ class HistoryScreen(QWidget):
         self.change_button.clicked.connect(self.change_date)
         self.export_button.clicked.connect(self.export)
         self.filters.changed.connect(self._filter_changed)
-        self.search_input.textChanged.connect(lambda _: self._show_day())
+        self.scope.changed.connect(self._scope_changed)
+        self.search_input.textChanged.connect(self._search_edited)
+        self.search_timer.timeout.connect(self.refresh)
         self.back_button.clicked.connect(self.back_to_day)
         store.loans_changed.connect(self._data_changed)
         store.jobs_changed.connect(self._data_changed)
@@ -138,6 +154,9 @@ class HistoryScreen(QWidget):
         self.date_text = label("", "pageHint")
         heading.addWidget(self.date_text)
         header.addLayout(heading, 1)
+        self.scope = ButtonRow("segment")  # One day | All days, next to the date
+        self.scope.set_options([(False, s.ONE_DAY), (True, s.ALL_DAYS)], False)
+        header.addWidget(self.scope, 0, Qt.AlignmentFlag.AlignBottom)
         self.change_button = button(s.CHANGE_DATE, icon="calendar")
         self.export_button = button(s.EXPORT_EXCEL, "primary", icon="download")
         for widget in (self.change_button, self.export_button):
@@ -172,6 +191,11 @@ class HistoryScreen(QWidget):
         card.body.addWidget(label(s.HISTORY_AS_THEN, "secondary", wrap=True))
         self.table = Table(_columns(s.HISTORY_DAY_COLUMNS, DAY_WIDTHS), right=[COLLECTED_COLUMN])
         card.body.addWidget(self.table)
+        # All days: the same rows, with the date as well as the time.
+        self.search_table = Table(_columns(s.HISTORY_LOAN_COLUMNS, LOAN_WIDTHS), right=[COLLECTED_COLUMN])
+        card.body.addWidget(self.search_table)
+        self.more_note = label("", "secondary", wrap=True)
+        card.body.addWidget(self.more_note)
         self.empty = label("", "listEmpty")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card.body.addWidget(self.empty)
@@ -212,18 +236,25 @@ class HistoryScreen(QWidget):
     # ------------------------------------------------------------- the day
 
     def refresh(self) -> None:
-        """Read everything again (the day, and the open loan's history)."""
-        today = self.store.today()
-        self.events = day_events(self.store.repo, self.day)
-        self.date_text.setText(s.long_date(self.day))
-        self.day_title.setText(s.HISTORY_TODAY if self.day == today else s.HISTORY_ON.format(date=calc.format_date(self.day)))
+        """Read everything again (the day or the search of every day, and the open loan's history)."""
+        today, text = self.store.today(), self.search_input.text()
+        self.search_timer.stop()
+        if self.all_days:
+            self.events, self.more = search_all_days(self.store.repo, text) if text.strip() else ([], False)
+            self.date_text.setText(s.HISTORY_EVERY_DAY)
+            self.day_title.setText(s.HISTORY_SEARCH_ALL)
+        else:
+            self.events, self.more = day_events(self.store.repo, self.day), False
+            self.date_text.setText(s.long_date(self.day))
+            self.day_title.setText(s.HISTORY_TODAY if self.day == today else s.HISTORY_ON.format(date=calc.format_date(self.day)))
+        self.export_button.setEnabled(not self.all_days or bool(self.events))
         options = [(None, s.event_filter_label(None, len(self.events)))] + [
             (kind, s.event_filter_label(kind, sum(e.kind is kind for e in self.events))) for kind in DAY_KINDS
         ]
         self.filters.set_options(options, self.kind)
         for widget in self.filters.buttons.values():
             set_prop(widget, "variant", "small")
-        self._show_day()
+        self._show_events()
         if self.loan_id is not None:
             try:
                 self._show_loan()
@@ -231,18 +262,36 @@ class HistoryScreen(QWidget):
                 self.loan_id = None
                 self.pages.setCurrentIndex(0)
 
-    def _show_day(self) -> None:
-        self.table.clear()
-        self.shown = filter_events(self.events, self.kind, self.search_input.text())
+    def _show_events(self) -> None:
+        """The events after the type buttons and the search: one day's, or every day's newest first."""
+        text = self.search_input.text()
+        table, other = (self.search_table, self.table) if self.all_days else (self.table, self.search_table)
+        table.clear()
+        other.clear()
+        other.hide()
+        self.shown = filter_events(self.events, self.kind, text)
         for event in self.shown:
-            self._add_row(self.table, event, s.clock_time(event.at), self.day)
-        searching = self.kind is not None or self.search_input.text().strip()
-        self.empty.setText(s.NO_EVENTS_MATCH if searching else s.NO_EVENTS)
-        self.table.setVisible(bool(self.shown))
+            if self.all_days:
+                self._add_row(table, event, s.moment_text(event.at), None)
+            else:
+                self._add_row(table, event, s.clock_time(event.at), self.day)
+        if self.all_days:
+            self.empty.setText(s.NOTHING_FOUND if text.strip() else s.SEARCH_ALL_EMPTY)
+        else:
+            self.empty.setText(s.NO_EVENTS_MATCH if self.kind is not None or text.strip() else s.NO_EVENTS)
+        table.setVisible(bool(self.shown))
         self.empty.setVisible(not self.shown)
+        self.more_note.setText(s.SEARCH_MORE.format(n=SEARCH_LIMIT))
+        self.more_note.setVisible(self.more)
+
+    def _search_edited(self) -> None:
+        if self.all_days:
+            self.search_timer.start()  # reads every day: once typing pauses
+        else:
+            self._show_events()
 
     def _add_row(self, table: Table, event: Event, when: str, day: date | None) -> None:
-        opens_loan = event.loan_id is not None and table is self.table
+        opens_loan = event.loan_id is not None and table is not self.loan_table
         collected = event.transaction.total_paid if event.kind in MONEY_KINDS else None
         row = table.add_row(
             [
@@ -295,7 +344,7 @@ class HistoryScreen(QWidget):
     def open_loan(self, loan_id: int) -> None:
         """Clicking a row: that loan's whole history, on every day."""
         self.loan_id = loan_id
-        self.back_button.setText(s.BACK_TO_DAY.format(date=calc.format_date(self.day)))
+        self.back_button.setText(s.BACK_TO_SEARCH if self.all_days else s.BACK_TO_DAY.format(date=calc.format_date(self.day)))
         self._show_loan()
         self.pages.setCurrentIndex(1)
         self.back_button.setFocus()
@@ -327,14 +376,23 @@ class HistoryScreen(QWidget):
         self.calendar.show_under(self.change_button)
 
     def set_day(self, day: date) -> None:
+        """Change date: that day (and back to One day, if All days was on)."""
         self.day = day
         self.following_today = day == self.store.today()
+        self.all_days = False
+        self.scope.set_current(False)
         self.notice.hide()
         self.refresh()
 
+    def _scope_changed(self, all_days: bool) -> None:
+        self.all_days = all_days
+        self.notice.hide()
+        self.refresh()
+        self.search_input.setFocus()
+
     def _filter_changed(self, kind: EventKind | None) -> None:
         self.kind = kind
-        self._show_day()
+        self._show_events()
 
     def _data_changed(self) -> None:
         if self.isVisible():
@@ -346,9 +404,14 @@ class HistoryScreen(QWidget):
         self.refresh()
 
     def export(self) -> None:
-        """Ask where to save, then write the whole day (whatever the filter and search) to Excel."""
+        """Ask where to save, then write to Excel the whole day (whatever the type buttons
+        and the search), or with All days on, everything the search found."""
         sample = self.store.repo.is_sample()
-        suggested = default_export_folder(self.store.repo) / s.history_file_name(self.day, sample)
+        if self.all_days:
+            name = s.history_search_file_name(self.store.today(), sample)
+        else:
+            name = s.history_file_name(self.day, sample)
+        suggested = default_export_folder(self.store.repo) / name
         chosen, _ = QFileDialog.getSaveFileName(self, s.EXPORT_TITLE, str(suggested), s.EXPORT_FILE_TYPE)
         if not chosen:
             return
@@ -357,7 +420,10 @@ class HistoryScreen(QWidget):
             path = path.with_name(path.name + ".xlsx")
         self.refresh()  # the latest events
         try:
-            export.write_history(path, self.day, self.events, sample=sample, now=datetime.now())
+            export.write_history(
+                path, None if self.all_days else self.day, self.events,
+                sample=sample, now=datetime.now(), search=self.search_input.text().strip(),
+            )
         except OSError as error:
             log.error("Could not export the history to %s", path, exc_info=True)
             self.notice.set(s.EXPORT_FAILED, "danger", s.EXPORT_FAILED_BODY.format(reason=error.strerror or error))

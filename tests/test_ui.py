@@ -200,6 +200,7 @@ def test_every_match_is_listed_and_staff_choose(shop):
     assert c.match_count.text() == "2 loans match 10 Sep 2026 · 500,000"
     assert c.pick_hint.text() == "Ask the customer's name and address first, then choose."
     assert c.sum_name.text() == "ဒေါ်နီနီဝင်း"
+    assert c.sum_forfeit.text() == "Forfeits after 10 Sep 2027"  # forfeited from the day after (spec 10.5)
     assert [card.property("selected") for card in c.result_cards] == [False, True]
 
 

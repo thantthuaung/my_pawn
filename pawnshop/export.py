@@ -52,11 +52,14 @@ def write_report(path: Path, report: DayReport, loans: Sequence[Loan], *, sample
     _save(book, path)
 
 
-def write_history(path: Path, day: date, events: Sequence[Event], *, sample: bool, now: datetime) -> None:
-    """The History tab's day: every event in time order, one row each (a Night
-    entry save has a row, then one for each loan). Saved like write_report."""
+def write_history(
+    path: Path, day: date | None, events: Sequence[Event], *, sample: bool, now: datetime, search: str = ""
+) -> None:
+    """The History tab's day: every event in time order, one row each (a Night entry
+    save has a row, then one for each loan). With `day` None, the All days search for
+    `search`, newest first, with dates. Saved like write_report."""
     book = Workbook()
-    _history_sheet(_Sheet(book.active, s.XL_HISTORY_SHEET), day, events, sample, now)
+    _history_sheet(_Sheet(book.active, s.XL_HISTORY_SHEET), day, events, sample, now, search)
     _save(book, path)
 
 
@@ -162,6 +165,7 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
     if sample:
         out.line([s.XL_SAMPLE], font=WARNING, fit=0)
     out.line([s.XL_EXPORTED.format(when=f"{calc.format_date(now.date())} {now:%H:%M}")], font=GREY, fit=0)
+    out.line([s.app_only_note(report.go_live)], font=GREY, fit=0)
     out.gap()
 
     totals = report.totals
@@ -201,9 +205,9 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
     out.line([s.FORFEIT_FROM_TODAY.format(today=calc.format_date(report.today))], font=GREY, fit=0)
     out.heading_row(s.XL_FORFEIT_SOON_COLUMNS)
     for loan in report.forfeit_soon:
-        days = (loan.forfeit_date - report.today).days
+        days = (loan.forfeitable_from - report.today).days
         out.line([loan.customer_name, loan.item_code, loan.current_amount, loan.forfeit_from_date,
-                  loan.forfeit_date, days], formats={5: "0"})
+                  loan.forfeit_date, loan.forfeitable_from, days], formats={6: "0"})
     if not report.forfeit_soon:
         out.line([s.XL_NOTHING], font=GREY)
     out.gap()
@@ -242,10 +246,14 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
 # ------------------------------------------------------------ history
 
 TIME = "h:mm AM/PM"
+DATE_TIME = "d mmm yyyy h:mm AM/PM"
 
 
-def _history_sheet(out: _Sheet, day: date, events: Sequence[Event], sample: bool, now: datetime) -> None:
-    out.line([s.XL_HISTORY_TITLE.format(date=s.long_date(day))], font=TITLE, fit=0)
+def _history_sheet(
+    out: _Sheet, day: date | None, events: Sequence[Event], sample: bool, now: datetime, search: str
+) -> None:
+    title = s.XL_HISTORY_TITLE.format(date=s.long_date(day)) if day else s.XL_HISTORY_SEARCH_TITLE.format(text=search)
+    out.line([title], font=TITLE, fit=0)
     if sample:
         out.line([s.XL_SAMPLE], font=WARNING, fit=0)
     out.line([s.XL_EXPORTED.format(when=f"{calc.format_date(now.date())} {now:%H:%M}")], font=GREY, fit=0)
@@ -257,14 +265,14 @@ def _history_sheet(out: _Sheet, day: date, events: Sequence[Event], sample: bool
         if event.kind is EventKind.NIGHT_ENTRY:
             out.line(
                 [event.at, s.EVENT_NAMES[event.kind], s.loans_count(len(event.loans)), *[None] * 10, event.lent],
-                font=BOLD, formats={0: TIME},
+                font=BOLD, formats={0: TIME if day else DATE_TIME},
             )
             for loan in event.loans:
                 _history_line(out, loan, day)
         else:
             _history_line(out, event, day)
     if not events:
-        out.line([s.NO_EVENTS], font=GREY)
+        out.line([s.NO_EVENTS if day else s.NOTHING_FOUND], font=GREY)
     out.finish()
     out.sheet.freeze_panes = f"A{heading + 1}"
     setup = out.sheet.page_setup
@@ -273,7 +281,7 @@ def _history_sheet(out: _Sheet, day: date, events: Sequence[Event], sample: bool
     out.sheet.sheet_properties.pageSetUpPr.fitToPage = True
 
 
-def _history_line(out: _Sheet, event: Event, day: date) -> None:
+def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
     snapshot, t = event.snapshot, event.transaction
     money = t is not None and t.type in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL) and event.kind is not EventKind.GIVEN_BACK
     rounding = (t.rounding_diff or Decimal(0)) if money else None
@@ -284,7 +292,8 @@ def _history_line(out: _Sheet, event: Event, day: date) -> None:
         details += f" · {s.HISTORY_REASON.format(reason=event.reason)}" if event.reason else ""
     elif event.kind is EventKind.GIVEN_BACK:
         details = s.HISTORY_GIVEN_BACK.format(
-            n=receipt, day=s.receipt_day(event.receipt.day, day), line=calc.paper_line(t.new_start_date, t.new_amount)
+            n=receipt, day=s.receipt_day(event.receipt.day, day or event.at.date()),
+            line=calc.paper_line(t.new_start_date, t.new_amount),
         )
     else:
         details = event.reason
@@ -309,7 +318,7 @@ def _history_line(out: _Sheet, event: Event, day: date) -> None:
             receipt,
             details,
         ],
-        formats={0: TIME, 7: months_format, 10: _signed_format(rounding or Decimal(0)), 16: "0"},
+        formats={0: TIME if day else DATE_TIME, 7: months_format, 10: _signed_format(rounding or Decimal(0)), 16: "0"},
     )
 
 

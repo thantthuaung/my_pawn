@@ -103,6 +103,12 @@ class Store(QObject):
         self.loans_changed.emit()
         return count
 
+    def set_go_live_date(self, day: date, reason: str) -> bool:
+        """Admin: the first day in the app (spec 10.6). The Counter, Night entry and Reports use it."""
+        changed = self.repo.set_go_live_date(day, today=self.today(), reason=reason)
+        self.loans_changed.emit()
+        return changed
+
     def set_rates(self, rate_low: Decimal, rate_high: Decimal, threshold: int, reason: str) -> int:
         changed = self.repo.set_rates(rate_low, rate_high, threshold, reason)
         self.loans_changed.emit()  # Night entry's rate chip

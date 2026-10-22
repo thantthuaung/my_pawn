@@ -88,7 +88,10 @@ def test_report_words():
     assert s.loan_detail(0, 0) == "No loan money paid back"
     assert s.interest_detail(1, Decimal(200)) == "From 1 payment · rounding +200 Ks"
     assert s.days_until(1) == "Tomorrow" and s.days_until(12) == "In 12 days"
-    assert s.days_past(0) == "Today" and s.days_past(1) == "1 day past" and s.days_past(18) == "18 days past"
+    assert s.days_past(1) == "1 day past" and s.days_past(18) == "18 days past"
+    assert s.forfeit_soon_detail(250_000, date(2026, 11, 2), date(2026, 11, 3)) == (
+        "250,000 Ks · 1-year date 2 Nov 2026 · can be forfeited from 3 Nov 2026"
+    )
     assert s.long_date(TODAY) == "Wednesday, 21 October 2026"
     assert s.export_file_name(TODAY, sample=False) == "pawnshop_report_2026-10-21.xlsx"
     assert s.export_file_name(TODAY, sample=True) == "pawnshop_SAMPLE_report_2026-10-21.xlsx"
@@ -117,12 +120,23 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
         ["4 payments", "", "", "60,500", "−130", "1,005,000", "1,065,500"],
     ]
     soon = visible_texts(reports.soon_card)
-    assert "Daw Khin Mar · A-05" in soon and "In 12 days" in soon and "In 25 days" in soon
-    assert "250,000 Ks · counting from 2 Nov 2025 · forfeits 2 Nov 2026" in soon
+    # Forfeited only from the day after the 1-year date (spec 10.5): 2 Nov 2026 -> 3 Nov, in 13 days.
+    assert "Daw Khin Mar · A-05" in soon and "In 13 days" in soon and "In 26 days" in soon
+    assert "250,000 Ks · 1-year date 2 Nov 2026 · can be forfeited from 3 Nov 2026" in soon
     past = visible_texts(reports.past_card)
     assert "Ko Min Thu · B-07" in past and "18 days past" in past and "2 days past" in past
     assert "120,000 Ks · 1-year date was 3 Oct 2026" in past
     assert not reports.forfeit_note.isVisible()
+
+
+def test_a_loan_due_today_can_be_forfeited_tomorrow(shop):
+    shop.add_loan(date(2025, 10, 21), 300_000, code="D-01", name="U Hla")  # 1-year date: today
+    reports = open_reports(shop)
+    assert [loan.item_code for loan in reports.report.forfeit_soon] == ["D-01"]
+    assert reports.report.past_forfeit == []
+    soon = visible_texts(reports.soon_card)
+    assert "Tomorrow" in soon
+    assert "300,000 Ks · 1-year date 21 Oct 2026 · can be forfeited from 22 Oct 2026" in soon
 
 
 def test_filter_buttons_show_one_type_with_its_own_totals(shop):
@@ -298,7 +312,9 @@ def test_excel_day_report(shop, tmp_path):
 
     names = [row[1] for row in rows_of(sheet)]
     assert "ဒေါ်နီနီဝင်း" in names  # Burmese, as typed
-    assert find_row(sheet, "Daw Khin Mar")[5].value == 12  # days left
+    khin_mar = find_row(sheet, "Daw Khin Mar")
+    assert khin_mar[4].value == datetime(2026, 11, 2)  # the 1-year date
+    assert (khin_mar[5].value, khin_mar[6].value) == (datetime(2026, 11, 3), 13)  # can be forfeited from, days left
     assert find_row(sheet, "Ko Min Thu")[5].value == 18  # days past
     assert sheet.page_setup.orientation == "landscape"
     assert not list(tmp_path.glob("*.part"))  # nothing half written left behind

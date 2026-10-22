@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
 
@@ -343,9 +343,15 @@ def forfeit_date(forfeit_from: date) -> date:
     return add_months(forfeit_from, FORFEIT_AFTER_MONTHS)
 
 
+def can_forfeit_from(forfeit_from: date) -> date:
+    """The first day the item can be forfeited: the day after the forfeit date
+    (spec 10.5). Start 10 Nov 2026: forfeit date 10 Nov 2027, from 11 Nov 2027."""
+    return forfeit_date(forfeit_from) + timedelta(days=1)
+
+
 def can_forfeit(forfeit_from: date, today: date) -> bool:
-    """True on the forfeit date and after (spec 10.5). Never automatic."""
-    return today >= forfeit_date(forfeit_from)
+    """True from the day after the forfeit date (spec 10.5). Never automatic."""
+    return today >= can_forfeit_from(forfeit_from)
 
 
 # ------------------------------------------------- Display (3.9 and screens)

@@ -17,12 +17,13 @@ records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 5. [Build the Windows app on the shop PC](#build-the-windows-app-on-the-shop-pc)
 6. [The password](#the-password)
 7. [Backups and restore](#backups-and-restore)
-8. [Reports and Excel](#reports-and-excel)
+8. [The first day: old loans stay on paper](#the-first-day-old-loans-stay-on-paper)
+9. [Reports and Excel](#reports-and-excel)
    - [History](#history)
-9. [Where the data lives](#where-the-data-lives)
-10. [Sample data](#sample-data)
-11. [Fonts](#fonts)
-12. [Troubleshooting](#troubleshooting)
+10. [Where the data lives](#where-the-data-lives)
+11. [Sample data](#sample-data)
+12. [Fonts](#fonts)
+13. [Troubleshooting](#troubleshooting)
 
 ## The screens
 
@@ -31,7 +32,7 @@ records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 | **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect. The receipts waiting for the boss are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. |
 | **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
-| **Admin** | yes | Edit a loan, lost receipt, forfeit items, rates, password, backup and restore, change log. |
+| **Admin** | yes | Edit a loan, lost receipt, forfeit items, rates, go-live date, password, backup and restore, change log. |
 | **History** | yes | A diary of everything that happened on a day, each loan's whole history, Export to Excel. Read-only. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
 
@@ -203,9 +204,11 @@ options** first), then rename the shortcut to "Pawn Shop".
    protected your PC"** because the app is not signed by a company: click
    **More info** → **Run anyway**. It does not ask again.
 2. The app opens on Admin and asks the owner to **set the password**.
-3. In **Admin → Backup**, plug in the backup USB drive and press **Back up
+3. In **Admin → Go-live date**, save today's date (see
+   [The first day](#the-first-day-old-loans-stay-on-paper)).
+4. In **Admin → Backup**, plug in the backup USB drive and press **Back up
    now**; the first time it asks which folder to use.
-4. With the second monitor connected, check that the Boss screen opens on it.
+5. With the second monitor connected, check that the Boss screen opens on it.
 
 The shop's records are not in `C:\PawnShop` at all: they are in
 `%LOCALAPPDATA%\PawnShop\` (Admin → Backup shows the full path). Rebuilding or
@@ -290,10 +293,27 @@ The password and this computer's settings (backup folder, export folder) stay
 as they were. Damaged files and files from a newer version of the app are
 refused, and so is a backup of the sample database in the real one.
 
+## The first day: old loans stay on paper
+
+The shop starts fresh. Only new loans go into the app; the loans already in the
+paper book stay there until they finish. On the first day, the boss saves the
+**go-live date** in **Admin → Go-live date** (it goes in the change log). Then:
+
+- On the Counter, a search with a date before it says *"This receipt is from
+  before the app started on … Use the paper book."*
+- Night entry won't take a receipt dated before it: *"This receipt is from
+  before the app started. Keep it in the paper book."*
+- Reports notes that its totals only include loans in the app.
+
+The go-live date can't be after today, or after a loan already in the app.
+
 ## Reports and Excel
 
-Reports shows today's figures; **Change date** shows another day. The two
-forfeit lists always count from today. **Export to Excel** asks where to save
+Reports shows today's figures; **Change date** shows another day. The totals
+only count loans in the app, not the paper book. The two forfeit lists always
+count from today. An item can be forfeited from the **day after** its 1-year
+date: a loan whose 1-year date is 10 Nov 2027 is in "Forfeit in the next 30
+days" until then, and in "Past the 1-year date" from 11 Nov 2027. **Export to Excel** asks where to save
 (the Documents folder at first, then the folder used last time) and writes one
 file with two sheets:
 
@@ -325,6 +345,11 @@ Night entry saves, receipts given back and Admin changes on the day they were
 done. **Search** finds a name or item code on that day, and the buttons show
 one type. Click a row (or press Enter on it) to see that loan's whole history
 on every day; **Back** returns to the day.
+
+**All days** (next to **Change date**) makes the search look across every day:
+the results show the date as well as the time, newest first (up to the newest
+200). **One day**, or picking a date, goes back to a single day. Export to
+Excel then writes everything the search found.
 
 **Export to Excel** writes the whole day (whatever the search and buttons
 show) to `pawnshop_history_<date>.xlsx`, one row per event, with one row for

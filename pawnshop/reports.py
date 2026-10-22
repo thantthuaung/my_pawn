@@ -44,7 +44,8 @@ class DayReport:
     payments: list[Payment]  # redeem, renew and partial, in the order they were made
     new_loans: list[Loan]  # pawned on `day` (typed in at Night entry)
     forfeit_soon: list[Loan]  # 1-year date in the next 30 days
-    past_forfeit: list[Loan]  # on or past the 1-year date, still active
+    past_forfeit: list[Loan]  # past the 1-year date (can be forfeited), still active
+    go_live: date | None = None  # the totals are the app's only: older loans stay in the paper book
 
     @property
     def totals(self) -> Totals:
@@ -70,4 +71,5 @@ def day_report(repo: Repo, day: date, today: date) -> DayReport:
         new_loans=repo.loans_pawned_on(day),
         forfeit_soon=repo.loans_forfeit_soon(today, FORFEIT_SOON_DAYS),
         past_forfeit=repo.loans_past_forfeit(today),
+        go_live=repo.go_live_date(),
     )
