@@ -1,0 +1,249 @@
+"""Excel export (spec 6.5): the day's report and the full loan list, in one file.
+
+Sheet 1, "Day report": the summary, every payment of the day with a totals row,
+the new loans, and the two forfeit lists. Set up to print on one page width.
+Sheet 2, "All loans": every loan, with filters on the heading row.
+
+Amounts and dates are real Excel numbers and dates (not text), so they can be
+added up and sorted in Excel. No Qt here.
+"""
+from __future__ import annotations
+
+import os
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.worksheet import Worksheet
+
+from pawnshop import calc
+from pawnshop.reports import DayReport
+from pawnshop.repo import Loan, Payment, Status, TxType
+from pawnshop.ui import strings as s
+
+MONEY = "#,##0"
+MONEY_CENTS = "#,##0.00"
+SIGNED = '+#,##0;"−"#,##0;"–"'
+SIGNED_CENTS = '+#,##0.00;"−"#,##0.00;"–"'
+DATE = "d mmm yyyy"
+BOLD = Font(bold=True)
+TITLE = Font(bold=True, size=16)
+HEADING = Font(bold=True, size=13)
+WARNING = Font(bold=True, color="B42318")
+GREY = Font(color="566070")
+HEAD_FILL = PatternFill("solid", fgColor="F6F7F9")
+TOTAL_BORDER = Border(top=Side(style="medium", color="9AA3B2"))
+MAX_WIDTH = 60
+
+
+def write_report(path: Path, report: DayReport, loans: Sequence[Loan], *, sample: bool, now: datetime) -> None:
+    """Write the workbook. It is saved under another name first and then put in
+    place, so a failed save never leaves half a file (and an open file in Excel
+    on Windows gives a PermissionError instead of being overwritten)."""
+    book = Workbook()
+    _day_sheet(_Sheet(book.active, s.XL_REPORT_SHEET), report, sample, now)
+    _loans_sheet(_Sheet(book.create_sheet(s.XL_LOANS_SHEET), s.XL_LOANS_SHEET), loans, report.today)
+    temporary = path.with_name(path.name + ".part")
+    try:
+        book.save(temporary)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+class _Sheet:
+    """Writes rows from the top down and widens each column to fit what is in it."""
+
+    def __init__(self, sheet: Worksheet, title: str):
+        self.sheet = sheet
+        sheet.title = title
+        self.next_row = 1
+        self.widths: dict[int, int] = defaultdict(lambda: 8)
+
+    def line(
+        self,
+        values: Sequence[object],
+        font: Font | None = None,
+        formats: dict[int, str] | None = None,
+        fill: PatternFill | None = None,
+        border: Border | None = None,
+        fit: int | None = None,
+    ) -> int:
+        """One row. `formats`: number format by column (0 = first). The columns are
+        widened to fit it, or only the first `fit` of them (0 for none: a title)."""
+        row = self.next_row
+        for column, value in enumerate(values, 1):
+            cell = self.sheet.cell(row=row, column=column, value=value)
+            if font:
+                cell.font = font
+            if fill:
+                cell.fill = fill
+            if border:
+                cell.border = border
+            number_format = (formats or {}).get(column - 1) or _default_format(value)
+            if number_format:
+                cell.number_format = number_format
+            if fit is None or column <= fit:
+                self.widths[column] = max(self.widths[column], min(_shown_length(value) + 3, MAX_WIDTH))
+        self.next_row += 1
+        return row
+
+    def gap(self) -> None:
+        self.next_row += 1
+
+    def heading_row(self, headings: Sequence[str]) -> None:
+        self.line(headings, font=BOLD, fill=HEAD_FILL)
+
+    def finish(self) -> None:
+        for column, width in self.widths.items():
+            self.sheet.column_dimensions[get_column_letter(column)].width = width
+
+
+def _default_format(value: object) -> str | None:
+    if isinstance(value, date):
+        return DATE
+    if isinstance(value, Decimal) and value != value.to_integral_value():
+        return MONEY_CENTS
+    if isinstance(value, (int, Decimal)) and not isinstance(value, bool):
+        return MONEY
+    return None
+
+
+def _shown_length(value: object) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, date):
+        return 11
+    if isinstance(value, (int, Decimal)):
+        return len(f"{value:,}") + 1
+    return len(str(value))
+
+
+def _signed_format(value: Decimal) -> str:
+    return SIGNED if value == value.to_integral_value() else SIGNED_CENTS
+
+
+def _rate(rate: Decimal | None) -> tuple[Decimal | None, str]:
+    """3 -> 0.03 shown as 3%; 2.5 -> 0.025 shown as 2.5%."""
+    if rate is None:
+        return None, "General"
+    return rate / 100, "0%" if rate == rate.to_integral_value() else "0.0%"
+
+
+def _months(months: Decimal | None) -> tuple[Decimal | None, str]:
+    if months is None:
+        return None, "General"
+    return months, "0" if months == months.to_integral_value() else "0.0"
+
+
+# ------------------------------------------------------------ day report
+
+
+def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> None:
+    out.line([s.XL_TITLE.format(date=s.long_date(report.day))], font=TITLE, fit=0)
+    if sample:
+        out.line([s.XL_SAMPLE], font=WARNING, fit=0)
+    out.line([s.XL_EXPORTED.format(when=f"{calc.format_date(now.date())} {now:%H:%M}")], font=GREY, fit=0)
+    out.gap()
+
+    totals = report.totals
+    out.line([s.XL_SUMMARY], font=HEADING, fit=0)
+    # The notes in the third column may run on into the empty cells beside them.
+    out.line([s.TILE_INTEREST, totals.interest, s.interest_detail(totals.count, totals.rounding)], fit=2)
+    out.line([s.XL_NET_ROUNDING, totals.rounding], formats={1: _signed_format(totals.rounding)}, fit=2)
+    loan_detail = s.loan_detail(report.count(TxType.REDEEM), report.count(TxType.PARTIAL))
+    out.line([s.TILE_LOAN, totals.loan_paid, loan_detail], fit=2)
+    out.line([s.TILE_TOTAL, totals.total, s.TILE_TOTAL_DETAIL], fit=2)
+    out.line([s.TILE_NEW_LOANS, report.new_loans_total, s.new_loans_detail(len(report.new_loans))], fit=2)
+    out.gap()
+
+    out.line([s.XL_PAYMENTS], font=HEADING, fit=0)
+    out.heading_row(s.XL_PAYMENT_COLUMNS)
+    for payment in report.payments:
+        _payment_line(out, payment)
+    if report.payments:
+        out.line(
+            [f"{s.XL_TOTAL} · {s.payments_count(totals.count)}", None, None, None, totals.interest,
+             totals.rounding, totals.loan_paid, totals.total],
+            font=BOLD, border=TOTAL_BORDER, formats={5: _signed_format(totals.rounding)},
+        )
+    else:
+        out.line([s.NO_PAYMENTS], font=GREY)
+    out.gap()
+
+    out.line([s.XL_NEW_LOANS], font=HEADING, fit=0)
+    out.heading_row(s.XL_NEW_LOAN_COLUMNS)
+    for loan in report.new_loans:
+        out.line([loan.item_code, loan.customer_name, loan.address, loan.description, loan.original_amount])
+    if not report.new_loans:
+        out.line([s.XL_NOTHING], font=GREY)
+    out.gap()
+
+    out.line([s.FORFEIT_SOON_TITLE], font=HEADING, fit=0)
+    out.line([s.FORFEIT_FROM_TODAY.format(today=calc.format_date(report.today))], font=GREY, fit=0)
+    out.heading_row(s.XL_FORFEIT_SOON_COLUMNS)
+    for loan in report.forfeit_soon:
+        days = (loan.forfeit_date - report.today).days
+        out.line([loan.customer_name, loan.item_code, loan.current_amount, loan.forfeit_from_date,
+                  loan.forfeit_date, days], formats={5: "0"})
+    if not report.forfeit_soon:
+        out.line([s.XL_NOTHING], font=GREY)
+    out.gap()
+
+    out.line([s.PAST_FORFEIT_TITLE], font=HEADING, fit=0)
+    out.heading_row(s.XL_PAST_FORFEIT_COLUMNS)
+    for loan in report.past_forfeit:
+        days = (report.today - loan.forfeit_date).days
+        out.line([loan.customer_name, loan.item_code, loan.current_amount, loan.forfeit_from_date,
+                  loan.forfeit_date, days], formats={5: "0"})
+    if not report.past_forfeit:
+        out.line([s.XL_NOTHING], font=GREY)
+
+    out.finish()
+    setup = out.sheet.page_setup
+    setup.orientation = "landscape"
+    setup.fitToWidth, setup.fitToHeight = 1, 0
+    out.sheet.sheet_properties.pageSetUpPr.fitToPage = True
+
+
+def _payment_line(out: _Sheet, payment: Payment) -> None:
+    t = payment.transaction
+    rounding = t.rounding_diff if t.rounding_diff is not None else Decimal(0)
+    rate, rate_format = _rate(t.rate_used)
+    months, months_format = _months(t.months_paid)
+    out.line(
+        [
+            s.TYPE_NAMES[t.type], payment.customer_name, payment.item_code, t.interest_exact,
+            t.interest_collected, rounding, t.principal_paid, t.total_paid, months, rate,
+            t.new_amount, t.new_start_date,
+        ],
+        formats={5: _signed_format(rounding), 8: months_format, 9: rate_format},
+    )
+
+
+# ------------------------------------------------------------ all loans
+
+
+def _loans_sheet(out: _Sheet, loans: Sequence[Loan], today: date) -> None:
+    out.heading_row(s.XL_LOAN_COLUMNS)
+    for loan in sorted(loans, key=lambda loan: (loan.pawn_date, loan.id)):
+        rate, rate_format = _rate(loan.current_rate)
+        out.line(
+            [
+                loan.item_code, loan.customer_name, loan.address, loan.description, loan.pawn_date,
+                loan.original_amount, loan.current_amount, rate, loan.current_start_date,
+                loan.forfeit_date if loan.status is Status.ACTIVE else None,  # only active loans forfeit
+                s.XL_STATUS[loan.status], loan.done_date,
+                s.XL_YES if loan.has_open_job else None, s.XL_YES if loan.lost_receipt else None,
+                loan.lost_receipt_note,
+            ],
+            formats={7: rate_format},
+        )
+    out.finish()
+    out.sheet.freeze_panes = "A2"
+    out.sheet.auto_filter.ref = out.sheet.dimensions

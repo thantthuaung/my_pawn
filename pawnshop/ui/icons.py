@@ -19,6 +19,7 @@ SHAPES = {
     "monitor": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/>',
     "plus": '<path d="M12 5v14"/><path d="M5 12h14"/>',
     "x": '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
+    "download": '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
     # Not in the mockups; drawn in the same line style.
     "calendar": '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/>'
     '<path d="M3 10h18"/>',

@@ -22,6 +22,8 @@ from pawnshop.db import transaction
 
 SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
 _PROTECTED_SETTINGS = {"password_hash", "password_salt", "schema_version", SAMPLE_MARKER}
+# About this computer, not Admin changes, so saved without a change-log row.
+REMEMBERED_SETTINGS = {"export_folder"}
 
 
 class Status(StrEnum):
@@ -438,6 +440,13 @@ class Repo:
             raise InvalidInput(f"{key} cannot be set here")
         with transaction(self.conn):
             self._put_setting_logged(key, value, reason)
+
+    def remember(self, key: str, value: str) -> None:
+        """Keep a value for next time, e.g. the folder Reports exported to. Not logged."""
+        if key not in REMEMBERED_SETTINGS:
+            raise InvalidInput(f"{key} cannot be set here")
+        with transaction(self.conn):
+            self._put_setting(key, value)
 
     def rate_settings(self) -> calc.RateSettings:
         return calc.RateSettings(

@@ -590,6 +590,73 @@ class Row(QFrame):
             self.chip.hide()
 
 
+class Table(QFrame):
+    """Cells that line up in columns under a grey heading row (Night entry, Reports).
+
+    `columns`: (heading, width, stretch) for each column, like the mockups' grids.
+    A column with stretch gets at least `width` (without the cell padding) and a
+    share of the spare room; the others are exactly `width`. `right`: the columns
+    whose text is right-aligned (amounts). `end_width`: room at the end of every
+    row for a button, e.g. Remove.
+    """
+
+    CELL_GAP = 28  # 14px padding either side of a cell
+
+    def __init__(self, columns: Sequence[tuple[str, int, int]], right: Sequence[int] = (), end_width: int = 0):
+        super().__init__()
+        self.setObjectName("table")
+        self.columns, self.right, self.end_width = list(columns), set(right), end_width
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.row([(heading, "colHead") for heading, _, _ in self.columns], "tableHead"))
+        self.rows = QVBoxLayout()
+        self.rows.setSpacing(0)
+        layout.addLayout(self.rows)
+
+    def row(self, cells: Sequence[tuple[str, str] | QWidget], name: str = "tableRow", end: QWidget | None = None) -> QFrame:
+        """One row: (text, role) cells become labels; widgets (e.g. a chip) keep their own width."""
+        row = QFrame()
+        row.setObjectName(name)
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(14, 0 if end else 12, 8 if self.end_width else 14, 0 if end else 12)
+        layout.setSpacing(self.CELL_GAP)
+        for index, (cell, (_, width, stretch)) in enumerate(zip(cells, self.columns)):
+            if isinstance(cell, tuple):
+                text, role = cell
+                cell = tabular(label(text, role, wrap=stretch > 0))
+                if index in self.right:
+                    cell.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            else:
+                box = QWidget()
+                inside = QHBoxLayout(box)
+                inside.setContentsMargins(0, 0, 0, 0)
+                inside.addWidget(cell)
+                inside.addStretch()
+                cell = box
+            if stretch:
+                cell.setMinimumWidth(width)
+                cell.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            else:
+                cell.setFixedWidth(width)
+            layout.addWidget(cell, stretch)
+        if self.end_width:
+            spot = end or QWidget()
+            spot.setFixedWidth(self.end_width)
+            layout.addWidget(spot)
+        if end:
+            row.setMinimumHeight(52)
+        return row
+
+    def add_row(self, cells: Sequence[tuple[str, str] | QWidget], name: str = "tableRow", end: QWidget | None = None) -> QFrame:
+        row = self.row(cells, name, end)
+        self.rows.addWidget(row)
+        return row
+
+    def clear(self) -> None:
+        clear_layout(self.rows)
+
+
 class ClickableCard(QFrame):
     """A card that works like a button: click it, or Tab to it and press Enter or Space."""
 

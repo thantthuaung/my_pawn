@@ -229,6 +229,18 @@ class CalendarPopup(QFrame):
         self.month = selected.replace(day=1)
         self._show(self.DAYS)
 
+    def show_under(self, widget: QWidget) -> None:
+        """Show the calendar under `widget`, or above it if there is no room on the screen."""
+        self.adjustSize()
+        place = widget.mapToGlobal(QPoint(0, widget.height() + 6))
+        screen = widget.screen().availableGeometry()
+        if place.y() + self.height() > screen.bottom():
+            place = widget.mapToGlobal(QPoint(0, -self.height() - 6))
+        place.setX(max(screen.left(), min(place.x(), screen.right() - self.width())))
+        self.move(place)
+        self.show()
+        self.setFocus()
+
     def _show(self, view: str) -> None:
         self.view = view
         pages = {self.DAYS: self.days_page, self.MONTHS: self.months_page, self.YEARS: self.years_page}
@@ -392,16 +404,7 @@ class DateInput(SuffixField):
     def open_calendar(self) -> None:
         today = self._today()
         self.popup.open_at(self.value() or today, today)
-        self.popup.adjustSize()
-        # Under the box, or above it if there is no room on the screen.
-        place = self.mapToGlobal(QPoint(0, self.height() + 6))
-        screen = self.screen().availableGeometry()
-        if place.y() + self.popup.height() > screen.bottom():
-            place = self.mapToGlobal(QPoint(0, -self.popup.height() - 6))
-        place.setX(max(screen.left(), min(place.x(), screen.right() - self.popup.width())))
-        self.popup.move(place)
-        self.popup.show()
-        self.popup.setFocus()
+        self.popup.show_under(self)
 
     def _chosen(self, day: date) -> None:
         self.set_value(day)

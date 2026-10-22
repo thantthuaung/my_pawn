@@ -4,10 +4,9 @@ Desktop app for the pawn shop counter. The full specification is in
 [PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md), and the approved look is in
 [design/](design/README.md).
 
-Status: phase 4 (Counter, Boss screen and Night entry). Night entry is not
-locked yet; the password comes with Admin in phase 6. Reports and Admin come
-in phases 5–6. The full README, with building the `.exe` and backups, comes in
-phase 7.
+Status: phase 5 (Counter, Boss screen, Night entry and Reports). Night entry
+and Reports are not locked yet; the password comes with Admin in phase 6. The
+full README, with building the `.exe` and backups, comes in phase 7.
 
 ## Set up (once)
 
@@ -45,6 +44,22 @@ full screen and a window.
 the boss · Show", and clicking the bar opens the list again. A short window
 (less than about 970 pixels tall, e.g. 1280×800) starts with the bar, so the
 search and the customer cards fit; a tall window starts with the full list.
+
+## Reports and Excel
+
+Reports shows today's figures; **Change date** shows another day. The two
+forfeit lists always count from today. **Export to Excel** asks where to save
+(the Documents folder at first, then the folder used last time) and writes one
+file with two sheets:
+
+- **Day report**: the day's figures, every payment with a totals row, the new
+  loans and the two forfeit lists. It prints on one page width.
+- **All loans**: every loan, with filters on the heading row.
+
+Amounts and dates are real numbers and dates in Excel, so they can be added up
+and sorted. If saving fails because the file is open in Excel, close it and
+export again. A file from the sample database is named `pawnshop_SAMPLE_report_…`
+and says SAMPLE DATA at the top.
 
 ## Fonts
 

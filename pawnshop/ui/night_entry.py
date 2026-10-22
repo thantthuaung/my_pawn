@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from pawnshop import calc, night_draft
 from pawnshop.calc import RateBand
@@ -32,14 +32,13 @@ from pawnshop.ui.widgets import (
     MoneyInput,
     Notice,
     SuffixField,
+    Table,
     button,
-    clear_layout,
     field,
     label,
     message,
     scroll_area,
     set_message,
-    tabular,
 )
 
 # Tonight's entries table: (width without the cell padding, stretch) per column, like
@@ -47,7 +46,6 @@ from pawnshop.ui.widgets import (
 COLUMNS = [(16, 0), (92, 0), (68, 0), (112, 11), (172, 16), (92, 0), (36, 0), (152, 14)]
 AMOUNT_COLUMN = 5  # right-aligned
 REMOVE_WIDTH = 40
-CELL_GAP = 28  # 14px padding either side of a cell
 
 log = logging.getLogger("pawnshop")
 
@@ -271,15 +269,9 @@ class NightEntryScreen(QWidget):
         self.list_error.hide()
         card.body.addWidget(self.list_error)
 
-        self.table = QFrame()
-        self.table.setObjectName("entryTable")
-        self.table_layout = QVBoxLayout(self.table)
-        self.table_layout.setContentsMargins(0, 0, 0, 0)
-        self.table_layout.setSpacing(0)
-        self.table_layout.addWidget(self._row([(text, "colHead") for text in s.COLUMNS], head=True))
-        self.rows = QVBoxLayout()
-        self.rows.setSpacing(0)
-        self.table_layout.addLayout(self.rows)
+        columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.COLUMNS, COLUMNS)]
+        self.table = Table(columns, right=[AMOUNT_COLUMN], end_width=REMOVE_WIDTH)
+        self.rows = self.table.rows
         card.body.addWidget(self.table)
         self.list_empty = label(s.TONIGHT_EMPTY, "listEmpty")
         self.list_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -287,32 +279,8 @@ class NightEntryScreen(QWidget):
         self.save_button.clicked.connect(self.save)
         return card
 
-    def _row(self, cells: list[tuple[str, str]], head: bool = False, remove: QWidget | None = None) -> QFrame:
-        """One table row; the columns line up because every row uses COLUMNS."""
-        row = QFrame()
-        row.setObjectName("entryHead" if head else "entryRow")
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 0 if remove else 12, 8 if remove else 14, 0 if remove else 12)
-        layout.setSpacing(CELL_GAP)
-        for index, ((text, role), (width, stretch)) in enumerate(zip(cells, COLUMNS)):
-            cell = tabular(label(text, role, wrap=stretch > 0))
-            if stretch:
-                cell.setMinimumWidth(width)
-                cell.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            else:
-                cell.setFixedWidth(width)
-            if index == AMOUNT_COLUMN:
-                cell.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            layout.addWidget(cell, stretch)
-        spot = remove or QWidget()
-        spot.setFixedWidth(REMOVE_WIDTH)
-        layout.addWidget(spot)
-        if remove:
-            row.setMinimumHeight(52)
-        return row
-
     def _refresh_list(self) -> None:
-        clear_layout(self.rows)
+        self.table.clear()
         settings = self.store.repo.rate_settings()
         for number, entry in enumerate(self.entries, 1):
             remove = button("", "iconButton")
@@ -331,7 +299,7 @@ class NightEntryScreen(QWidget):
                 (calc.format_rate(calc.pick_rate(entry.original_amount, settings)), "cell"),
                 (entry.description, "cellSoft"),
             ]
-            self.rows.addWidget(self._row(cells, remove=remove))
+            self.table.add_row(cells, end=remove)
         count, total = len(self.entries), sum(entry.original_amount for entry in self.entries)
         self.count_text.setText(s.tonight_count(count, total))
         self.save_button.setText(s.save_label(count))

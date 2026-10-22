@@ -22,6 +22,7 @@ from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
 from pawnshop.ui.night_entry import NightEntryScreen
+from pawnshop.ui.reports import ReportsScreen
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label
 
@@ -86,13 +87,16 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self.counter)
         self.night_entry = NightEntryScreen(store, night_draft)  # unlocked until the password (phase 6)
         self.pages.addWidget(self.night_entry)
-        self.pages.addWidget(_coming_later(s.SCREEN_REPORTS, 5))
-        self.pages.addWidget(_coming_later(s.SCREEN_ADMIN, 6))
+        self.reports = ReportsScreen(store)  # unlocked until the password (phase 6)
+        self.pages.addWidget(self.reports)
+        self.admin = _coming_later(s.SCREEN_ADMIN, 6)
+        self.pages.addWidget(self.admin)
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(page)
 
         self.tab_bar.currentChanged.connect(self.pages.setCurrentIndex)
         self.boss_button.clicked.connect(show_boss_screen)
+        self.reports.open_admin.connect(lambda: self.tab_bar.setCurrentIndex(self.pages.indexOf(self.admin)))
         store.day_changed.connect(self._show_today)
         self._show_today()
         if self.night_entry.restored:  # unsaved loans from last time: show them first

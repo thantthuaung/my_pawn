@@ -1065,20 +1065,29 @@ QPushButton[kind="primary"][variant="tall"] {
     padding: 0 21px;
 }
 
-QFrame#entryTable {
+QFrame#table {
     border: 1px solid #EEF0F3;
     border-radius: 12px;
 }
 
-QFrame#entryHead {
+QFrame#tableHead {
     background: #F6F7F9;
     border-top-left-radius: 11px;
     border-top-right-radius: 11px;
 }
 
-QFrame#entryRow {
+QFrame#tableRow {
     border: none;
     border-top: 1px solid #EEF0F3;
+}
+
+/* The totals row at the bottom (Reports) */
+QFrame#tableFoot {
+    background: #F6F7F9;
+    border: none;
+    border-top: 2px solid #DDE2E8;
+    border-bottom-left-radius: 11px;
+    border-bottom-right-radius: 11px;
 }
 
 QLabel[role="colHead"] {
@@ -1135,6 +1144,84 @@ QPushButton[kind="iconButton"]:focus {
     max-width: 34px;
     min-height: 34px;
     max-height: 34px;
+}
+
+/* ------------------------------------------------------------ reports */
+
+QFrame#statTile {
+    background: #FFFFFF;
+    border: 1px solid #DDE2E8;
+    border-radius: 14px;
+}
+
+QLabel[role="statCaption"] {
+    font-size: 14px;
+    font-weight: 600;
+    color: #566070;
+}
+
+/* The " Ks" after the amount is smaller, set in reports.py. */
+QLabel[role="statValue"] {
+    font-size: 30px;
+    font-weight: 900; /* Inter ExtraBold (800); Qt calls it 900 */
+}
+
+QLabel[role="statDetail"] {
+    font-size: 14px;
+    color: #566070;
+}
+
+/* All (4) | Redeem (2) | Renew (1) | Partial (1): a smaller segmented control */
+QPushButton[kind="segment"][variant="small"],
+QPushButton[kind="segment"][variant="small"]:focus {
+    min-height: 34px; /* 40px */
+    max-height: 34px;
+    padding: 0 11px;
+    font-size: 15px;
+}
+
+QLabel[role="cellStrong"],
+QLabel[role="cellTotal"],
+QLabel[role="cellUp"],
+QLabel[role="cellDown"],
+QLabel[role="cellNone"] {
+    font-size: 15px;
+}
+
+QLabel[role="cellStrong"],
+QLabel[role="cellTotal"] {
+    font-weight: 700;
+}
+
+/* Rounding: +200 (up, orange), −150 (down, blue), – (none) */
+QLabel[role="cellUp"] {
+    font-weight: 600;
+    color: #7A3A05;
+}
+
+QLabel[role="cellDown"] {
+    font-weight: 600;
+    color: #1B4AA8;
+}
+
+QLabel[role="cellNone"] {
+    font-weight: 600;
+    color: #566070;
+}
+
+/* A loan in the forfeit lists */
+QFrame#listItem {
+    background: #F6F7F9;
+    border-radius: 12px;
+}
+
+QLabel[role="itemTitle"] {
+    font-weight: 700;
+}
+
+QLabel[role="itemDetail"] {
+    font-size: 14px;
+    color: #3B4453;
 }
 
 /* ------------------------------------------------------------ boss screen */

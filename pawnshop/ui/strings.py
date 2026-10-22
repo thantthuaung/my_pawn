@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from pawnshop import calc
 from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, RoundingDirection
-from pawnshop.repo import TxType
+from pawnshop.repo import Status, TxType
 
 # ------------------------------------------------------------ main window
 
@@ -22,7 +22,6 @@ TAB_COUNTER = "Counter"
 TAB_NIGHT_ENTRY = "Night entry"
 TAB_REPORTS = "Reports"
 TAB_ADMIN = "Admin"
-SCREEN_REPORTS = "Reports"
 SCREEN_ADMIN = "Admin"
 COMING_LATER = "{screen} comes in phase {phase}."
 
@@ -340,6 +339,145 @@ def restored_text(n: int, day: date, today: date) -> str:
     else:
         when = calc.format_date(day)
     return f"Restored {n} unsaved {'entry' if n == 1 else 'entries'} from {when}."
+
+
+# ------------------------------------------------------------ reports
+
+REPORTS_TITLE = "Reports"
+CHANGE_DATE = "Change date"
+EXPORT_EXCEL = "Export to Excel"
+TILE_INTEREST = "Interest collected"
+TILE_LOAN = "Loan money returned"
+TILE_TOTAL = "Total collected"
+TILE_TOTAL_DETAIL = "Interest + loan money"
+TILE_NEW_LOANS = "New loans entered"
+PAYMENTS_TODAY = "Payments today"
+PAYMENTS_ON = "Payments on {date}"
+FILTER_LABELS = {None: "All", TxType.REDEEM: "Redeem", TxType.RENEW: "Renew", TxType.PARTIAL: "Partial"}
+PAYMENT_COLUMNS = ("Type", "Customer", "Item code", "Interest", "Rounding", "Loan paid", "Total")
+NO_PAYMENTS = "No payments on this day."
+NO_PAYMENTS_OF_TYPE = "No {type} payments on this day."
+FORFEIT_SOON_TITLE = "Forfeit in the next 30 days"
+FORFEIT_SOON_HINT = "These reach their 1-year date soon."
+PAST_FORFEIT_TITLE = "Past the 1-year date"
+PAST_FORFEIT_HINT = "These items now belong to the shop."
+MARK_IN_ADMIN = "Mark them in Admin"
+NO_FORFEIT_SOON = "Nothing reaches its 1-year date in the next 30 days."
+NO_PAST_FORFEIT = "Nothing is past its 1-year date."
+FORFEIT_FROM_TODAY = "The two forfeit lists are counted from today, {today}, whatever day the report is for."
+EXPORT_TITLE = "Export to Excel"
+EXPORT_FILE_TYPE = "Excel workbook (*.xlsx)"
+EXPORTED = "Exported to Excel"
+OPEN_FILE = "Open it"
+EXPORT_FAILED = "The Excel file was not saved"
+EXPORT_FAILED_BODY = "If the file is open in Excel, close it and try again. ({reason})"
+_WEEKDAYS_LONG = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def long_date(day: date) -> str:
+    """Wednesday, 21 October 2026"""
+    return f"{_WEEKDAYS_LONG[day.weekday()]}, {day.day} {MONTHS_LONG[day.month - 1]} {day.year}"
+
+
+def signed_ks(value: Decimal) -> str:
+    """Rounding: +200, −150 (a minus sign, not a hyphen) or – for none."""
+    if value > 0:
+        return f"+{calc.format_ks(value)}"
+    if value < 0:
+        return f"−{calc.format_ks(-value)}"
+    return "–"
+
+
+def payments_count(n: int) -> str:
+    return "1 payment" if n == 1 else f"{n} payments"
+
+
+def filter_label(tx_type: TxType | None, n: int) -> str:
+    """All (4), Redeem (2)"""
+    return f"{FILTER_LABELS[tx_type]} ({n})"
+
+
+def interest_detail(n: int, rounding: Decimal) -> str:
+    """From 4 payments · rounding −130 Ks"""
+    if not n:
+        return "No payments on this day"
+    return f"From {payments_count(n)} · rounding {signed_ks(rounding)} Ks"
+
+
+def loan_detail(redeemed: int, partial: int) -> str:
+    """2 redeemed, 1 partial payment"""
+    parts = []
+    if redeemed:
+        parts.append(f"{redeemed} redeemed")
+    if partial:
+        parts.append("1 partial payment" if partial == 1 else f"{partial} partial payments")
+    return ", ".join(parts) or "No loan money paid back"
+
+
+def new_loans_detail(n: int) -> str:
+    """3 loans from night entry"""
+    return f"{loans_count(n)} from night entry" if n else "No new loans on this day"
+
+
+def forfeit_soon_detail(amount: int, counting_from: date, forfeit: date) -> str:
+    """250,000 Ks · counting from 2 Nov 2025 · forfeits 2 Nov 2026"""
+    return (
+        f"{calc.format_ks(amount)} Ks · counting from {calc.format_date(counting_from)}"
+        f" · forfeits {calc.format_date(forfeit)}"
+    )
+
+
+def past_forfeit_detail(amount: int, forfeit: date, today: date) -> str:
+    """120,000 Ks · 1-year date was 3 Oct 2026"""
+    was = "is today" if forfeit == today else f"was {calc.format_date(forfeit)}"
+    return f"{calc.format_ks(amount)} Ks · 1-year date {was}"
+
+
+def days_until(days: int) -> str:
+    """In 12 days"""
+    return "Tomorrow" if days == 1 else f"In {days} days"
+
+
+def days_past(days: int) -> str:
+    """18 days past"""
+    if days == 0:
+        return "Today"
+    return "1 day past" if days == 1 else f"{days} days past"
+
+
+# ------------------------------------------------------------ Excel file
+
+XL_REPORT_SHEET = "Day report"
+XL_LOANS_SHEET = "All loans"
+XL_TITLE = "Pawn shop report · {date}"
+XL_SAMPLE = "SAMPLE DATA, not the shop's real loans"
+XL_EXPORTED = "Exported {when}"
+XL_SUMMARY = "Summary"
+XL_NET_ROUNDING = "Net rounding"
+XL_NEW_LOANS_COUNT = "Number of new loans"
+XL_PAYMENTS = "Payments"
+XL_PAYMENT_COLUMNS = (
+    "Type", "Customer", "Item code", "Exact interest", "Interest", "Rounding", "Loan paid", "Total",
+    "Months paid", "Rate", "New amount", "New date on the receipt",
+)
+XL_TOTAL = "Total"
+XL_NEW_LOANS = "New loans entered"
+XL_NEW_LOAN_COLUMNS = ("Item code", "Name", "Address", "Description", "Amount")
+XL_FORFEIT_SOON_COLUMNS = ("Name", "Item code", "Current amount", "Counting from", "1-year date", "Days left")
+XL_PAST_FORFEIT_COLUMNS = ("Name", "Item code", "Current amount", "Counting from", "1-year date", "Days past")
+XL_NOTHING = "None"
+XL_LOAN_COLUMNS = (
+    "Item code", "Name", "Address", "Description", "Pawn date", "Original amount",
+    "Current amount", "Rate", "Counting from", "1-year date", "Status", "Done date",
+    "Receipt with boss", "Receipt lost", "Lost receipt note",
+)
+XL_STATUS = {Status.ACTIVE: CHIP_ACTIVE, Status.DONE: CHIP_DONE, Status.FORFEITED: CHIP_FORFEITED}
+XL_YES = "Yes"
+
+
+def export_file_name(day: date, sample: bool) -> str:
+    """pawnshop_report_2026-10-21.xlsx"""
+    return f"pawnshop_{'SAMPLE_' if sample else ''}report_{day.isoformat()}.xlsx"
 
 
 # ------------------------------------------------------------ boss screen
