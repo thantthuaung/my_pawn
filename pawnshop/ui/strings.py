@@ -11,7 +11,8 @@ from decimal import Decimal
 
 from pawnshop import calc
 from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, RoundingDirection
-from pawnshop.repo import Status, TxType
+from pawnshop.history import EventKind
+from pawnshop.repo import Snapshot, Status, Transaction, TxType
 
 # ------------------------------------------------------------ main window
 
@@ -46,6 +47,7 @@ TYPE_NAMES = {
 STRIP_TITLE = "Receipts for the boss to write"
 STRIP_SUBTITLE = "The same list shows on the boss's screen. Staff never write on the paper."
 STRIP_EMPTY = "Nothing waiting. The tray is empty."
+STRIP_BAR_EMPTY = "The tray is empty"  # the slim bar, in the header row
 STRIP_MORE = "+{n} more →"
 STRIP_SHOW = "Show"
 STRIP_HIDE = "Hide"
@@ -490,7 +492,7 @@ TYPE_PASSWORD = "Type the password first."
 WRONG_PASSWORD = "That is not the password. Try again."
 SET_PASSWORD_TITLE = "Set the password"
 SET_PASSWORD_HINT = (
-    "Night entry, Reports and Admin share one password. The owner sets it now "
+    "Night entry, Reports, Admin and History share one password. The owner sets it now "
     "and can change it later in Admin."
 )
 NEW_PASSWORD = "New password"
@@ -598,7 +600,7 @@ RATE_NOT_NUMBER = "Type each rate as a number more than 0, e.g. 3 or 2.5."
 THRESHOLD_NOT_AMOUNT = "Type the amount where the rate changes, e.g. 2,000,000."
 
 PASSWORD_TITLE = "Password"
-PASSWORD_HINT = "One password opens Night entry, Reports and Admin."
+PASSWORD_HINT = "One password opens Night entry, Reports, Admin and History."
 CURRENT_PASSWORD = "Current password"
 CHANGE_PASSWORD = "Change password"
 CURRENT_PASSWORD_WRONG = "The current password is not right."
@@ -683,9 +685,133 @@ def forfeit_done(n: int) -> str:
 
 def log_time(stamp: str) -> str:
     """'2026-10-21 21:15:00' -> 21 Oct 2026 · 9:15 PM"""
-    moment = datetime.fromisoformat(stamp)
-    hour = moment.hour % 12 or 12
-    return f"{calc.format_date(moment.date())} · {hour}:{moment:%M} {'AM' if moment.hour < 12 else 'PM'}"
+    return moment_text(datetime.fromisoformat(stamp))
+
+
+def clock_time(moment: datetime) -> str:
+    """9:15 PM"""
+    return f"{moment.hour % 12 or 12}:{moment:%M} {'AM' if moment.hour < 12 else 'PM'}"
+
+
+def moment_text(moment: datetime) -> str:
+    """21 Oct 2026 · 9:15 PM"""
+    return f"{calc.format_date(moment.date())} · {clock_time(moment)}"
+
+
+# How the change log shows a field's value (Admin's Change log and History).
+DATE_FIELDS = {"pawn_date", "current_start_date", "forfeit_from_date", "done_date"}
+AMOUNT_FIELDS = {"original_amount", "current_amount", "rate_threshold"}
+RATE_FIELDS = {"current_rate", "rate_low", "rate_high"}
+
+
+def change_value(what: str, value: str | None) -> str:
+    """A change-log value as people read it: 10 Sep 2026, 455,000, 3%, Active, Yes."""
+    if what == "password":
+        return LOG_HIDDEN
+    if value is None or value == "":
+        return "–"
+    if what in DATE_FIELDS:
+        return calc.format_date(date.fromisoformat(value))
+    if what in AMOUNT_FIELDS:
+        return calc.format_ks(int(value))
+    if what in RATE_FIELDS:
+        return calc.format_rate(Decimal(value))
+    if what == "status":
+        return XL_STATUS[Status(value)]
+    if what == "lost_receipt":
+        return YES if value == "1" else NO
+    return value
+
+
+def change_text(what: str, old: str | None, new: str | None) -> str:
+    """Address: 56 Bogyoke Rd → 56 Bogyoke Road, Pabedan"""
+    name = LOG_WHAT.get(what, what)
+    if what == "password":
+        return HISTORY_PASSWORD_CHANGED
+    if what == "restore":
+        return f"{name}: {new}"
+    return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
+
+
+# ------------------------------------------------------------ history
+
+TAB_HISTORY = "History"
+HISTORY_TITLE = "History"
+HISTORY_SEARCH = "Search by name or item code"
+EVENT_NAMES = {
+    EventKind.PAWN: "Pawned",
+    EventKind.NIGHT_ENTRY: "Night entry",
+    EventKind.REDEEM: "Redeem",
+    EventKind.RENEW: "Renew",
+    EventKind.PARTIAL: "Partial payment",
+    EventKind.GIVEN_BACK: "Given back",
+    EventKind.FORFEIT: "Forfeit",
+    EventKind.ADMIN: "Admin change",
+}
+EVENT_FILTERS = {
+    None: "All", EventKind.REDEEM: "Redeem", EventKind.RENEW: "Renew", EventKind.PARTIAL: "Partial",
+    EventKind.GIVEN_BACK: "Given back", EventKind.NIGHT_ENTRY: "Night entry", EventKind.FORFEIT: "Forfeit",
+    EventKind.ADMIN: "Admin",
+}
+HISTORY_DAY_COLUMNS = ("Time", "Type", "Customer", "What happened", "Collected")
+HISTORY_LOAN_COLUMNS = ("When", "Type", "Customer", "What happened", "Collected")
+HISTORY_TODAY = "Everything today"
+HISTORY_ON = "Everything on {date}"
+HISTORY_NAMES_AS_THEN = "Names, item codes and first lines are as they were at the time."
+HISTORY_AS_THEN = f"{HISTORY_NAMES_AS_THEN} Click a row to see that loan's whole history."
+NO_EVENTS = "Nothing happened on this day."
+NO_EVENTS_MATCH = "Nothing on this day matches."
+BACK_TO_DAY = "Back to {date}"
+LOAN_HISTORY_HINT = "Everything that happened to this loan, oldest first, on every day."
+HISTORY_LOAN_DETAIL = "First line {line} · {address}"
+HISTORY_LOAN_NOW = " · {amount} Ks now"
+HISTORY_SETTINGS = "Settings"
+HISTORY_PASSWORD_CHANGED = "Password changed"
+HISTORY_LOAN_DONE = "Loan paid {amount} · the loan is done"
+HISTORY_NEW_DATE = "New date {date} · receipt No. {n} to the boss"
+HISTORY_PARTIAL = "Loan paid {paid} · now {amount} from {date} · receipt No. {n} to the boss"
+HISTORY_GIVEN_BACK = "Receipt No. {n}{day} · the boss wrote {line}"
+HISTORY_RECEIPT_DAY = " from {date}"
+HISTORY_PAWNED = "Lent {amount} Ks at {rate} · typed in at Night entry"
+HISTORY_SAVED = "Saved {loans} · {amount} Ks lent"
+HISTORY_REASON = "Reason: {reason}"
+XL_HISTORY_SHEET = "History"
+XL_HISTORY_TITLE = "Pawn shop history · {date}"
+XL_HISTORY_COLUMNS = (
+    "Time", "Type", "Customer", "Item code", "Address", "First line date", "First line amount",
+    "Months", "Exact interest", "Interest", "Rounding", "Loan paid", "Total collected", "Lent",
+    "New amount", "New date on the receipt", "Receipt No.", "Details",
+)
+
+
+def event_filter_label(kind: EventKind | None, n: int) -> str:
+    """Given back (2)"""
+    return f"{EVENT_FILTERS[kind]} ({n})"
+
+
+def first_line_text(snapshot: Snapshot) -> str:
+    """B-14 · first line 10 Sep 2026 · 455,000"""
+    return f"{snapshot.item_code} · first line {calc.paper_line(snapshot.first_line_date, snapshot.first_line_amount)}"
+
+
+def interest_text(t: Transaction) -> str:
+    """2 months · interest 27,300 → 27,500 (rounding +200)"""
+    rounding = t.rounding_diff or Decimal(0)
+    how = f"rounding {signed_ks(rounding)}" if rounding else "no rounding"
+    return (
+        f"{months_text(t.months_paid or Decimal(0))} · interest {calc.format_ks(t.interest_exact or Decimal(0))}"
+        f" → {calc.format_ks(t.interest_collected or 0)} ({how})"
+    )
+
+
+def receipt_day(receipt_day: date, day: date) -> str:
+    """ from 20 Oct 2026, when the receipt went to the boss on another day"""
+    return HISTORY_RECEIPT_DAY.format(date=calc.format_date(receipt_day)) if receipt_day != day else ""
+
+
+def history_file_name(day: date, sample: bool) -> str:
+    """pawnshop_history_2026-10-21.xlsx"""
+    return f"pawnshop_{'SAMPLE_' if sample else ''}history_{day.isoformat()}.xlsx"
 
 
 # ------------------------------------------------------------ boss screen

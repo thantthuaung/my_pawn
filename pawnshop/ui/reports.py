@@ -17,7 +17,7 @@ from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import QFileDialog, QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from pawnshop import calc, export
-from pawnshop.repo import Loan, Payment, TxType
+from pawnshop.repo import Loan, Payment, Repo, TxType
 from pawnshop.reports import PAYMENT_TYPES, DayReport, day_report, totals
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import CalendarPopup
@@ -49,6 +49,15 @@ log = logging.getLogger("pawnshop")
 
 def _link(href: str, text: str) -> str:
     return f'<a href="{href}" style="{LINK_STYLE}">{escape(text)}</a>'
+
+
+def default_export_folder(repo: Repo) -> Path:
+    """Where the last export went (kept in the settings), or the Documents folder.
+    A folder that is gone, e.g. a USB drive that is not plugged in, is skipped."""
+    last = repo.get_setting("export_folder")
+    if last and Path(last).is_dir():
+        return Path(last)
+    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
 
 
 class StatTile(QFrame):
@@ -330,12 +339,7 @@ class ReportsScreen(QWidget):
         self.notice.set(s.EXPORTED, "success", f"{escape(str(path))} · {_link('open', s.OPEN_FILE)}")
 
     def export_folder(self) -> Path:
-        """Where the last export went (kept in the settings), or the Documents folder.
-        A folder that is gone, e.g. a USB drive that is not plugged in, is skipped."""
-        last = self.store.repo.get_setting("export_folder")
-        if last and Path(last).is_dir():
-            return Path(last)
-        return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
+        return default_export_folder(self.store.repo)
 
     def _open_export(self, href: str) -> None:
         if href == "open":

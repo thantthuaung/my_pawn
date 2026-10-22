@@ -399,7 +399,7 @@ def test_given_back_check_on_the_strip(shop):
     assert shop.repo.open_write_jobs() == []
     assert strip.cards == []
     assert strip.bar.isVisible()  # back to the slim bar, which says the tray is empty
-    assert strip.bar_text.text() == "Nothing waiting. The tray is empty."
+    assert strip.bar_text.text() == "The tray is empty"
     assert shop.boss.pill.text() == "All done"
     assert shop.boss.empty.isVisible()
 
@@ -597,19 +597,28 @@ def test_the_receipts_bar_is_in_the_header_on_the_counter_only(shop):
     assert strip.bar.isVisible()
 
 
-def test_the_header_fits_at_the_minimum_width_with_the_sample_chip(shop):
-    add_receipts(shop, 3)
-    window = MainWindow(shop.store, shop.boss, lambda: None, is_sample=True, night_draft=shop.draft_path)
+@pytest.mark.parametrize("sample, receipts", [(True, 3), (True, 0), (False, 0), (False, 12)])
+def test_the_header_fits_at_the_minimum_width(shop, sample, receipts):
+    """Five tabs, the receipts bar (an empty tray, or a two-digit count), the date and the sample label."""
+    add_receipts(shop, receipts)
+    window = MainWindow(shop.store, shop.boss, lambda: None, is_sample=sample, night_draft=shop.draft_path)
     window.resize(MIN_WIDTH, MIN_HEIGHT)
     window.show()
     shop.settle()
-    chip = window.findChild(Chip)
-    row = [window.tab_bar, window.counter.strip.bar, chip, window.today_label, window.boss_button]
+    assert window.tab_bar.count() == 5
+    row = [window.tab_bar, window.counter.strip.bar, window.today_label, window.boss_button]
     for widget in row:
         assert fully_visible(window, widget)
         assert widget.width() >= widget.sizeHint().width()  # not squashed
     for left, right in zip(row, row[1:]):
         assert left.mapTo(window, left.rect().topRight()).x() < right.mapTo(window, right.rect().topLeft()).x()
+    chips = [chip for chip in window.findChildren(Chip) if chip.text() == "SAMPLE DATA"]
+    if sample:
+        [chip] = chips
+        assert fully_visible(window, chip)
+        assert chip.mapTo(window, chip.rect().topLeft()).y() > window.today_label.mapTo(window, window.today_label.rect().topLeft()).y()  # under the date
+    else:
+        assert chips == []
     window.close()
 
 

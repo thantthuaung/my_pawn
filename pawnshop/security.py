@@ -1,4 +1,4 @@
-"""The one password for Night entry, Reports and Admin (spec 6.1).
+"""The one password for Night entry, Reports, Admin and History (spec 6.1).
 
 Only a salted hash is kept (hashlib.pbkdf2_hmac), never the password. The hash
 text says how it was made ("pbkdf2_sha256$<rounds>$<hex>"), so the number of

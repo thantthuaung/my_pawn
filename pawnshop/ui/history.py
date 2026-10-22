@@ -1,0 +1,383 @@
+"""History: a day-by-day diary of everything that happened, and one loan's
+whole story. Behind the password, like Reports.
+
+Read-only: nothing here can change or delete a record. The events come from
+pawnshop.history and the Excel file from pawnshop.export.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime
+from html import escape
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QShowEvent
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
+
+from pawnshop import calc, export
+from pawnshop.history import DAY_KINDS, Event, EventKind, day_events, filter_events, loan_events
+from pawnshop.repo import NotFound, Status
+from pawnshop.ui import strings as s
+from pawnshop.ui.counter import loan_chips
+from pawnshop.ui.date_picker import CalendarPopup
+from pawnshop.ui.reports import LINK_STYLE, default_export_folder
+from pawnshop.ui.store import Store
+from pawnshop.ui.widgets import (
+    ButtonRow,
+    Card,
+    Chip,
+    Notice,
+    Table,
+    button,
+    clear_layout,
+    fill,
+    keyboard_links,
+    label,
+    page_scroll,
+    rich,
+    set_prop,
+)
+
+# (width without the cell padding, stretch), like Reports' table.
+DAY_WIDTHS = [(70, 0), (140, 0), (250, 10), (320, 14), (100, 0)]
+LOAN_WIDTHS = [(190, 0), (140, 0), (220, 8), (320, 14), (100, 0)]
+COLLECTED_COLUMN = 4
+KIND_CHIPS = {
+    EventKind.PAWN: "info",
+    EventKind.NIGHT_ENTRY: "info",
+    EventKind.REDEEM: "active",
+    EventKind.RENEW: "renew",
+    EventKind.PARTIAL: "partial",
+    EventKind.GIVEN_BACK: "success",
+    EventKind.FORFEIT: "danger",
+    EventKind.ADMIN: "neutral",
+}
+MONEY_KINDS = {EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL}
+
+log = logging.getLogger("pawnshop")
+
+
+def event_lines(event: Event, day: date | None) -> list[str]:
+    """What happened, in a few short lines (plain text). `day`: the day shown, for
+    "Receipt No. 2 from 20 Oct" (None: a loan's history, every day)."""
+    t = event.transaction
+    kind = event.kind
+    if kind is EventKind.REDEEM:
+        return [s.interest_text(t), s.HISTORY_LOAN_DONE.format(amount=calc.format_ks(t.principal_paid or 0))]
+    if kind is EventKind.RENEW:
+        return [
+            s.interest_text(t),
+            s.HISTORY_NEW_DATE.format(date=calc.format_date(t.new_start_date), n=event.receipt.number),
+        ]
+    if kind is EventKind.PARTIAL:
+        return [
+            s.interest_text(t),
+            s.HISTORY_PARTIAL.format(
+                paid=calc.format_ks(t.principal_paid or 0), amount=calc.format_ks(t.new_amount),
+                date=calc.format_date(t.new_start_date), n=event.receipt.number,
+            ),
+        ]
+    if kind is EventKind.GIVEN_BACK:
+        receipt_day = s.receipt_day(event.receipt.day, day or event.receipt.day)
+        line = calc.paper_line(t.new_start_date, t.new_amount)
+        return [s.HISTORY_GIVEN_BACK.format(n=event.receipt.number, day=receipt_day, line=line)]
+    if kind is EventKind.PAWN:
+        return [s.HISTORY_PAWNED.format(amount=calc.format_ks(event.lent), rate=calc.format_rate(t.rate_used))]
+    if kind is EventKind.FORFEIT:
+        return [event.reason or ""]
+    if kind is EventKind.ADMIN:
+        lines = [s.change_text(c.what, c.old_value, c.new_value) for c in event.changes]
+        return lines + ([s.HISTORY_REASON.format(reason=event.reason)] if event.reason else [])
+    return [s.HISTORY_SAVED.format(loans=s.loans_count(len(event.loans)), amount=calc.format_ks(event.lent))]
+
+
+class HistoryScreen(QWidget):
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        self.day = store.today()
+        self.following_today = True  # moves to the new day at midnight, unless a day was picked
+        self.kind: EventKind | None = None
+        self.events: list[Event] = []
+        self.shown: list[Event] = []  # after the filter and the search
+        self.loan_id: int | None = None  # the loan whose history is open
+        self.exported_path: Path | None = None
+
+        self.pages = QStackedWidget()
+        self.pages.addWidget(page_scroll(self._build_day_page()))
+        self.pages.addWidget(page_scroll(self._build_loan_page()))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.pages)
+
+        self.calendar = CalendarPopup(self)
+        self.calendar.chosen.connect(self.set_day)
+        self.change_button.clicked.connect(self.change_date)
+        self.export_button.clicked.connect(self.export)
+        self.filters.changed.connect(self._filter_changed)
+        self.search_input.textChanged.connect(lambda _: self._show_day())
+        self.back_button.clicked.connect(self.back_to_day)
+        store.loans_changed.connect(self._data_changed)
+        store.jobs_changed.connect(self._data_changed)
+        store.day_changed.connect(self._day_changed)
+        self.refresh()
+
+    # ----------------------------------------------------------------- layout
+
+    def _build_day_page(self) -> QWidget:
+        content = QWidget()
+        page = QVBoxLayout(content)
+        page.setContentsMargins(32, 24, 32, 48)
+        page.setSpacing(20)
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        heading = QVBoxLayout()
+        heading.setSpacing(4)
+        heading.addWidget(label(s.HISTORY_TITLE, "pageTitle"))
+        self.date_text = label("", "pageHint")
+        heading.addWidget(self.date_text)
+        header.addLayout(heading, 1)
+        self.change_button = button(s.CHANGE_DATE, icon="calendar")
+        self.export_button = button(s.EXPORT_EXCEL, "primary", icon="download")
+        for widget in (self.change_button, self.export_button):
+            widget.setProperty("variant", "large")
+            header.addWidget(widget, 0, Qt.AlignmentFlag.AlignBottom)
+        page.addLayout(header)
+
+        self.notice = Notice("success")  # after Export to Excel
+        self.notice.body.setTextFormat(Qt.TextFormat.RichText)
+        keyboard_links(self.notice.body)
+        self.notice.body.linkActivated.connect(self._open_export)
+        page.addWidget(self.notice)
+
+        card = Card()
+        card.body.setSpacing(16)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.day_title = label("", "h2")
+        top.addWidget(self.day_title)
+        top.addStretch()
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText(s.HISTORY_SEARCH)
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.setFixedWidth(320)
+        top.addWidget(self.search_input)
+        card.body.addLayout(top)
+        self.filters = ButtonRow("segment")
+        filters = QHBoxLayout()
+        filters.addWidget(self.filters)
+        filters.addStretch()
+        card.body.addLayout(filters)
+        card.body.addWidget(label(s.HISTORY_AS_THEN, "secondary", wrap=True))
+        self.table = Table(_columns(s.HISTORY_DAY_COLUMNS, DAY_WIDTHS), right=[COLLECTED_COLUMN])
+        card.body.addWidget(self.table)
+        self.empty = label("", "listEmpty")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card.body.addWidget(self.empty)
+        page.addWidget(card)
+        page.addStretch()
+        return content
+
+    def _build_loan_page(self) -> QWidget:
+        content = QWidget()
+        page = QVBoxLayout(content)
+        page.setContentsMargins(32, 24, 32, 48)
+        page.setSpacing(20)
+        self.back_button = button("", icon="chevron_left")
+        back = QHBoxLayout()
+        back.addWidget(self.back_button)
+        back.addStretch()
+        page.addLayout(back)
+        header = QHBoxLayout()
+        header.setSpacing(12)
+        heading = QVBoxLayout()
+        heading.setSpacing(4)
+        self.loan_title = label("", "pageTitle", wrap=True)
+        heading.addWidget(self.loan_title)
+        self.loan_detail = label("", "pageHint", wrap=True)
+        heading.addWidget(self.loan_detail)
+        header.addLayout(heading, 1)
+        self.loan_chips = QHBoxLayout()
+        self.loan_chips.setSpacing(6)
+        header.addLayout(self.loan_chips)
+        page.addLayout(header)
+        card = Card(s.HISTORY_TITLE, f"{s.LOAN_HISTORY_HINT} {s.HISTORY_NAMES_AS_THEN}")
+        self.loan_table = Table(_columns(s.HISTORY_LOAN_COLUMNS, LOAN_WIDTHS), right=[COLLECTED_COLUMN])
+        card.body.addWidget(self.loan_table)
+        page.addWidget(card)
+        page.addStretch()
+        return content
+
+    # ------------------------------------------------------------- the day
+
+    def refresh(self) -> None:
+        """Read everything again (the day, and the open loan's history)."""
+        today = self.store.today()
+        self.events = day_events(self.store.repo, self.day)
+        self.date_text.setText(s.long_date(self.day))
+        self.day_title.setText(s.HISTORY_TODAY if self.day == today else s.HISTORY_ON.format(date=calc.format_date(self.day)))
+        options = [(None, s.event_filter_label(None, len(self.events)))] + [
+            (kind, s.event_filter_label(kind, sum(e.kind is kind for e in self.events))) for kind in DAY_KINDS
+        ]
+        self.filters.set_options(options, self.kind)
+        for widget in self.filters.buttons.values():
+            set_prop(widget, "variant", "small")
+        self._show_day()
+        if self.loan_id is not None:
+            try:
+                self._show_loan()
+            except NotFound:  # not in the records restored from a backup
+                self.loan_id = None
+                self.pages.setCurrentIndex(0)
+
+    def _show_day(self) -> None:
+        self.table.clear()
+        self.shown = filter_events(self.events, self.kind, self.search_input.text())
+        for event in self.shown:
+            self._add_row(self.table, event, s.clock_time(event.at), self.day)
+        searching = self.kind is not None or self.search_input.text().strip()
+        self.empty.setText(s.NO_EVENTS_MATCH if searching else s.NO_EVENTS)
+        self.table.setVisible(bool(self.shown))
+        self.empty.setVisible(not self.shown)
+
+    def _add_row(self, table: Table, event: Event, when: str, day: date | None) -> None:
+        opens_loan = event.loan_id is not None and table is self.table
+        collected = event.transaction.total_paid if event.kind in MONEY_KINDS else None
+        row = table.add_row(
+            [
+                (when, "cellSoft"),
+                Chip(s.EVENT_NAMES[event.kind], KIND_CHIPS[event.kind]),
+                fill(self._customer_cell(event)),
+                fill(self._what_cell(event, day)),
+                (calc.format_ks(collected) if collected is not None else "–", "cellStrong" if collected else "cellNone"),
+            ],
+            clickable=opens_loan,
+        )
+        row.event = event
+        if opens_loan:
+            row.clicked.connect(lambda loan_id=event.loan_id: self.open_loan(loan_id))
+
+    @staticmethod
+    def _customer_cell(event: Event) -> QWidget:
+        """The name, then the item code and first line, as they were then."""
+        cell = QWidget()
+        layout = QVBoxLayout(cell)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addStretch()  # the lines stay together, in the middle of a tall row
+        if event.kind is EventKind.NIGHT_ENTRY:
+            layout.addWidget(label(s.loans_count(len(event.loans)), "cellName", wrap=True))
+        elif event.snapshot is None:
+            layout.addWidget(label(s.HISTORY_SETTINGS, "cellSoft", wrap=True))
+        else:
+            layout.addWidget(label(event.snapshot.customer_name, "cellName", wrap=True))
+            layout.addWidget(label(s.first_line_text(event.snapshot), "small", wrap=True))
+        layout.addStretch()
+        return cell
+
+    def _what_cell(self, event: Event, day: date | None) -> QLabel:
+        """What happened. A Night entry save lists its loans, each a link to its history."""
+        lines = [escape(line) for line in event_lines(event, day)]
+        if event.kind is EventKind.NIGHT_ENTRY:
+            for loan in event.loans:
+                name = escape(s.NAME_AND_BOX.format(name=loan.snapshot.customer_name, code=loan.snapshot.item_code))
+                link = f'<a href="{loan.loan_id}" style="{LINK_STYLE}">{name}</a>'
+                lines.append(f"{link} · {calc.format_ks(loan.lent)}")
+        cell = rich("<br>".join(lines), "cell", wrap=True)
+        if event.kind is EventKind.NIGHT_ENTRY:
+            keyboard_links(cell)
+            cell.linkActivated.connect(lambda href: self.open_loan(int(href)))
+        return cell
+
+    # ------------------------------------------------------------ one loan
+
+    def open_loan(self, loan_id: int) -> None:
+        """Clicking a row: that loan's whole history, on every day."""
+        self.loan_id = loan_id
+        self.back_button.setText(s.BACK_TO_DAY.format(date=calc.format_date(self.day)))
+        self._show_loan()
+        self.pages.setCurrentIndex(1)
+        self.back_button.setFocus()
+
+    def _show_loan(self) -> None:
+        loan = self.store.repo.get_loan(self.loan_id)
+        self.loan_title.setText(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code))
+        line = calc.paper_line(loan.pawn_date, loan.original_amount)
+        detail = s.HISTORY_LOAN_DETAIL.format(line=line, address=loan.address)
+        if loan.status is Status.ACTIVE:
+            detail += s.HISTORY_LOAN_NOW.format(amount=calc.format_ks(loan.current_amount))
+        self.loan_detail.setText(detail)
+        clear_layout(self.loan_chips)
+        for text, kind in loan_chips(loan):
+            self.loan_chips.addWidget(Chip(text, kind, "medium"), 0, Qt.AlignmentFlag.AlignTop)
+        self.loan_table.clear()
+        for event in loan_events(self.store.repo, self.loan_id):
+            self._add_row(self.loan_table, event, s.moment_text(event.at), None)
+
+    def back_to_day(self) -> None:
+        self.loan_id = None
+        self.pages.setCurrentIndex(0)
+        self.search_input.setFocus()
+
+    # ----------------------------------------------------------------- actions
+
+    def change_date(self) -> None:
+        self.calendar.open_at(self.day, self.store.today())
+        self.calendar.show_under(self.change_button)
+
+    def set_day(self, day: date) -> None:
+        self.day = day
+        self.following_today = day == self.store.today()
+        self.notice.hide()
+        self.refresh()
+
+    def _filter_changed(self, kind: EventKind | None) -> None:
+        self.kind = kind
+        self._show_day()
+
+    def _data_changed(self) -> None:
+        if self.isVisible():
+            self.refresh()
+
+    def _day_changed(self) -> None:
+        if self.following_today:
+            self.day = self.store.today()
+        self.refresh()
+
+    def export(self) -> None:
+        """Ask where to save, then write the whole day (whatever the filter and search) to Excel."""
+        sample = self.store.repo.is_sample()
+        suggested = default_export_folder(self.store.repo) / s.history_file_name(self.day, sample)
+        chosen, _ = QFileDialog.getSaveFileName(self, s.EXPORT_TITLE, str(suggested), s.EXPORT_FILE_TYPE)
+        if not chosen:
+            return
+        path = Path(chosen)
+        if path.suffix.lower() != ".xlsx":
+            path = path.with_name(path.name + ".xlsx")
+        self.refresh()  # the latest events
+        try:
+            export.write_history(path, self.day, self.events, sample=sample, now=datetime.now())
+        except OSError as error:
+            log.error("Could not export the history to %s", path, exc_info=True)
+            self.notice.set(s.EXPORT_FAILED, "danger", s.EXPORT_FAILED_BODY.format(reason=error.strerror or error))
+            return
+        log.info("Exported the history for %s to %s", self.day, path)
+        self.store.repo.remember("export_folder", str(path.parent))
+        self.exported_path = path
+        link = f'<a href="open" style="{LINK_STYLE}">{escape(s.OPEN_FILE)}</a>'
+        self.notice.set(s.EXPORTED, "success", f"{escape(str(path))} · {link}")
+
+    def _open_export(self, href: str) -> None:
+        if href == "open" and self.exported_path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.exported_path)))
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Opening History: everything as it is now."""
+        super().showEvent(event)
+        if not event.spontaneous():
+            self.refresh()
+
+
+def _columns(headings: tuple[str, ...], widths: list[tuple[int, int]]) -> list[tuple[str, int, int]]:
+    return [(heading, width, stretch) for heading, (width, stretch) in zip(headings, widths)]

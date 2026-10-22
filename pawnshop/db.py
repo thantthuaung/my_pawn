@@ -129,11 +129,37 @@ def _v2_write_job_close_reason(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE write_jobs ADD COLUMN close_reason TEXT")
 
 
+def _v3_transaction_snapshots(conn: sqlite3.Connection) -> None:
+    # The loan as it was at each transaction (the History tab), so a later Admin
+    # edit does not change the past. Existing rows get the value from before the
+    # first edit after them in the change log, or the loan's value if none.
+    snapshot = {
+        "snap_customer_name": ("customer_name", "TEXT"),
+        "snap_address": ("address", "TEXT"),
+        "snap_item_code": ("item_code", "TEXT"),
+        "snap_first_line_date": ("pawn_date", "TEXT"),
+        "snap_first_line_amount": ("original_amount", "INTEGER"),
+    }
+    for column, (field, kind) in snapshot.items():
+        conn.execute(f"ALTER TABLE transactions ADD COLUMN {column} {kind}")
+        conn.execute(
+            f"""
+            UPDATE transactions SET {column} = COALESCE(
+                CAST((SELECT a.old_value FROM audit_log a
+                      WHERE a.loan_id = transactions.loan_id AND a.what = '{field}'
+                        AND a.at > transactions.created_at
+                      ORDER BY a.id LIMIT 1) AS {kind}),
+                (SELECT l.{field} FROM loans l WHERE l.id = transactions.loan_id))
+            """
+        )
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_initial_schema,
     _v2_write_job_close_reason,
+    _v3_transaction_snapshots,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

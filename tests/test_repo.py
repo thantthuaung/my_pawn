@@ -18,6 +18,7 @@ from pawnshop.repo import (
     QuoteChanged,
     ReceiptWithBoss,
     Repo,
+    Snapshot,
     Status,
     TxType,
 )
@@ -43,7 +44,7 @@ def add_loan(repo, pawn_date, amount, code="B-14", name="U Aung Kyaw"):
 
 
 def test_new_database_has_schema_and_default_settings(repo):
-    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 2
+    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 3
     settings = repo.rate_settings()
     assert (settings.rate_low, settings.rate_high, settings.threshold) == (D("3"), D("2.5"), 2_000_000)
     assert repo.partial_resets_forfeit()
@@ -517,21 +518,83 @@ def test_normal_give_back_has_no_close_reason(repo):
     assert repo.give_back(job.id).close_reason is None
 
 
-def test_version_1_database_is_upgraded_and_keeps_its_data(tmp_path, monkeypatch):
+def old_database(path, version):
+    """A database made by an older app: the first `version` steps, with one loan
+    (B-14) pawned and renewed, written the way that app wrote them."""
+    conn = sqlite3.connect(path, isolation_level=None)
+    for step in db.MIGRATIONS[:version]:
+        step(conn)
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema_version', ?)", (str(version),))
+    conn.execute(
+        """
+        INSERT INTO loans (id, item_code, pawn_date, original_amount, customer_name, address,
+            description, current_amount, current_rate, current_start_date, forfeit_from_date,
+            created_at, updated_at)
+        VALUES (1, 'B-14', '2026-09-10', 455000, 'U Aung Kyaw', 'No. 12, Bogyoke Road',
+            'Gold ring', 455000, '3', '2026-10-10', '2026-10-10', '2026-09-10 20:00:00', '2026-10-10 10:00:00')
+        """
+    )
+    conn.executemany(
+        "INSERT INTO transactions (loan_id, type, business_date, created_at, new_amount, new_start_date)"
+        " VALUES (1, ?, ?, ?, 455000, ?)",
+        [
+            ("pawn", "2026-09-10", "2026-09-10 20:00:00", "2026-09-10"),
+            ("renew", "2026-10-10", "2026-10-10 10:00:00", "2026-10-10"),
+        ],
+    )
+    return conn
+
+
+def test_version_1_database_is_upgraded_and_keeps_its_data(tmp_path):
     path = tmp_path / "pawnshop.db"
-    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:1])
-    monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
-    conn = db.connect(path)
-    add_loan(Repo(conn), TODAY, 455_000)
-    conn.close()
-    monkeypatch.undo()
+    old_database(path, 1).close()
 
     conn = db.connect(path)
-    assert db.schema_version(conn) == 2
+    assert db.schema_version(conn) == db.SCHEMA_VERSION
     columns = [row["name"] for row in conn.execute("PRAGMA table_info(write_jobs)")]
     assert "close_reason" in columns
     assert len(Repo(conn).all_loans()) == 1
     conn.close()
+
+
+def test_upgrade_fills_in_each_transactions_snapshot_from_before_later_edits(tmp_path):
+    path = tmp_path / "pawnshop.db"
+    conn = old_database(path, 2)
+    # Admin edits after the pawn, before the renewal: the name and the first line's amount.
+    conn.executemany(
+        "INSERT INTO audit_log (at, loan_id, what, old_value, new_value, reason) VALUES (?, 1, ?, ?, ?, 'Typo')",
+        [
+            ("2026-09-20 09:00:00", "customer_name", "U Aung Kyaw", "U Aung Kyaw Win"),
+            ("2026-09-20 09:00:00", "original_amount", "450000", "455000"),
+            ("2026-10-15 09:00:00", "address", "No. 12, Bogyoke Road", "No. 7, 45th Street"),
+        ],
+    )
+    conn.execute(
+        "UPDATE loans SET customer_name = 'U Aung Kyaw Win', address = 'No. 7, 45th Street' WHERE id = 1"
+    )
+    conn.close()
+
+    conn = db.connect(path)
+    pawn, renew = Repo(conn).transactions_for_loan(1)
+    assert pawn.snapshot == Snapshot("U Aung Kyaw", "No. 12, Bogyoke Road", "B-14", date(2026, 9, 10), 450_000)
+    assert renew.snapshot == Snapshot("U Aung Kyaw Win", "No. 12, Bogyoke Road", "B-14", date(2026, 9, 10), 455_000)
+    conn.close()
+
+
+def test_transactions_keep_their_snapshot_when_admin_edits_the_loan(repo):
+    loan = add_loan(repo, date(2026, 9, 10), 455_000)
+    repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=13_500)
+    repo.update_loan(
+        loan.id, {"customer_name": "U Aung Kyaw Win", "item_code": "C-01", "original_amount": 450_000}, "Typo"
+    )
+    pawn, renew = repo.transactions_for_loan(loan.id)
+    assert pawn.snapshot == renew.snapshot == Snapshot(
+        "U Aung Kyaw", "No. 12, Bogyoke Road", "B-14", date(2026, 9, 10), 455_000
+    )
+    redeem = repo.redeem(loan.id, today=TODAY, expected_total=repo.quote_redeem(repo.get_loan(loan.id), TODAY).total)
+    assert redeem.transaction.snapshot == Snapshot(
+        "U Aung Kyaw Win", "No. 12, Bogyoke Road", "C-01", date(2026, 9, 10), 450_000
+    )
 
 
 # ================================================================ admin

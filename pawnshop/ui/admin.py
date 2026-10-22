@@ -65,9 +65,7 @@ log = logging.getLogger("pawnshop")
 MAX_MATCHES = 8  # loan cards shown for a search
 LOG_PAGE = 100  # change-log rows shown at a time
 LOG_COLUMNS = [(172, 0), (120, 11), (112, 0), (160, 15), (160, 15)]
-DATE_FIELDS = {"pawn_date", "current_start_date", "forfeit_from_date", "done_date"}
-AMOUNT_FIELDS = {"original_amount", "current_amount", "rate_threshold"}
-RATE_FIELDS = {"current_rate", "rate_low", "rate_high"}
+DATE_FIELDS, AMOUNT_FIELDS, RATE_FIELDS = s.DATE_FIELDS, s.AMOUNT_FIELDS, s.RATE_FIELDS
 
 
 def _text_box(placeholder: str = "") -> QLineEdit:
@@ -135,23 +133,8 @@ def _messages(*widgets: QWidget) -> None:
 
 def log_value(what: str, value: str | None) -> str:
     """A change-log value as people read it: 10 Sep 2026, 455,000, 3%, Active, Yes."""
-    if what == "password":
-        return s.LOG_HIDDEN
-    if value is None or value == "":
-        return "–"
-    if what in DATE_FIELDS:
-        return calc.format_date(date.fromisoformat(value))
-    if what in AMOUNT_FIELDS:
-        return calc.format_ks(int(value))
-    if what in RATE_FIELDS:
-        return calc.format_rate(Decimal(value))
-    if what == "status":
-        return s.XL_STATUS[Status(value)]
-    if what == "lost_receipt":
-        return s.YES if value == "1" else s.NO
-    if what == "backup_folder":
-        return breakable(value)
-    return value
+    text = s.change_value(what, value)
+    return breakable(text) if what == "backup_folder" else text
 
 
 def log_cells(entry: AuditEntry) -> list[tuple[str, str]]:

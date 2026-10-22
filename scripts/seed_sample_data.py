@@ -8,7 +8,7 @@ Run from the project folder:
     Mac:     venv/bin/python scripts/seed_sample_data.py
     Windows: venv\\Scripts\\python scripts\\seed_sample_data.py
 
-The sample's password for Night entry, Reports and Admin is 1234.
+The sample's password for Night entry, Reports, Admin and History is 1234.
 """
 from __future__ import annotations
 
@@ -181,11 +181,14 @@ def seed(repo: Repo, today: date) -> None:
     repo.update_loan(b02, {"address": "No. 7, 45th Street, Botahtaung, Yangon"},
                      "Customer moved. New address checked against NRC card.")
 
-    # Tonight's new loans (one exactly at the 2,000,000 threshold: 3%).
-    pawn(0, "B-16", "Ma Phyu Phyu", "No. 50, University Avenue, Bahan, Yangon",
-         120_000, "Small gold ring, 1 pe 4 yway")
-    pawn(0, "B-17", "U Kyaw Soe", "No. 8, Nawaday Street, Dagon, Yangon",
-         2_000_000, "Gold necklace with pendant, 1 kyattha 3 pe")
+    # Tonight's new loans, saved together (one exactly at the 2,000,000 threshold: 3%).
+    at(today, 20)
+    repo.add_loans([
+        NewLoan(today, "B-16", "Ma Phyu Phyu", "No. 50, University Avenue, Bahan, Yangon",
+                120_000, "Small gold ring, 1 pe 4 yway"),
+        NewLoan(today, "B-17", "U Kyaw Soe", "No. 8, Nawaday Street, Dagon, Yangon",
+                2_000_000, "Gold necklace with pendant, 1 kyattha 3 pe"),
+    ])
 
     repo.now = datetime.now
 
@@ -220,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         conn.close()
     print(f"{loan_count} loans, {job_count} receipts waiting for the boss.")
-    print(f"Password for Night entry, Reports and Admin: {SAMPLE_PASSWORD}")
+    print(f"Password for Night entry, Reports, Admin and History: {SAMPLE_PASSWORD}")
     return 0
 
 

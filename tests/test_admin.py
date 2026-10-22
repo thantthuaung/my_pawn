@@ -655,5 +655,5 @@ def test_the_sample_database_has_a_known_password(tmp_path, capsys):
     assert seed_script.main(["--db", str(target)]) == 0
     repo = Repo(db.connect(target))
     assert security.check_password("1234", *repo.password())
-    assert "Password for Night entry, Reports and Admin: 1234" in capsys.readouterr().out
+    assert "Password for Night entry, Reports, Admin and History: 1234" in capsys.readouterr().out
     repo.conn.close()

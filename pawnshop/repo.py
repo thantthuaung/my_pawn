@@ -127,6 +127,17 @@ class Loan:
 
 
 @dataclass(frozen=True)
+class Snapshot:
+    """The loan as it was when a transaction was saved; later Admin edits don't change it."""
+
+    customer_name: str
+    address: str
+    item_code: str
+    first_line_date: date  # the first line on the receipt: pawn date
+    first_line_amount: int  # ... and original amount
+
+
+@dataclass(frozen=True)
 class Transaction:
     id: int
     loan_id: int
@@ -144,6 +155,7 @@ class Transaction:
     new_amount: int | None
     new_start_date: date | None
     note: str | None
+    snapshot: Snapshot
 
     @property
     def interest_exact(self) -> Decimal | None:
@@ -358,7 +370,7 @@ def _loan(row: sqlite3.Row) -> Loan:
     )
 
 
-def _transaction(row: sqlite3.Row) -> Transaction:
+def transaction_from_row(row: sqlite3.Row) -> Transaction:
     return Transaction(
         id=row["id"],
         loan_id=row["loan_id"],
@@ -376,6 +388,13 @@ def _transaction(row: sqlite3.Row) -> Transaction:
         new_amount=row["new_amount"],
         new_start_date=_opt_date(row["new_start_date"]),
         note=row["note"],
+        snapshot=Snapshot(
+            customer_name=row["snap_customer_name"],
+            address=row["snap_address"],
+            item_code=row["snap_item_code"],
+            first_line_date=date.fromisoformat(row["snap_first_line_date"]),
+            first_line_amount=row["snap_first_line_amount"],
+        ),
     )
 
 
@@ -580,13 +599,13 @@ class Repo:
         ).fetchone()
         if row is None:
             raise NotFound(f"transaction {transaction_id} not found")
-        return _transaction(row)
+        return transaction_from_row(row)
 
     def transactions_for_loan(self, loan_id: int) -> list[Transaction]:
         rows = self.conn.execute(
             "SELECT * FROM transactions WHERE loan_id = ? ORDER BY id", (loan_id,)
         )
-        return [_transaction(row) for row in rows]
+        return [transaction_from_row(row) for row in rows]
 
     def payments_on(self, day: date) -> list[Payment]:
         """Redeem, renew and partial payments on one business day."""
@@ -599,7 +618,7 @@ class Repo:
             """,
             (day.isoformat(),),
         )
-        return [Payment(_transaction(r), r["customer_name"], r["item_code"]) for r in rows]
+        return [Payment(transaction_from_row(r), r["customer_name"], r["item_code"]) for r in rows]
 
     def receipt_lines(self, loan_id: int) -> list[ReceiptLine]:
         """Every line that should be on the paper receipt, oldest first."""
@@ -847,13 +866,18 @@ class Repo:
             collected = interest.collected
             # Saved so that exact + difference always equals collected.
             diff_x100 = collected * 100 - exact_x100
+        loan = self.conn.execute(  # the snapshot: the loan as it is now, before this changes it
+            "SELECT customer_name, address, item_code, pawn_date, original_amount FROM loans WHERE id = ?",
+            (loan_id,),
+        ).fetchone()
         cur = self.conn.execute(
             """
             INSERT INTO transactions (loan_id, type, business_date, created_at,
                 months_owed, months_paid, rate_used, interest_exact_x100,
                 interest_collected, rounding_diff_x100, principal_paid, total_paid,
-                new_amount, new_start_date, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                new_amount, new_start_date, note, snap_customer_name, snap_address,
+                snap_item_code, snap_first_line_date, snap_first_line_amount)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 loan_id,
@@ -871,6 +895,7 @@ class Repo:
                 new_amount,
                 None if new_start_date is None else new_start_date.isoformat(),
                 note,
+                *loan,
             ),
         )
         return cur.lastrowid

@@ -705,10 +705,18 @@ class Table(QFrame):
         self.rows.setSpacing(0)
         layout.addLayout(self.rows)
 
-    def row(self, cells: Sequence[tuple[str, str] | QWidget], name: str = "tableRow", end: QWidget | None = None) -> QFrame:
-        """One row: (text, role) cells become labels; widgets (e.g. a chip) keep their own width."""
-        row = QFrame()
+    def row(
+        self,
+        cells: Sequence[tuple[str, str] | QWidget],
+        name: str = "tableRow",
+        end: QWidget | None = None,
+        clickable: bool = False,
+    ) -> QFrame:
+        """One row: (text, role) cells become labels; widgets (e.g. a chip) keep their own
+        width, except those marked with fill(). A clickable row is a ClickableCard."""
+        row = ClickableCard(name) if clickable else QFrame()
         row.setObjectName(name)
+        row.setProperty("clickable", clickable)
         layout = QHBoxLayout(row)
         layout.setContentsMargins(14, 0 if end else 12, 8 if self.end_width else 14, 0 if end else 12)
         layout.setSpacing(self.CELL_GAP)
@@ -718,7 +726,7 @@ class Table(QFrame):
                 cell = tabular(label(text, role, wrap=stretch > 0))
                 if index in self.right:
                     cell.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            else:
+            elif not cell.property("fill"):
                 box = QWidget()
                 inside = QHBoxLayout(box)
                 inside.setContentsMargins(0, 0, 0, 0)
@@ -739,13 +747,25 @@ class Table(QFrame):
             row.setMinimumHeight(52)
         return row
 
-    def add_row(self, cells: Sequence[tuple[str, str] | QWidget], name: str = "tableRow", end: QWidget | None = None) -> QFrame:
-        row = self.row(cells, name, end)
+    def add_row(
+        self,
+        cells: Sequence[tuple[str, str] | QWidget],
+        name: str = "tableRow",
+        end: QWidget | None = None,
+        clickable: bool = False,
+    ) -> QFrame:
+        row = self.row(cells, name, end, clickable)
         self.rows.addWidget(row)
         return row
 
     def clear(self) -> None:
         clear_layout(self.rows)
+
+
+def fill(widget: QWidget) -> QWidget:
+    """A Table cell widget that takes its column's whole width, e.g. text that wraps."""
+    widget.setProperty("fill", True)
+    return widget
 
 
 class ClickableCard(QFrame):

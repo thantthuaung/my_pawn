@@ -325,7 +325,7 @@ class JobStrip(QWidget):
         self.empty.setVisible(not jobs)
         self.scroll.setVisible(bool(jobs))
 
-        self.bar_text.setText(s.strip_bar(len(jobs)) if jobs else s.STRIP_EMPTY)
+        self.bar_text.setText(s.strip_bar(len(jobs)) if jobs else s.STRIP_BAR_EMPTY)
         set_prop(self.bar_text, "empty", not jobs)
         self._show_mode()
         self._fit()

@@ -1,5 +1,5 @@
 """Main window (spec 6): one header row with the tabs, today's date, Lock and the
-Boss screen button. Night entry, Reports and Admin sit behind the one password
+Boss screen button. Night entry, Reports, Admin and History sit behind the one password
 (lock.py); a tab locks again when the user leaves it or presses Lock."""
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from pawnshop.ui import strings as s
 from pawnshop.ui.admin import AdminScreen
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
+from pawnshop.ui.history import HistoryScreen
 from pawnshop.ui.lock import LockGate
 from pawnshop.ui.night_entry import NightEntryScreen
 from pawnshop.ui.reports import ReportsScreen
@@ -66,16 +67,16 @@ class MainWindow(QMainWindow):
         header.setObjectName("header")
         row = QHBoxLayout(header)
         row.setContentsMargins(32, 12, 32, 12)
-        row.setSpacing(16)
+        row.setSpacing(12)
         self.tab_bar = QTabBar()
         self.tab_bar.setDrawBase(False)
         self.tab_bar.setExpanding(False)
         self.tab_bar.setIconSize(QSize(16, 16))
         self.tab_bar.addTab(s.TAB_COUNTER)
         lock = icons.icon("lock", TEXT_2, 16, on_color=WHITE)
-        for title in (s.TAB_NIGHT_ENTRY, s.TAB_REPORTS, s.TAB_ADMIN):
+        for title in (s.TAB_NIGHT_ENTRY, s.TAB_REPORTS, s.TAB_ADMIN, s.TAB_HISTORY):
             self.tab_bar.addTab(lock, title)
-        # Ctrl+1 to Ctrl+4 open the tabs from anywhere (Cmd on the Mac).
+        # Ctrl+1 to Ctrl+5 open the tabs from anywhere (Cmd on the Mac).
         for index in range(self.tab_bar.count()):
             keys = QKeySequence(f"Ctrl+{index + 1}")
             self.tab_bar.setTabToolTip(index, keys.toString(QKeySequence.SequenceFormat.NativeText))
@@ -87,10 +88,16 @@ class MainWindow(QMainWindow):
         slot = QHBoxLayout(self.strip_slot)
         slot.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.strip_slot)
-        if is_sample:
-            row.addWidget(Chip(s.SAMPLE_BANNER, "sample"))
+        # Today's date, with the sample label under it (one column: five tabs fill the row at 1366 wide).
+        when = QVBoxLayout()
+        when.setSpacing(2)
+        when.addStretch()
         self.today_label = label("", "today")
-        row.addWidget(self.today_label)
+        when.addWidget(self.today_label, 0, Qt.AlignmentFlag.AlignRight)
+        if is_sample:
+            when.addWidget(Chip(s.SAMPLE_BANNER, "sample"), 0, Qt.AlignmentFlag.AlignRight)
+        when.addStretch()
+        row.addLayout(when)
         self.lock_button = button(s.LOCK, icon="lock")
         self.lock_button.hide()
         row.addWidget(self.lock_button)
@@ -106,10 +113,12 @@ class MainWindow(QMainWindow):
         self.night_entry = NightEntryScreen(store, night_draft)
         self.reports = ReportsScreen(store)
         self.admin = AdminScreen(store)
+        self.history = HistoryScreen(store)
         self.night_gate = LockGate(store, self.night_entry, s.TAB_NIGHT_ENTRY)
         self.reports_gate = LockGate(store, self.reports, s.TAB_REPORTS)
         self.admin_gate = LockGate(store, self.admin, s.TAB_ADMIN)
-        self.gates = (self.night_gate, self.reports_gate, self.admin_gate)
+        self.history_gate = LockGate(store, self.history, s.TAB_HISTORY)
+        self.gates = (self.night_gate, self.reports_gate, self.admin_gate, self.history_gate)
         for gate in self.gates:
             self.pages.addWidget(gate)
             gate.unlocked.connect(self._show_lock_button)

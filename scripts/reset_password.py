@@ -50,7 +50,7 @@ def reset(db_path: Path, ask: Callable[[str], str] = getpass.getpass, say: Calla
                 say(problem)
                 continue
             repo.set_password(*security.hash_password(new), REASON)
-            say("Done. The new password opens Night entry, Reports and Admin.")
+            say("Done. The new password opens Night entry, Reports, Admin and History.")
             say("The reset is in Admin → Change log.")
             return 0
         say("Nothing was changed.")
@@ -60,7 +60,7 @@ def reset(db_path: Path, ask: Callable[[str], str] = getpass.getpass, say: Calla
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Set a new password for Night entry, Reports and Admin.")
+    parser = argparse.ArgumentParser(description="Set a new password for Night entry, Reports, Admin and History.")
     parser.add_argument("--sample", action="store_true", help="the sample database instead of the real one")
     parser.add_argument("--db", type=Path, help=argparse.SUPPRESS)  # for the tests
     args = parser.parse_args(argv)

@@ -22,6 +22,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from pawnshop import calc
+from pawnshop.history import Event, EventKind
 from pawnshop.reports import DayReport
 from pawnshop.repo import Loan, Payment, Status, TxType
 from pawnshop.ui import strings as s
@@ -48,6 +49,18 @@ def write_report(path: Path, report: DayReport, loans: Sequence[Loan], *, sample
     book = Workbook()
     _day_sheet(_Sheet(book.active, s.XL_REPORT_SHEET), report, sample, now)
     _loans_sheet(_Sheet(book.create_sheet(s.XL_LOANS_SHEET), s.XL_LOANS_SHEET), loans, report.today)
+    _save(book, path)
+
+
+def write_history(path: Path, day: date, events: Sequence[Event], *, sample: bool, now: datetime) -> None:
+    """The History tab's day: every event in time order, one row each (a Night
+    entry save has a row, then one for each loan). Saved like write_report."""
+    book = Workbook()
+    _history_sheet(_Sheet(book.active, s.XL_HISTORY_SHEET), day, events, sample, now)
+    _save(book, path)
+
+
+def _save(book: Workbook, path: Path) -> None:
     temporary = path.with_name(path.name + ".part")
     try:
         book.save(temporary)
@@ -223,6 +236,80 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
             t.new_amount, t.new_start_date,
         ],
         formats={5: _signed_format(rounding), 8: months_format, 9: rate_format},
+    )
+
+
+# ------------------------------------------------------------ history
+
+TIME = "h:mm AM/PM"
+
+
+def _history_sheet(out: _Sheet, day: date, events: Sequence[Event], sample: bool, now: datetime) -> None:
+    out.line([s.XL_HISTORY_TITLE.format(date=s.long_date(day))], font=TITLE, fit=0)
+    if sample:
+        out.line([s.XL_SAMPLE], font=WARNING, fit=0)
+    out.line([s.XL_EXPORTED.format(when=f"{calc.format_date(now.date())} {now:%H:%M}")], font=GREY, fit=0)
+    out.line([s.HISTORY_NAMES_AS_THEN], font=GREY, fit=0)
+    out.gap()
+    out.heading_row(s.XL_HISTORY_COLUMNS)
+    heading = out.next_row - 1
+    for event in events:
+        if event.kind is EventKind.NIGHT_ENTRY:
+            out.line(
+                [event.at, s.EVENT_NAMES[event.kind], s.loans_count(len(event.loans)), *[None] * 10, event.lent],
+                font=BOLD, formats={0: TIME},
+            )
+            for loan in event.loans:
+                _history_line(out, loan, day)
+        else:
+            _history_line(out, event, day)
+    if not events:
+        out.line([s.NO_EVENTS], font=GREY)
+    out.finish()
+    out.sheet.freeze_panes = f"A{heading + 1}"
+    setup = out.sheet.page_setup
+    setup.orientation = "landscape"
+    setup.fitToWidth, setup.fitToHeight = 1, 0
+    out.sheet.sheet_properties.pageSetUpPr.fitToPage = True
+
+
+def _history_line(out: _Sheet, event: Event, day: date) -> None:
+    snapshot, t = event.snapshot, event.transaction
+    money = t is not None and t.type in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL) and event.kind is not EventKind.GIVEN_BACK
+    rounding = (t.rounding_diff or Decimal(0)) if money else None
+    months, months_format = _months(t.months_paid if money else None)
+    receipt = event.receipt.number if event.receipt else None
+    if event.kind is EventKind.ADMIN:
+        details = "; ".join(s.change_text(c.what, c.old_value, c.new_value) for c in event.changes)
+        details += f" · {s.HISTORY_REASON.format(reason=event.reason)}" if event.reason else ""
+    elif event.kind is EventKind.GIVEN_BACK:
+        details = s.HISTORY_GIVEN_BACK.format(
+            n=receipt, day=s.receipt_day(event.receipt.day, day), line=calc.paper_line(t.new_start_date, t.new_amount)
+        )
+    else:
+        details = event.reason
+    out.line(
+        [
+            event.at if event.kind is not EventKind.PAWN else None,
+            ("  " if event.kind is EventKind.PAWN else "") + s.EVENT_NAMES[event.kind],
+            snapshot.customer_name if snapshot else s.HISTORY_SETTINGS,
+            snapshot.item_code if snapshot else None,
+            snapshot.address if snapshot else None,
+            snapshot.first_line_date if snapshot else None,
+            snapshot.first_line_amount if snapshot else None,
+            months,
+            t.interest_exact if money else None,
+            t.interest_collected if money else None,
+            rounding,
+            (t.principal_paid or None) if money else None,
+            t.total_paid if money else None,
+            event.lent if event.kind is EventKind.PAWN else None,
+            t.new_amount if money and t.type is TxType.PARTIAL else None,
+            t.new_start_date if money and t.type is not TxType.REDEEM else None,
+            receipt,
+            details,
+        ],
+        formats={0: TIME, 7: months_format, 10: _signed_format(rounding or Decimal(0)), 16: "0"},
     )
 
 

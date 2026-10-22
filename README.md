@@ -18,6 +18,7 @@ records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 6. [The password](#the-password)
 7. [Backups and restore](#backups-and-restore)
 8. [Reports and Excel](#reports-and-excel)
+   - [History](#history)
 9. [Where the data lives](#where-the-data-lives)
 10. [Sample data](#sample-data)
 11. [Fonts](#fonts)
@@ -31,6 +32,7 @@ records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. |
 | **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
 | **Admin** | yes | Edit a loan, lost receipt, forfeit items, rates, password, backup and restore, change log. |
+| **History** | yes | A diary of everything that happened on a day, each loan's whole history, Export to Excel. Read-only. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
 
 The Boss screen opens full screen on a second monitor if one is connected.
@@ -62,7 +64,7 @@ Everything can be done without the mouse:
   months to renew, the Admin menu, the Reports filters), Tab stops once and
   the **arrow keys** move between the choices.
 - **Ctrl+1** Counter, **Ctrl+2** Night entry, **Ctrl+3** Reports,
-  **Ctrl+4** Admin (Cmd instead of Ctrl on the Mac).
+  **Ctrl+4** Admin, **Ctrl+5** History (Cmd instead of Ctrl on the Mac).
 - In a date box: **Up/Down** change the day, **Alt+Down** or **F4** opens the
   calendar, where the arrow keys, Page Up/Down and Enter work and Esc closes it.
 
@@ -238,8 +240,8 @@ before updating, just in case.
 
 ## The password
 
-Night entry, Reports and Admin share **one password**. The Counter and the
-Boss screen need none.
+Night entry, Reports, Admin and History share **one password**. The Counter
+and the Boss screen need none.
 
 - The first time the app opens, it asks the owner to set the password (at
   least 4 letters or numbers).
@@ -303,6 +305,36 @@ Amounts and dates are real numbers and dates in Excel, so they can be added up
 and sorted. If saving fails because the file is open in Excel, close it and
 export again. A file from the sample database is named
 `pawnshop_SAMPLE_report_…` and says SAMPLE DATA at the top.
+
+### History
+
+History is a diary: pick a day (**Change date**; today at first) and it lists
+everything that happened, in time order with the time:
+
+- **Redeem, Renew, Partial payment**: the customer, item code and first line
+  of the receipt, the months, the exact interest, what was collected and the
+  rounding, the loan money paid, the total, the new date or amount, and the
+  number of the receipt sent to the boss.
+- **Given back**: the receipt the boss wrote, and the line on it.
+- **Night entry**: each save, with how many loans and the money lent. Each
+  loan's name is a link to its history.
+- **Forfeit**, and **Admin changes** with what changed and the reason.
+
+Payments and forfeits are on the day they were collected for (as in Reports);
+Night entry saves, receipts given back and Admin changes on the day they were
+done. **Search** finds a name or item code on that day, and the buttons show
+one type. Click a row (or press Enter on it) to see that loan's whole history
+on every day; **Back** returns to the day.
+
+**Export to Excel** writes the whole day (whatever the search and buttons
+show) to `pawnshop_history_<date>.xlsx`, one row per event, with one row for
+each loan of a Night entry save.
+
+Nothing in History can be changed or deleted. Names, addresses, item codes and
+first lines are shown **as they were at the time**: every payment, forfeit and
+new loan keeps a copy of them, so a later Admin edit does not change the past.
+(Records from before this was added got their copy from the change log when
+the app was updated.)
 
 ## Where the data lives
 

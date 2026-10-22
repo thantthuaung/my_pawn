@@ -1081,6 +1081,15 @@ QFrame#tableRow {
     border-top: 1px solid #EEF0F3;
 }
 
+/* History: a row that opens the loan's whole history */
+QFrame#tableRow[clickable="true"]:hover {
+    background: #F6F7F9;
+}
+
+QFrame#tableRow[clickable="true"]:focus {
+    background: #EEF3FD;
+}
+
 /* The totals row at the bottom (Reports) */
 QFrame#tableFoot {
     background: #F6F7F9;

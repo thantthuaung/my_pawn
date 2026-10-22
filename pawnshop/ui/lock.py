@@ -1,4 +1,4 @@
-"""The password in front of Night entry, Reports and Admin (spec 6.1).
+"""The password in front of Night entry, Reports, Admin and History (spec 6.1).
 
 LockGate holds a screen behind a LockPage. The main window locks the gate again
 when the user leaves its tab or presses Lock. Before the owner has set the

@@ -52,7 +52,7 @@ class Shop:
         self.conn.close()
 
     def open_tab(self, index, password=PASSWORD):
-        """Click a tab and, for Night entry, Reports and Admin, type the password."""
+        """Click a tab and, for Night entry, Reports, Admin and History, type the password."""
         self.window.tab_bar.setCurrentIndex(index)
         self.window.activateWindow()
         self.settle()
