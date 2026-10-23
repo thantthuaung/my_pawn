@@ -1,0 +1,81 @@
+# Windows checklist (shop PC)
+
+The long version of each step is in README.md, "Build the Windows app on the shop PC".
+
+**Bring:** `shwe-tha-min.zip` on a USB stick, a USB drive for backups, and the
+second monitor plugged in. The PC needs internet for steps 1 and 3.
+
+## 1. Install Python 3.12
+
+- [ ] Download Python 3.12.10 (64-bit):
+  <https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe>
+  (3.12.10 is the last 3.12 with a Windows installer. Not 3.13 or newer.)
+- [ ] Run it. Tick **Add python.exe to PATH**, then **Install Now**.
+
+## 2. Unzip
+
+- [ ] Make the folder `C:\PawnShop`. Copy the zip into it, right-click →
+  **Extract All…** → `C:\PawnShop`. Do not use Desktop or Documents (OneDrive).
+- [ ] Open `C:\PawnShop\shwe-tha-min`, click the address bar, type `cmd`, Enter.
+
+## 3. Type these commands, one at a time
+
+```
+py -3.12 --version
+py -3.12 -m venv venv
+venv\Scripts\python -m pip install -r requirements-build.txt
+venv\Scripts\python -m pytest
+venv\Scripts\python -m PyInstaller pawnshop.spec --noconfirm
+xcopy /E /I /Y dist\PawnShop C:\PawnShop\App
+venv\Scripts\python scripts\seed_sample_data.py
+```
+
+- `--version` says `Python 3.12.10`.
+- `pytest` ends with `passed` and no `failed`. **If anything fails, stop** and
+  take a photo of the screen.
+- PyInstaller ends with `Build complete!`.
+- The last line makes the **sample data** (password `1234`), for step 4.
+
+## 4. Check with the sample data
+
+- [ ] **Display scaling first:** Settings → System → Display: resolution
+  **1366 × 768**, Scale **100%**.
+- [ ] Open the sample: type `C:\PawnShop\App\PawnShop.exe --sample` and press
+  Enter. The app fills the screen and the taskbar shows.
+- [ ] **Screen size:** on the Counter, type the date 15 days ago and `500,000`,
+  then Search. Three customer cards appear. Click B-06: the search, all three
+  cards, **Total to collect** and the **Collect** button fit without scrolling.
+- [ ] **Burmese names:** B-06's name ဒေါ်နီနီဝင်း shows as Burmese letters, not
+  boxes or `?`.
+- [ ] **Boss screen:** it opens full screen on the second monitor, and the
+  keyboard stays on the Counter. Renew B-06 for 1 month: its receipt shows on
+  the Boss screen at once, Burmese name included. F11 there switches full
+  screen off and on.
+- [ ] **Excel export:** Reports → **Export to Excel** → **Open it**. It opens in
+  Excel, and B-06's renewal is there with its Burmese name. Do the same in History.
+- [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A
+  new `.db` file is on the drive.
+- [ ] Close the app with its **X** (not by closing Command Prompt). A new file
+  is in `%LOCALAPPDATA%\PawnShop\backups\`.
+
+## 5. The shop's own database
+
+- [ ] Desktop shortcut: right-click `C:\PawnShop\App\PawnShop.exe` → (Windows 11:
+  **Show more options**) → **Send to** → **Desktop (create shortcut)**. Rename it
+  "Pawn Shop".
+- [ ] Open it. If you see "Windows protected your PC": **More info** → **Run anyway**.
+  There is no SAMPLE DATA at the top.
+- [ ] The owner sets the password.
+- [ ] **Go-live date**, on the first day the shop uses the app (not before):
+  Admin → Go-live date → today → **Save go-live date**. Check it: on the
+  Counter, search yesterday's date with any amount. It says *"This receipt is
+  from before the app started… Use the paper book."*
+- [ ] Admin → Backup → **Back up now** to the USB drive (it remembers the folder).
+
+## If something goes wrong
+
+- `'py' is not recognized`: run the Python installer again → **Modify**, and
+  make sure Python is added to PATH.
+- The antivirus removed `PawnShop.exe`: add `C:\PawnShop` to its exceptions,
+  then type the PyInstaller and `xcopy` lines again.
+- The app does not open: look in `%LOCALAPPDATA%\PawnShop\pawnshop.log`.
