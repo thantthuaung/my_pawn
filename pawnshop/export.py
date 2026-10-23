@@ -1,30 +1,36 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Excel export (spec 6.5): the day's report and the full loan list, in one file.
 
 Sheet 1, "Day report": the summary, every payment of the day with a totals row,
 the new loans, and the two forfeit lists. Set up to print on one page width.
 Sheet 2, "All loans": every loan, with filters on the heading row.
+Also History's day or search (write_history), and its Table view (write_records).
 
 Amounts and dates are real Excel numbers and dates (not text), so they can be
-added up and sorted in Excel. No Qt here.
+added up and sorted in Excel. Every sheet ends with the app's credit line. No
+ID card number is ever written. No Qt here.
 """
 from __future__ import annotations
 
 import os
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from pawnshop import calc
 from pawnshop.history import Event, EventKind
+from pawnshop.records import Record, RecordList
 from pawnshop.reports import DayReport
-from pawnshop.repo import Loan, Payment, Status, TxType
+from pawnshop.repo import Loan, Payment, Status, Transaction, TxType
 from pawnshop.ui import strings as s
 
 MONEY = "#,##0"
@@ -70,6 +76,22 @@ def _save(book: Workbook, path: Path) -> None:
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _discard(book: Workbook, path: Path) -> None:
+    """A cancelled export: saved and deleted at once, so the rows already written
+    (kept in a temporary file until the workbook is saved) go too."""
+    temporary = path.with_name(path.name + ".part")
+    try:
+        book.save(temporary)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _credit(out: _Sheet) -> None:
+    """The last line of every sheet: who made the app."""
+    out.gap()
+    out.line([s.XL_CREDIT], font=GREY, fit=0)
 
 
 class _Sheet:
@@ -220,6 +242,7 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
                   loan.forfeit_date, days], formats={5: "0"})
     if not report.past_forfeit:
         out.line([s.XL_NOTHING], font=GREY)
+    _credit(out)
 
     out.finish()
     setup = out.sheet.page_setup
@@ -273,6 +296,7 @@ def _history_sheet(
             _history_line(out, event, day)
     if not events:
         out.line([s.NO_EVENTS if day else s.NOTHING_FOUND], font=GREY)
+    _credit(out)
     out.finish()
     out.sheet.freeze_panes = f"A{heading + 1}"
     setup = out.sheet.page_setup
@@ -338,17 +362,124 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
 def _loans_sheet(out: _Sheet, loans: Sequence[Loan], today: date) -> None:
     out.heading_row(s.XL_LOAN_COLUMNS)
     for loan in sorted(loans, key=lambda loan: (loan.pawn_date, loan.id)):
-        rate, rate_format = _rate(loan.current_rate)
-        out.line(
-            [
-                loan.item_code, loan.customer_name, loan.address, loan.description, loan.pawn_date,
-                loan.original_amount, loan.current_amount, rate, loan.current_start_date,
-                loan.forfeit_date if loan.status is Status.ACTIVE else None,  # only active loans forfeit
-                s.XL_STATUS[loan.status], loan.done_date,
-                s.XL_YES if loan.has_open_job else None, s.xl_case(loan),
-            ],
-            formats={7: rate_format},
-        )
+        values, formats = _loan_values(loan)
+        out.line(values, formats=formats)
+    out.sheet.auto_filter.ref = out.sheet.dimensions  # the loans only, not the credit under them
+    _credit(out)
     out.finish()
     out.sheet.freeze_panes = "A2"
-    out.sheet.auto_filter.ref = out.sheet.dimensions
+
+
+def _loan_values(loan: Loan) -> tuple[list[object], dict[int, str]]:
+    """One loan's row (XL_LOAN_COLUMNS), and the number formats that differ from the usual."""
+    rate, rate_format = _rate(loan.current_rate)
+    values = [
+        loan.item_code, loan.customer_name, loan.address, loan.description, loan.pawn_date,
+        loan.original_amount, loan.current_amount, rate, loan.current_start_date,
+        loan.forfeit_date if loan.status is Status.ACTIVE else None,  # only active loans forfeit
+        s.XL_STATUS[loan.status], loan.done_date,
+        s.XL_YES if loan.has_open_job else None, s.xl_case(loan),
+    ]
+    return values, {7: rate_format}
+
+
+def _payment_values(t: Transaction) -> tuple[list[object], dict[int, str]]:
+    """One payment's row (XL_PAYMENT_TABLE_COLUMNS): a pawn, redeem, renew, partial payment or forfeit."""
+    snapshot = t.snapshot
+    money = t.type in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL)
+    rounding = (t.rounding_diff or Decimal(0)) if money else None
+    months, months_format = _months(t.months_paid)
+    rate, rate_format = _rate(t.rate_used)
+    values = [
+        t.business_date, datetime.fromisoformat(t.created_at), s.TYPE_NAMES[t.type], snapshot.customer_name,
+        snapshot.item_code, snapshot.address, snapshot.first_line_date, snapshot.first_line_amount, months, rate,
+        t.interest_exact, t.interest_collected, rounding, (t.principal_paid or None) if money else None,
+        t.total_paid, t.new_amount if t.type is TxType.PAWN else None,
+        t.new_amount if t.type is TxType.PARTIAL else None,
+        t.new_start_date if t.type in (TxType.RENEW, TxType.PARTIAL) else None, t.note,
+    ]
+    formats = {1: DATE_TIME, 8: months_format, 9: rate_format, 12: _signed_format(rounding or Decimal(0))}
+    return values, formats
+
+
+# ------------------------------------------------------------ History's Table view
+
+RECORD_WIDTHS = {  # Excel column widths: one sheet can have a million rows, so not measured
+    RecordList.LOANS: (11, 26, 34, 26, 12, 15, 15, 7, 13, 12, 10, 12, 10, 26),
+    RecordList.PAYMENTS: (12, 19, 16, 26, 11, 34, 13, 14, 8, 7, 13, 11, 10, 12, 14, 12, 12, 13, 30),
+}
+
+
+class ExportCancelled(Exception):
+    """Cancel was pressed while the rows were being written."""
+
+
+def write_records(
+    path: Path,
+    which: RecordList,
+    records: Iterable[Record],
+    *,
+    filters: str,
+    sample: bool,
+    now: datetime,
+    progress: Callable[[int], bool] | None = None,
+) -> int:
+    """The Table view's list, as filtered and sorted (`filters`: what it was filtered by, in
+    words). Written a row at a time, so a list of any length takes little memory.
+    `progress` is told how many rows are written so far, now and then; when it returns
+    False the export stops (ExportCancelled) and no file is left. Returns the rows written."""
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet(s.XL_RECORDS_SHEETS[which])
+    headings = s.XL_LOAN_COLUMNS if which is RecordList.LOANS else s.XL_PAYMENT_TABLE_COLUMNS
+    for column, width in enumerate(RECORD_WIDTHS[which], 1):
+        sheet.column_dimensions[get_column_letter(column)].width = width
+    # The heading row: under the title, the sample warning, the export time, the
+    # filters and (payments) the note on names, and a gap. Set before the first row,
+    # as a sheet written a row at a time starts with it.
+    heading = 5 + sample + (which is RecordList.PAYMENTS)
+    sheet.freeze_panes = f"A{heading + 1}"
+    rows = 0
+
+    def line(values: Sequence[object], font: Font | None = None, formats: dict[int, str] | None = None,
+             fill: PatternFill | None = None) -> None:
+        nonlocal rows
+        cells = []
+        for column, value in enumerate(values):
+            cell = WriteOnlyCell(sheet, value=value)
+            number_format = (formats or {}).get(column) or _default_format(value)
+            if number_format:
+                cell.number_format = number_format
+            if font:
+                cell.font = font
+            if fill:
+                cell.fill = fill
+            cells.append(cell)
+        sheet.append(cells)
+        rows += 1
+
+    line([s.XL_RECORDS_TITLES[which]], font=TITLE)
+    if sample:
+        line([s.XL_SAMPLE], font=WARNING)
+    line([s.XL_EXPORTED.format(when=f"{calc.format_date(now.date())} {now:%H:%M}")], font=GREY)
+    line([filters], font=GREY)
+    if which is RecordList.PAYMENTS:
+        line([s.HISTORY_NAMES_AS_THEN], font=GREY)
+    line([])
+    line(headings, font=BOLD, fill=HEAD_FILL)
+    values_of = _loan_values if which is RecordList.LOANS else _payment_values
+    for record in records:
+        values, formats = values_of(record)
+        line(values, formats=formats)
+        if progress is not None and (rows - heading) % 2000 == 0 and not progress(rows - heading):
+            _discard(book, path)
+            raise ExportCancelled
+    written = rows - heading
+    sheet.auto_filter.ref = f"A{heading}:{get_column_letter(len(headings))}{rows}"
+    line([])
+    line([s.XL_CREDIT], font=GREY)
+    setup = sheet.page_setup
+    setup.orientation = "landscape"
+    setup.fitToWidth, setup.fitToHeight = 1, 0
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    _save(book, path)
+    return written

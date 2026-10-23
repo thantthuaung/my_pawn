@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The History tab: a day-by-day diary of everything that happened, one loan's
 whole story, search, filters and Excel. It only reads, and it shows names and
 item codes as they were at the time, whatever Admin changes later."""
@@ -272,7 +274,8 @@ def test_excel_has_the_whole_day(repo, clock, tmp_path):
     assert rows[0][0] == "Pawn shop history · Wednesday, 21 October 2026"
     assert rows[1][0] == s.XL_SAMPLE
     heading = rows.index(list(s.XL_HISTORY_COLUMNS))
-    body = rows[heading + 1:]
+    body = rows[heading + 1:-2]
+    assert rows[-2:] == [[None] * len(rows[-1]), [s.XL_CREDIT] + [None] * (len(rows[-1]) - 1)]  # the credit, last
     assert [row[1] for row in body] == [
         "Given back", "Renew", "Redeem", "Partial payment", "Given back", "Forfeit", "Admin change",
         "Admin change", "Night entry", "  Pawned", "  Pawned",

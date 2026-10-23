@@ -1,0 +1,350 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
+"""History's Table view (spec 6.8): every loan and payment, filtered and sorted by the
+database and read a page at a time, so it stays quick with millions of rows."""
+from datetime import date, datetime, timedelta
+
+import pytest
+from openpyxl import load_workbook
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFileDialog
+
+from helpers import PASSWORD, TODAY
+from pawnshop import db, export
+from pawnshop import records as r
+from pawnshop.records import Filters, RecordList, Sort
+from pawnshop.repo import NewLoan, NewLostCase, Proof, Repo, Status, Told, TxType, transaction_from_row
+from pawnshop.ui import strings as s
+
+LOANS, PAYMENTS = RecordList.LOANS, RecordList.PAYMENTS
+HISTORY = 4  # the tab
+NAMES = ("U Mya", "Daw Hla Hla", "ဒေါ်ခင်မာ", "Ko Zaw Lin", "u mya")
+
+
+@pytest.fixture
+def repo(tmp_path):
+    conn = db.connect(tmp_path / "pawnshop.db")
+    yield Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
+    conn.close()
+
+
+def fill(repo, n=60):
+    """n loans over 12 days, with the same names, dates and amounts again and again (so
+    every order has ties). Every third is redeemed, every fourth renewed, two forfeited."""
+    repo.conn.execute("PRAGMA synchronous = OFF")  # a test database: no waiting for the disk at each save
+    loans = repo.add_loans([
+        NewLoan(date(2026, 9, 1) + timedelta(days=i % 12), f"B-{i:03d}", NAMES[i % len(NAMES)],
+                f"No. {i % 7}, Pyay Road", (100 + i % 5 * 50) * 1000, "Gold ring")
+        for i in range(n)
+    ])
+    for i, loan in enumerate(loans):
+        if i % 3 == 0:
+            repo.redeem(loan.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total)
+        elif i % 4 == 0:
+            repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=repo.quote_renew(loan, TODAY, 1).total)
+    old = repo.add_loans([
+        NewLoan(date(2025, 9, 1), "F-1", "U Tun Tun", "Thaketa", 200_000, "Gold chain"),
+        NewLoan(date(2025, 9, 2), "F-2", "Daw Mya", "Thaketa", 300_000, "Gold chain"),
+    ])
+    repo.forfeit_loans([loan.id for loan in old], today=TODAY)
+    return loans
+
+
+def everything(repo, which):
+    if which is LOANS:
+        return repo.all_loans()
+    return [transaction_from_row(row) for row in repo.conn.execute("SELECT * FROM transactions")]
+
+
+def read_all(repo, which, filters, sort, limit=7):
+    """Every row, a page at a time, as the table reads them."""
+    found, after = [], None
+    while True:
+        rows = r.page(repo, which, filters, sort, after, limit)
+        found += [row.record.id for row in rows]
+        if len(rows) < limit:
+            return found
+        after = rows[-1].after
+
+
+# ============================================================== the rules
+
+
+@pytest.mark.parametrize("which", list(RecordList))
+def test_every_order_reads_page_by_page_with_nothing_missed_or_twice(repo, which):
+    fill(repo)
+    records = everything(repo, which)
+    for index, column in enumerate(r.COLUMNS[which]):
+        for descending in (False, True):
+            expected = sorted(records, key=lambda rec: (*column.value(rec), rec.id), reverse=descending)
+            assert read_all(repo, which, Filters(), Sort(index, descending)) == [rec.id for rec in expected], column.key
+
+
+def test_the_filters_dates_status_type_and_name_or_code(repo):
+    fill(repo)
+    sept = Filters(date(2026, 9, 3), date(2026, 9, 4))
+    assert {loan.pawn_date for loan in map(repo.get_loan, read_all(repo, LOANS, sept, r.NEWEST_FIRST))} == {
+        date(2026, 9, 3), date(2026, 9, 4),
+    }
+    active = read_all(repo, LOANS, Filters(choice=Status.ACTIVE), r.NEWEST_FIRST)
+    assert all(repo.get_loan(i).status is Status.ACTIVE for i in active) and len(active) == 40
+    assert len(read_all(repo, PAYMENTS, Filters(choice=TxType.REDEEM), r.NEWEST_FIRST)) == 20
+    today = Filters(TODAY, TODAY)  # payments by their business day
+    assert len(read_all(repo, PAYMENTS, today, r.NEWEST_FIRST)) == 20 + 10 + 2  # redeemed, renewed, forfeited
+    # Part of the name or code, whatever the capitals; Burmese too.
+    assert len(read_all(repo, LOANS, Filters(text="MYA"), r.NEWEST_FIRST)) == 24 + 1  # U Mya, u mya, Daw Mya
+    assert len(read_all(repo, LOANS, Filters(text="ခင်မာ"), r.NEWEST_FIRST)) == 12
+    assert len(read_all(repo, LOANS, Filters(text="b-00"), r.NEWEST_FIRST)) == 10
+    assert read_all(repo, LOANS, Filters(text="100%"), r.NEWEST_FIRST) == []  # % is a letter, not "anything"
+
+
+def test_payments_are_found_by_the_name_then_and_now(repo):
+    [loan] = repo.add_loans([NewLoan(date(2026, 9, 10), "B-19", "Ko Aung", "Pyay Road", 455_000, "Gold ring")])
+    repo.update_loan(loan.id, {"customer_name": "Ko Win"}, "Spelling")  # corrected in Admin later
+    by_then = read_all(repo, PAYMENTS, Filters(text="Aung"), r.NEWEST_FIRST)
+    by_now = read_all(repo, PAYMENTS, Filters(text="Win"), r.NEWEST_FIRST)
+    assert by_then == by_now != []
+    assert r.page(repo, PAYMENTS, Filters(), r.NEWEST_FIRST)[0].record.snapshot.customer_name == "Ko Aung"
+
+
+def test_counts_for_each_status_and_type_with_the_other_filters(repo):
+    fill(repo)
+    assert r.counts(repo, LOANS, Filters()) == {Status.ACTIVE: 40, Status.DONE: 20, Status.FORFEITED: 2}
+    payments = r.counts(repo, PAYMENTS, Filters(choice=TxType.RENEW))  # the type chosen does not matter
+    assert payments == {TxType.PAWN: 62, TxType.RENEW: 10, TxType.PARTIAL: 0, TxType.REDEEM: 20, TxType.FORFEIT: 2}
+    assert r.total(payments, None) == 94 and r.total(payments, TxType.RENEW) == 10
+    assert r.counts(repo, LOANS, Filters(text="F-"))[Status.FORFEITED] == 2
+
+
+def plan(repo, sql, params):
+    return [row[3] for row in repo.conn.execute(f"EXPLAIN QUERY PLAN {sql}", params)]
+
+
+def whole_table_read(steps, which):
+    """A step that reads the whole table itself, rather than an index of it."""
+    tables = ("loans",) if which is LOANS else ("transactions", "t", "s")
+    return [step for step in steps if step.startswith("SCAN ") and step.split()[1] in tables and "INDEX" not in step]
+
+
+@pytest.mark.parametrize("which", list(RecordList))
+def test_every_order_and_filter_reads_an_index_never_the_whole_table(repo, which):
+    """What keeps a page quick with millions of rows. Read in order, no order sorts the
+    rows: they come from the column's index. Found first, the matches come from an
+    index too (a search from the name index). Every count reads one index alone."""
+    fill(repo)
+    choice = Status.ACTIVE if which is LOANS else TxType.REDEEM
+    month = (date(2026, 9, 1), date(2026, 9, 30))
+    filters = [Filters(), Filters(*month), Filters(choice=choice), Filters(text="mya"),
+               Filters(*month, choice=choice, text="mya")]
+    for column in range(len(r.COLUMNS[which])):
+        for descending in (False, True):
+            sort = Sort(column, descending)
+            for f in filters:
+                for ordered in (True, False) if f != Filters() else (True,):  # everything: always in order
+                    first = r.page(repo, which, f, sort, limit=2, ordered=ordered)
+                    for after in (None, *(row.after for row in first[-1:])):
+                        steps = plan(repo, *r.page_query(which, f, sort, after, 200, ordered))
+                        assert not whole_table_read(steps, which), (f, sort, ordered, steps)
+                        if ordered:
+                            assert not any("TEMP B-TREE FOR ORDER BY" in step for step in steps), (f, sort, steps)
+    for f in filters:
+        steps = plan(repo, *r.counts_query(which, f))
+        assert any("COVERING INDEX" in step for step in steps) and not whole_table_read(steps, which), (f, steps)
+
+
+def test_how_a_list_is_read_depends_on_how_many_rows_match(repo):
+    fill(repo, 1000)  # about 1,000 loans and 1,700 payments
+    newest = r.NEWEST_FIRST
+    assert r.in_order(repo, LOANS, Filters(), newest, 1002)  # everything: in its order
+    assert not r.in_order(repo, LOANS, Filters(choice=Status.FORFEITED), Sort(2, False), 2)  # two: found first
+    assert r.in_order(repo, LOANS, Filters(choice=Status.FORFEITED), Sort(7, False), 2)  # sorted by status: together
+    assert r.in_order(repo, LOANS, Filters(date(2026, 9, 1), date(2026, 9, 1)), newest, 84)  # sorted by the date
+    assert not r.in_order(repo, LOANS, Filters(text="ခင်မာ"), newest, 200)  # a search finding few: the name index
+    assert not r.in_order(repo, LOANS, Filters(text="a"), newest, 1000)  # so in a list this short, every search
+    assert r.in_order(repo, LOANS, Filters(text="a"), newest, 1500)  # but not once matches² > WALK_SEARCH × rows
+
+
+def test_the_database_keeps_the_authorship_and_the_table_indexes(repo):
+    assert repo.authorship() == {"author": "Thant Thu Aung (Teddy)", "created_year": "2026"}
+    indexes = {row[0] for row in repo.conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert {"idx_loans_name", "idx_transactions_name", "idx_transactions_lent"} <= indexes
+    for key in ("author", "created_year"):
+        with pytest.raises(Exception):
+            repo.set_setting(key, "Someone else")
+
+
+# ============================================================== on screen
+
+
+def open_table(shop):
+    history = shop.open_tab(HISTORY)
+    history.view_switch.buttons[True].click()
+    shop.settle()
+    return history.records
+
+
+def test_history_has_a_diary_and_a_table_and_never_changes_a_record(shop):
+    fill(shop.repo, 30)
+    history = shop.open_tab(HISTORY)
+    assert [b.text() for b in history.view_switch.buttons.values()] == ["Diary", "Table"]
+    before = shop.repo.conn.total_changes
+    view = open_table(shop)
+    assert history.pages.currentWidget() is view and view.view_switch.current() is True
+    assert view.lists.current() is LOANS
+    assert view.model.headerData(0, Qt.Orientation.Horizontal) == "Pawn date  ↓"  # newest first
+    assert view.summary.text() == "32 loans · sorted by Pawn date, newest first"
+    assert [b.text() for b in view.choices.buttons.values()] == ["All (32)", "Active (20)", "Done (10)", "Forfeited (2)"]
+    view.lists.buttons[PAYMENTS].click()
+    assert view.summary.text() == "49 payments · sorted by Date, newest first"
+    assert view.model.data(view.model.index(0, 1)) in ("Redeem", "Renew", "Forfeit")
+    view.view_switch.buttons[False].click()  # back to the diary
+    assert history.pages.currentIndex() == 0 and history.view_switch.current() is False
+    assert shop.repo.conn.total_changes == before
+
+
+def test_the_table_reads_a_page_at_a_time_never_all_at_once(shop):
+    fill(shop.repo, 450)
+    shop.window.history.show_table(True)  # straight to the table: this day's diary would be long
+    view = shop.open_tab(HISTORY).records
+    model = view.model
+    assert view.total() == 452
+    assert model.rowCount() == r.PAGE and model.canFetchMore()  # only the first 200 read
+    model.fetchMore()
+    assert model.rowCount() == 2 * r.PAGE
+    model.fetchMore()
+    assert model.rowCount() == 452 and not model.canFetchMore()
+    ids = [row.record.id for row in model.rows]
+    assert len(set(ids)) == 452  # none twice
+    view.table.scrollToBottom()  # scrolling down is what asks for more
+    shop.settle()
+
+
+def test_a_heading_click_sorts_and_a_second_click_turns_it_round(shop):
+    fill(shop.repo, 30)
+    view = open_table(shop)
+    view.table.horizontalHeader().sectionClicked.emit(2)  # Customer
+    assert view.sort == Sort(2, False)
+    assert view.summary.text() == "32 loans · sorted by Customer, A to Z"
+    names = [row.record.customer_name for row in view.model.rows]
+    assert names == sorted(names)
+    view.table.horizontalHeader().sectionClicked.emit(2)
+    assert view.sort == Sort(2, True) and view.model.headerData(2, Qt.Orientation.Horizontal) == "Customer  ↓"
+    view.table.horizontalHeader().sectionClicked.emit(5)  # Original: the largest first
+    assert view.sort == Sort(5, True) and view.summary.text().endswith("Original, largest first")
+
+
+def test_the_filters_on_screen(shop):
+    fill(shop.repo, 30)
+    view = open_table(shop)
+    view.choices.buttons[Status.FORFEITED].click()
+    assert view.total() == 2 and {row.record.item_code for row in view.model.rows} == {"F-1", "F-2"}
+    view.choices.buttons[None].click()
+    view.start_input.set_value(date(2026, 9, 1))
+    view.end_input.set_value(date(2026, 9, 2))
+    view.end_input.picked.emit()
+    assert view.total() == 6
+    view.search_input.setText("ခင်မာ")
+    assert view.search_timer.isActive()  # waits until typing pauses
+    view.search_timer.timeout.emit()
+    assert view.total() == 1 and view.model.rows[0].record.customer_name == "ဒေါ်ခင်မာ"
+    view.search_input.setText("zzz")
+    view.search_timer.timeout.emit()
+    assert view.total() == 0 and view.empty.isVisible() and view.empty.text() == "No loans match."
+    view.search_input.setText("ခင်မာ")
+    view.search_timer.timeout.emit()
+    view.clear_dates_button.click()
+    assert view.total() == 6 and view.table.isVisible()  # every ဒေါ်ခင်မာ
+    view.start_input.set_value(date(2026, 10, 1))
+    view.end_input.set_value(date(2026, 9, 1))
+    view.refresh()
+    assert view.summary.text() == "The From date is after the To date."
+
+
+def test_double_click_opens_the_loans_history_and_back_returns_to_the_table(shop):
+    fill(shop.repo, 30)
+    history = shop.open_tab(HISTORY)
+    view = open_table(shop)
+    view.lists.buttons[PAYMENTS].click()
+    first = view.model.rows[0].record
+    view.table.doubleClicked.emit(view.model.index(0, 2))
+    assert history.pages.currentIndex() == 1 and history.loan_id == first.loan_id
+    assert history.back_button.text() == "Back to the table"
+    history.back_button.click()
+    assert history.pages.currentWidget() is view and view.lists.current() is PAYMENTS
+
+
+def proved_case(repo):
+    [loan] = repo.add_loans([NewLoan(date(2026, 9, 10), "B-19", "U Mya", "Pyay Road", 455_000, "Gold ring")])
+    case = repo.open_lost_case(NewLostCase("U Mya", "Pyay Road", None, Told(), TODAY + timedelta(days=7), loan.id),
+                               today=TODAY)
+    proof = Proof("U Mya", "12/KaMaYa(N)123456", "U Tin Maung", "Ward 5", date(2026, 10, 19), True, None)
+    repo.record_lost_proof(case.id, proof, today=TODAY)
+    repo.redeem_without_receipt(case.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total)
+
+
+def save_as(monkeypatch, path, asked):
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName",
+        staticmethod(lambda parent, title, suggested, kind: asked.append(suggested) or (str(path), "")),
+    )
+
+
+def rows_of(path):
+    return [[cell.value for cell in row] for row in load_workbook(path).active.iter_rows()]
+
+
+def test_export_writes_what_the_filters_show_in_that_order_without_id_numbers(shop, tmp_path, monkeypatch):
+    fill(shop.repo, 30)
+    proved_case(shop.repo)
+    view = open_table(shop)
+    view.lists.buttons[PAYMENTS].click()
+    view.choices.buttons[TxType.REDEEM].click()
+    view.table.horizontalHeader().sectionClicked.emit(6)  # Collected, largest first
+    path, asked = tmp_path / "redeems.xlsx", []
+    save_as(monkeypatch, path, asked)
+    view.export_button.click()
+    assert asked[0].endswith("pawnshop_payments_2026-10-21.xlsx")
+    assert view.notice.title.text() == "Exported to Excel"
+    rows = rows_of(path)
+    assert rows[0][0] == "Pawn shop payments" and rows[2][0] == "Every date · Redeem"
+    heading = rows.index(list(s.XL_PAYMENT_TABLE_COLUMNS))
+    body = rows[heading + 1:-2]
+    assert [row[2] for row in body] == ["Redeem"] * 11
+    collected = [row[14] for row in body]
+    assert collected == sorted(collected, reverse=True) == [row.record.total_paid for row in view.model.rows]
+    assert rows[-1][0] == s.XL_CREDIT
+    assert not any("123456" in str(cell) or "KaMaYa" in str(cell) for row in rows for cell in row)
+    book = load_workbook(path)
+    assert book.active.freeze_panes == f"A{heading + 2}"
+    assert book.active.auto_filter.ref == f"A{heading + 1}:S{heading + 1 + 11}"
+
+
+def test_more_rows_than_excel_holds_asks_for_a_shorter_date_range(shop, monkeypatch):
+    fill(shop.repo, 30)
+    view = open_table(shop)
+    monkeypatch.setattr(r, "EXPORT_LIMIT", 31)
+    asked = []
+    save_as(monkeypatch, "never.xlsx", asked)
+    view.export_button.click()
+    assert asked == []  # no file asked for
+    assert view.notice.title.text() == "Too many rows for Excel"
+    assert "32 loans" in view.notice.body.text() and "shorter date range" in view.notice.body.text()
+    view.start_input.set_value(date(2026, 9, 5))
+    view.end_input.set_value(date(2026, 9, 6))
+    view.refresh()
+    view.export_button.click()
+    assert len(asked) == 1
+
+
+def test_a_cancelled_export_leaves_no_file(repo, tmp_path):
+    fill(repo, 10)
+    loan = repo.all_loans()[0]
+    path = tmp_path / "loans.xlsx"
+    with pytest.raises(export.ExportCancelled):
+        export.write_records(path, LOANS, [loan] * 4500, filters="Every date", sample=False,
+                             now=datetime(2026, 10, 21, 21, 0), progress=lambda n: n < 4000)
+    assert list(tmp_path.iterdir()) == [tmp_path / "pawnshop.db"]
+    written = export.write_records(path, LOANS, [loan] * 4500, filters="Every date", sample=True,
+                                   now=datetime(2026, 10, 21, 21, 0))
+    rows = rows_of(path)
+    assert written == 4500 and rows[1][0] == s.XL_SAMPLE and rows[-1][0] == s.XL_CREDIT

@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Night entry (spec 6.4): type in the day's receipts, then save them all together.
 
 Tab moves through the boxes and Enter adds the loan to tonight's list; the

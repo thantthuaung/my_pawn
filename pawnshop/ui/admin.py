@@ -1,5 +1,7 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Admin (spec 6.6): edit a loan, forfeit items, rates, go-live date, password,
-backup and restore, and the change log. Behind the one password (lock.py).
+backup and restore, the shop's name, and the change log. Behind the one password (lock.py).
 
 Every change goes through the repository, which writes the change log in the
 same database transaction. The look follows design/mockup/admin.html; the
@@ -794,6 +796,52 @@ class GoLiveSection(QWidget):
         set_message(self.saved, s.GO_LIVE_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
 
 
+class ShopSection(QWidget):
+    """The shop's name, shown in About as "Licensed to". Logged."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.SHOP_TITLE, s.SHOP_HINT)
+        card.body.setSpacing(16)
+        line, column = _column(420)
+        column.setSpacing(14)
+        self.name_input = _text_box()
+        column.addLayout(field(s.SHOP_FIELD, self.name_input))
+        self.error = message("", "danger")
+        self.saved = message("", "success")
+        _messages(self.error, self.saved)
+        column.addWidget(self.error)
+        column.addWidget(self.saved)
+        card.body.addLayout(line)
+        self.save_button = button(s.SAVE_SHOP, "primary")
+        self.save_button.setProperty("variant", "tall")
+        card.body.addWidget(self.save_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(card)
+        self.name_input.textEdited.connect(lambda _: _messages(self.error, self.saved))
+        self.name_input.returnPressed.connect(self.save)
+        self.save_button.clicked.connect(self.save)
+
+    def refresh(self) -> None:
+        self.name_input.setText(self.store.repo.shop_name() or "")
+        _messages(self.error, self.saved)
+
+    def save(self) -> None:
+        if not self.name_input.text().strip():
+            set_message(self.error, s.SHOP_EMPTY, "danger")
+            self.name_input.setFocus()
+            return
+        try:
+            changed = self.store.set_shop_name(self.name_input.text(), s.SHOP_REASON)
+        except RepoError as error:
+            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.refresh()
+        set_message(self.saved, s.SHOP_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
+
+
 class PasswordSection(QWidget):
     def __init__(self, store: Store):
         super().__init__()
@@ -1076,10 +1124,11 @@ class AdminScreen(QWidget):
         self.go_live = GoLiveSection(store)
         self.password = PasswordSection(store)
         self.backup = BackupSection(store)
+        self.shop = ShopSection(store)
         self.change_log = LogSection(store)
         self.sections: dict[str, QWidget] = {
-            "edit": self.edit, "forfeit": self.forfeit, "rates": self.rates,
-            "golive": self.go_live, "password": self.password, "backup": self.backup, "log": self.change_log,
+            "edit": self.edit, "forfeit": self.forfeit, "rates": self.rates, "golive": self.go_live,
+            "password": self.password, "backup": self.backup, "shop": self.shop, "log": self.change_log,
         }
         # Only the chosen section is shown; hidden ones take no room, so the page
         # is only as tall as the section on screen.

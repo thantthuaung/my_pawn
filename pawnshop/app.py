@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Start the app.
 
     python -m pawnshop.app            the real database
@@ -8,10 +10,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
@@ -19,6 +22,7 @@ from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
 from pawnshop.repo import Repo
 from pawnshop.ui import strings as s
+from pawnshop.ui.about import START_SCREEN_MS, StartScreen
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.main_window import MainWindow
 from pawnshop.ui.store import Store
@@ -137,13 +141,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.sample and not db_path.exists():
         QMessageBox.information(None, s.APP_TITLE, s.NO_SAMPLE_DATABASE)
         return 1
+    # The name and the credit line while the database opens (an update may take a moment).
+    start = StartScreen()
+    start.show_centred()
+    app.processEvents()
+    started = time.monotonic()
     try:
         conn = db.connect(db_path)
     except db.DatabaseTooNew:
+        start.close()
         QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_TOO_NEW)
         return 1
     repo = Repo(conn)
     if not args.sample and repo.is_sample():
+        start.close()
         QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_IS_SAMPLE)
         return 1
 
@@ -158,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
     if len(QGuiApplication.screens()) > 1:
         show_boss_screen(boss)
         window.activateWindow()  # the keyboard stays on the Counter, not the boss's screen
+    shown_for = int((time.monotonic() - started) * 1000)
+    QTimer.singleShot(max(START_SCREEN_MS - shown_for, 0), start.close)
     if paths.is_overridden():
         log.warning("%s is set: using %s, not the shop's data folder", paths.DATA_DIR_VARIABLE, paths.data_folder())
     log.info("Started with %s, font %s", db_path, QFontInfo(app.font()).family())

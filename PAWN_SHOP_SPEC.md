@@ -367,13 +367,15 @@ A unique index allows a loan in one open case (`found` or `proof`) only.
 
 **settings**: key/value
 
-`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`.
+`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to", set in Admin), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change.
+
+**Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone.
 
 Wrap every money action in a single database transaction. For example, a renewal updates the loan, inserts the transaction and inserts the write job all together, or not at all.
 
 ## 6. Screens
 
-One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒 | **Admin** 🔒 | **History** 🔒 | **Lost receipts**, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong.
+One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒 | **Admin** 🔒 | **History** 🔒 | **Lost receipts**, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong. At the right of the header: **Lock** (on an unlocked tab), **Boss screen** and **About** (6.9).
 
 ### 6.1 Password
 - **One password** unlocks Night entry, Reports, Admin and History. Counter, Lost receipts and the Boss screen need no password; in Lost receipts, recording the proof, redeeming without the receipt and closing as not found ask for it in place (3.10).
@@ -474,6 +476,7 @@ For a chosen date (default today):
   - filter buttons All / Redeem / Renew / Partial, each with its count
 - Two lists: "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin.
 - **Export to Excel** for the day's report and the full loan list.
+- Every Excel export (here, History's diary and table) ends with the credit line: "Made with Pawn Shop Counter 1.0 by Thant Thu Aung (Teddy) · © 2026 Thant Thu Aung. All rights reserved." No export ever contains an ID card number.
 
 ### 6.6 Admin (🔒)
 
@@ -486,6 +489,7 @@ A left menu with these sections:
 - **Forfeit items:** loans past the 1-year date, with checkboxes. "Mark n items as forfeited" sets the status, adds a `forfeit` transaction and logs it.
 - **Rates:** the two rates and the threshold, plus a note: "New rates apply to new loans only." Shows the rounding rule as text. Logs changes.
 - **Password:** change it.
+- **Shop name:** the shop this copy is licensed to, shown in About. Logged.
 - **Backup:**
   - Shows the last backup time and file, and the backup folder.
   - **Back up now** copies the database with the `sqlite3` backup API to `pawnshop_YYYY-MM-DD_HHMM.db`.
@@ -501,6 +505,28 @@ The rules are in 3.10; the look follows `design/mockup/lost_receipts.html`.
   - Status chips: Looking for the loan · Loan found · waiting for proof · Proof recorded · ready to redeem · Redeemed without receipt · Receipt found · Not found · Marked lost in Admin.
 - **New case:** the customer and what they remember on the left, the possible matches on the right, then **Save case LR-n**.
 - **One case:** on the left, what the customer told us, the loan (with the note that the Counter blocks its receipt) or the possible matches, and the visits. On the right, the next step: **Record proof** or **Redeem without receipt** (both with the password in place), **Record a visit**, and **Other** (Receipt found; Close as not found while no loan is linked). A closed case shows how it ended.
+
+### 6.8 History (🔒)
+
+Read-only: nothing here can change or delete a record. **Diary | Table** next to the title switches between the two views.
+- **Diary:** everything that happened on one day, in time order (payments and forfeits on their business day, Night entry saves, receipts given back, Admin changes and lost-receipt steps when they were done), with type buttons and a search; **All days** searches every day. Names, codes and first lines are as they were at the time. Clicking a row opens that loan's whole history. Export to Excel writes the day (or what All days found).
+- **Table:** every record in one long table.
+  - **Loans | Payments**: every loan; or every pawn, redeem, renew, partial payment and forfeit (names and codes as they were then).
+  - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments (buttons with counts), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin).
+  - Clicking a column heading sorts by it (dates and amounts newest or largest first, text A to Z); a second click turns the order round. Ties go by status (or type), date, then id.
+  - It must stay fast with millions of rows: the database filters and sorts, and the table reads 200 rows at a time, the next 200 when scrolled to the bottom, never all at once. Each page starts just after the last row of the one before (its sort values and id), so a page deep down costs the same as the first. Every sort order has an index (section 5); when many rows match, the list is read in its order and tested row by row, and when few match, they are found through an index first and then sorted.
+  - Double-click (or Enter) on a row opens that loan's history, with **Back to the table**.
+  - **Export to Excel** writes what the filters show, in the order shown, with the filters in words under the title. More than 1,000,000 rows (about what one Excel sheet holds): it asks for a shorter date range instead. It writes a row at a time, shows its progress, and can be cancelled (no file is left). No ID card numbers.
+
+### 6.9 About and authorship
+
+Author: **Thant Thu Aung (Teddy)**. The app is proprietary.
+- **About** (an ⓘ button in the header): the app's name (Pawn Shop Counter), "Version 1.0", "Made by Thant Thu Aung (Teddy)", "© 2026 Thant Thu Aung. All rights reserved.", and "Licensed to: {shop name}" (Admin → Shop name; "not set yet" until then).
+- **Start-up screen:** the name, the version and a one-line credit while the app opens (at least 1.5 seconds).
+- **Windows .exe file properties** from a PyInstaller version file (`version_info.txt`): ProductName, CompanyName, LegalCopyright, FileVersion (and FileDescription, ProductVersion).
+- A copyright header at the top of every source file, and a `LICENSE` file: proprietary, all rights reserved, no copying, changing or selling without written permission.
+- The credit line at the bottom of every Excel export (6.5).
+- The database keeps `author` and `created_year` in its settings (section 5).
 
 ## 7. Design
 
@@ -567,3 +593,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
    - Night entry: receipt dates before it are blocked, with the message "This receipt is from before the app started. Keep it in the paper book." Admin can't move a loan's pawn date before it either.
    - Reports (and its Excel file): a short note that the totals only include loans in the app.
 7. New (23 Oct 2026): lost receipts, a full process in their own tab (3.10, 6.7). It replaces Admin's "Lost receipt" mark.
+8. New (24 Oct 2026): History's Table view of every loan and payment (6.8), and the authorship marks (6.9).

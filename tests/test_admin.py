@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Phase 6: the password and locks (spec 6.1), Admin (6.6), backups and restore,
 and scripts/reset_password.py. Screens are used the way staff would use them."""
 import sqlite3

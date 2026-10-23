@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """SQLite connection, schema and migrations (spec section 5).
 
 No Qt here, so the database can be tested on its own.
@@ -243,6 +245,48 @@ def _v4_lost_receipt_cases(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE loans DROP COLUMN lost_receipt_note")
 
 
+def _v5_records_indexes_and_authorship(conn: sqlite3.Connection) -> None:
+    # History's Table view (spec 6.8, pawnshop/records.py) sorts and filters every
+    # loan and payment in the database and reads a page at a time. Each column it
+    # sorts by has an index in exactly its order: the column, then the status (or
+    # type) and the date, which also break ties. So a page is read straight from an
+    # index, and a filter on the dates or the status is tested in the index too, with
+    # millions of rows. The date indexes hold the status or type, so the counts read
+    # only the index; so does the name index, which also holds the codes (and a
+    # payment's loan) for the search. Expression indexes match records.py exactly.
+    # Two first-version indexes are now the first part of a new one, so they go.
+    statements = [
+        "DROP INDEX idx_loans_item_code",
+        "DROP INDEX idx_transactions_date",
+        "CREATE INDEX idx_loans_day_status ON loans (pawn_date, status)",
+        "CREATE INDEX idx_loans_status_day ON loans (status, pawn_date)",
+        "CREATE INDEX idx_loans_code ON loans (item_code, status, pawn_date)",
+        "CREATE INDEX idx_loans_name ON loans (customer_name, status, pawn_date, item_code)",
+        "CREATE INDEX idx_loans_address ON loans (address, status, pawn_date)",
+        "CREATE INDEX idx_loans_description ON loans (description, status, pawn_date)",
+        "CREATE INDEX idx_loans_original ON loans (original_amount, status, pawn_date)",
+        "CREATE INDEX idx_loans_current ON loans (current_amount, status, pawn_date)",
+        "CREATE INDEX idx_loans_done ON loans (COALESCE(done_date, ''), status, pawn_date)",
+        "CREATE INDEX idx_transactions_day_type ON transactions (business_date, type)",
+        "CREATE INDEX idx_transactions_type_day ON transactions (type, business_date)",
+        "CREATE INDEX idx_transactions_name"
+        " ON transactions (snap_customer_name, type, business_date, snap_item_code, loan_id)",
+        "CREATE INDEX idx_transactions_code ON transactions (snap_item_code, type, business_date)",
+        "CREATE INDEX idx_transactions_interest ON transactions (COALESCE(interest_collected, -1), type, business_date)",
+        "CREATE INDEX idx_transactions_paid ON transactions (COALESCE(principal_paid, -1), type, business_date)",
+        "CREATE INDEX idx_transactions_total ON transactions (COALESCE(total_paid, -1), type, business_date)",
+        "CREATE INDEX idx_transactions_lent"
+        " ON transactions ((CASE WHEN type = 'pawn' THEN new_amount ELSE -1 END), type, business_date)",
+    ]
+    for statement in statements:
+        conn.execute(statement)
+    # Who made the app, kept with the records (see pawnshop/about.py).
+    conn.executemany(
+        "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+        [("author", "Thant Thu Aung (Teddy)"), ("created_year", "2026")],
+    )
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -250,6 +294,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_write_job_close_reason,
     _v3_transaction_snapshots,
     _v4_lost_receipt_cases,
+    _v5_records_indexes_and_authorship,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

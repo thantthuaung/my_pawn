@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 # PyInstaller build file for the shop's Windows app. Build it on the Windows PC
 # (spec section 2): the step-by-step guide is in README.md, "Build the Windows
 # app". In short, from this folder:
@@ -26,5 +28,9 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 # No UPX compression: compressed .exe files are often flagged by antivirus programs.
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="PawnShop", console=False, upx=False)
+# version_info.txt: the .exe's file properties (name, version, author, copyright).
+exe = EXE(
+    pyz, a.scripts, [], exclude_binaries=True, name="PawnShop", console=False, upx=False,
+    version=str(ROOT / "version_info.txt"),
+)
 coll = COLLECT(exe, a.binaries, a.datas, name="PawnShop", upx=False)

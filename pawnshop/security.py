@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The one password for Night entry, Reports, Admin and History (spec 6.1).
 
 Only a salted hash is kept (hashlib.pbkdf2_hmac), never the password. The hash

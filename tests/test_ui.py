@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Counter screen and Boss screen, used the way staff would use them (drawn off screen).
 
 The `shop` and `qapp` fixtures are in conftest.py, the test shop in helpers.py."""

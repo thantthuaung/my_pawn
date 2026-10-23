@@ -1,5 +1,7 @@
-"""Main window (spec 6): one header row with the tabs, today's date, Lock and the
-Boss screen button. Night entry, Reports, Admin and History sit behind the one password
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
+"""Main window (spec 6): one header row with the tabs, today's date, Lock, the Boss
+screen button and About. Night entry, Reports, Admin and History sit behind the one password
 (lock.py); a tab locks again when the user leaves it or presses Lock. Lost receipts is
 open to staff, with a count of the customers due back today."""
 from __future__ import annotations
@@ -24,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
+from pawnshop.ui.about import AboutDialog
 from pawnshop.ui.admin import AdminScreen
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
@@ -41,7 +44,7 @@ log = logging.getLogger("pawnshop")
 # that leaves about 728; a maximized window's title bar takes about 30 more.
 MIN_WIDTH, MIN_HEIGHT = 1366, 690
 # Narrower than this, the Boss screen button shows only its icon (its name is the tooltip),
-# so the six tabs, the receipts bar and the date fit in one row.
+# so the six tabs, the receipts bar, the date and About fit in one row.
 BOSS_TEXT_FROM = 1500
 
 
@@ -51,7 +54,7 @@ class TabBar(QTabBar):
     right, and the pill is put there. A tab button would land where each platform's
     style puts it, not inside the tab's padding."""
 
-    PILL_RIGHT = 14 + 4  # the tab's right padding and the gap after it (theme.qss)
+    PILL_RIGHT = 12 + 2  # the tab's right padding and the gap after it (theme.qss)
 
     def __init__(self):
         super().__init__()
@@ -108,7 +111,7 @@ class MainWindow(QMainWindow):
         header.setObjectName("header")
         row = QHBoxLayout(header)
         row.setContentsMargins(32, 12, 32, 12)
-        row.setSpacing(12)
+        row.setSpacing(8)
         self.tab_bar = TabBar()
         self.tab_bar.setDrawBase(False)
         self.tab_bar.setExpanding(False)
@@ -148,6 +151,13 @@ class MainWindow(QMainWindow):
         self.boss_button.setToolTip(s.OPEN_BOSS_SCREEN)
         self.boss_button.setAccessibleName(s.OPEN_BOSS_SCREEN)
         row.addWidget(self.boss_button)
+        self.about_button = button("", icon="info")
+        self.about_button.setText("")  # only its icon, in a square button
+        self.about_button.setProperty("variant", "icon")
+        self.about_button.setToolTip(s.ABOUT)
+        self.about_button.setAccessibleName(s.ABOUT)
+        row.addWidget(self.about_button)
+        self.about: AboutDialog | None = None
         layout.addWidget(header)
 
         self.pages = QStackedWidget()
@@ -175,6 +185,7 @@ class MainWindow(QMainWindow):
         self.tab_bar.currentChanged.connect(self._tab_changed)
         self.lock_button.clicked.connect(self.lock)
         self.boss_button.clicked.connect(show_boss_screen)
+        self.about_button.clicked.connect(self.show_about)
         self.reports.open_admin.connect(self.open_forfeit_items)
         self.counter.open_case.connect(self.open_lost_case)
         store.day_changed.connect(self._show_today)
@@ -222,9 +233,16 @@ class MainWindow(QMainWindow):
         self.admin.show_section("forfeit")
         self.show_tab(self.admin_gate)
 
+    def show_about(self) -> None:
+        """The ⓘ button: the app, who made it and the shop it is licensed to."""
+        self.about = AboutDialog(self.store, self)
+        self.about.open()
+
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
-        self.boss_button.setText(f" {s.OPEN_BOSS_SCREEN}" if self.width() >= BOSS_TEXT_FROM else "")
+        wide = self.width() >= BOSS_TEXT_FROM
+        self.boss_button.setText(f" {s.OPEN_BOSS_SCREEN}" if wide else "")
+        set_prop(self.boss_button, "variant", None if wide else "icon")
 
     def open_lost_case(self, case_id: int) -> None:
         """The Counter's "Open case LR-12": that case in Lost receipts."""

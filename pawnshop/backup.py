@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Backups and restore (spec 6.6 and section 8). No Qt here.
 
 - Back up now: a copy in the chosen folder (e.g. a USB drive), named

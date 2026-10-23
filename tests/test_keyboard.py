@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Keyboard-only use (spec phase 7): every job can be done without the mouse.
 
 Only key presses here: typing, Tab, Shift+Tab, Enter, Space, the arrow keys and
@@ -95,7 +97,7 @@ def test_the_receipt_strip_with_the_keyboard_only(shop):
     strip = shop.counter.strip
     card = strip.cards[0]
     shop.window.tab_bar.setFocus()
-    press(shop, Qt.Key.Key_Tab, times=3)  # Boss screen, Hide, Given back: the order on screen
+    press(shop, Qt.Key.Key_Tab, times=4)  # Boss screen, About, Hide, Given back: the order on screen
     assert focus(shop) is card.given_back_button
     press(shop, Qt.Key.Key_Return)
     assert focus(shop) is card.confirm.yes_button

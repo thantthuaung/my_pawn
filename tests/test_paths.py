@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The data folder (spec section 8), and the guard that keeps tests away from it."""
 import sqlite3
 import tempfile

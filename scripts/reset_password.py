@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Set a new password when the old one is forgotten (spec 6.1).
 
 There is no reset button in the app on purpose: only someone at the shop PC,

@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Boss screen (spec 6.3): a read-only window for the second monitor.
 
 The boss reads it from a distance and writes on the receipts; they never

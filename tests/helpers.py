@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """A test shop for the screen tests: a fresh database with the windows open (drawn off screen)."""
 from datetime import date, datetime
 

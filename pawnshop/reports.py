@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The figures on the Reports screen and in the Excel file (spec 6.5).
 
 Only reads the database; the money itself was worked out when it was collected,

@@ -1,0 +1,35 @@
+# UTF-8
+#
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
+#
+# The Windows file properties of PawnShop.exe (right-click it → Properties → Details).
+# pawnshop.spec gives this file to PyInstaller. Keep it the same as pawnshop/about.py:
+# tests/test_about.py checks that it is.
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [StringStruct('CompanyName', 'Thant Thu Aung (Teddy)'),
+         StringStruct('FileDescription', 'Pawn Shop Counter'),
+         StringStruct('FileVersion', '1.0'),
+         StringStruct('InternalName', 'PawnShop'),
+         StringStruct('LegalCopyright', '© 2026 Thant Thu Aung. All rights reserved.'),
+         StringStruct('OriginalFilename', 'PawnShop.exe'),
+         StringStruct('ProductName', 'Pawn Shop Counter'),
+         StringStruct('ProductVersion', '1.0')])
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

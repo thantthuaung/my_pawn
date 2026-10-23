@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Lost receipts (spec 3.10): a case for each customer who lost a receipt, from
 the first visit until it is redeemed with proof, or closed."""
 import sqlite3

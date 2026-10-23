@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The History tab: a day-by-day diary of everything that happened, and one
 loan's whole story across all days. Only reads the database.
 

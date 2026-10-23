@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Small building blocks shared by the screens: inputs, chips, cards, rows."""
 from __future__ import annotations
 

@@ -8,6 +8,8 @@ it is developed on a Mac.
 
 - What it must do, and the shop's rules: [PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md)
 - The approved look: [design/](design/README.md)
+- Made by Thant Thu Aung (Teddy). © 2026 Thant Thu Aung. All rights reserved:
+  proprietary, see [LICENSE](LICENSE) and [About and licence](#about-and-licence).
 
 **Contents**
 
@@ -23,10 +25,12 @@ it is developed on a Mac.
 10. [Lost receipts](#lost-receipts)
 11. [Reports and Excel](#reports-and-excel)
     - [History](#history)
+    - [History's table: every loan and payment](#historys-table-every-loan-and-payment)
 12. [Where the data lives](#where-the-data-lives)
 13. [Sample data](#sample-data)
-14. [Fonts](#fonts)
-15. [Troubleshooting](#troubleshooting)
+14. [About and licence](#about-and-licence)
+15. [Fonts](#fonts)
+16. [Troubleshooting](#troubleshooting)
 
 ## The screens
 
@@ -35,15 +39,15 @@ it is developed on a Mac.
 | **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect. The receipts waiting for the boss are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. |
 | **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
-| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, password, backup and restore, change log. |
-| **History** | yes | A diary of everything that happened on a day, each loan's whole history, Export to Excel. Read-only. |
+| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, password, backup and restore, shop name, change log. |
+| **History** | yes | A diary of everything that happened on a day, a table of every loan and payment, each loan's whole history, Export to Excel. Read-only. |
 | **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
 
 The Boss screen opens full screen on a second monitor if one is connected.
 Otherwise press **Boss screen** at the top right (on a screen less than 1500
 pixels wide it shows only its monitor icon, to leave room for the six tabs). **F11** switches it between
-full screen and a window.
+full screen and a window. The ⓘ button at the far right opens **About**.
 
 On the Counter, **Hide** folds the receipts for the boss into one slim bar in
 the top row, next to the date ("3 receipts for the boss · Show"); clicking the
@@ -258,6 +262,8 @@ These can only be checked on Windows, so try them once after the first build:
   at 125% or more on a small screen it does not fit (Settings → System →
   Display → Scale).
 - Export to Excel, then **Open it**: the file opens in Excel.
+- Right-click `PawnShop.exe` → Properties → Details: Pawn Shop Counter, 1.0,
+  Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.
 - Back up now to the USB drive, then look at the file on the drive.
 - Close the app: `%LOCALAPPDATA%\PawnShop\backups\` gets a new automatic backup.
 
@@ -394,7 +400,8 @@ file with two sheets:
 - **All loans**: every loan, with filters on the heading row.
 
 Amounts and dates are real numbers and dates in Excel, so they can be added up
-and sorted. No Excel file ever contains an ID card number. If saving fails because the file is open in Excel, close it and
+and sorted. No Excel file ever contains an ID card number, and every sheet ends
+with the app's credit line. If saving fails because the file is open in Excel, close it and
 export again. A file from the sample database is named
 `pawnshop_SAMPLE_report_…` and says SAMPLE DATA at the top.
 
@@ -435,6 +442,33 @@ first lines are shown **as they were at the time**: every payment, forfeit and
 new loan keeps a copy of them, so a later Admin edit does not change the past.
 (Records from before this was added got their copy from the change log when
 the app was updated.)
+
+### History's table: every loan and payment
+
+**Diary | Table**, next to the History title, switches between the diary above
+and a table of all the records:
+
+- **Loans | Payments**: every loan, or every pawn, redeem, renew, partial
+  payment and forfeit (payments show names and codes as they were then).
+- **From** and **To** dates (a loan's pawn date, a payment's day; **Clear
+  dates** empties them), the **Status** of loans or the **Type** of payments (each
+  button shows how many), and a **Name or item code** search.
+- Click a column heading to sort by it; click it again to turn the order round.
+  The arrow in the heading shows the order. Double-click a row (or press Enter)
+  to see that loan's whole history; **Back to the table** returns.
+- **Export to Excel** writes exactly what the table shows, filtered and in the
+  same order, to `pawnshop_loans_<date>.xlsx` or `pawnshop_payments_<date>.xlsx`,
+  with a line saying what it was filtered by. One Excel sheet holds about a
+  million rows: if the table shows more than 1,000,000, it asks for a shorter
+  date range instead. A long export shows its progress and can be cancelled.
+
+It stays quick however many records there are: it reads 200 rows at a time and
+the next 200 as you scroll, and the database sorts and filters using indexes
+made for each column. Tried with 2 million loans and 3.6 million payments on the
+Mac: a page took under half a second in every order and filter, most of them a
+few hundredths; a name search took up to about a second there (one reading of
+the name index), and takes much less in a normal shop. The first start after updating builds these
+indexes once (well under a second for a normal shop).
 
 ## Where the data lives
 
@@ -482,7 +516,30 @@ B-18's old receipt shows the "no longer valid" box.
 
 On the shop PC, the built app can open it too: make a second shortcut to
 `PawnShop.exe` and add ` --sample` after the target in its Properties. It shows
-SAMPLE DATA at the top.
+SAMPLE DATA at the top, and About says it is licensed to "Sample Pawn Shop".
+
+## About and licence
+
+The app was made by **Thant Thu Aung (Teddy)** and is not open source:
+[LICENSE](LICENSE) says that no one may copy, change or sell it without written
+permission, and that the shop named in About may use it for its own business.
+Parts made by others (the Inter font, Qt for Python, openpyxl, Python) keep
+their own licences.
+
+Where the authorship shows:
+
+- **About** (the ⓘ button at the top right): the app's name, version 1.0,
+  "Made by Thant Thu Aung (Teddy)", "© 2026 Thant Thu Aung. All rights
+  reserved." and "Licensed to:" the shop. Set the shop's name in **Admin → Shop
+  name** (it is logged in the change log).
+- **The start-up screen**: the name, the version and the credit line, while the
+  app opens.
+- **PawnShop.exe**: right-click it → Properties → Details shows the product
+  name, version, author and copyright, from `version_info.txt` (keep it the same
+  as `pawnshop/about.py`; a test checks).
+- **Every source file** starts with the copyright, and **every Excel sheet**
+  ends with the credit line.
+- **The database** keeps the author and the year (2026) in its settings.
 
 ## Fonts
 

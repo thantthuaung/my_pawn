@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Tests for pawnshop/calc.py.
 
 The first half is every test case from section 4 of PAWN_SHOP_SPEC.md.

@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Every piece of text shown on screen, in one place so Burmese can be added later.
 
 Plain text is a constant. Text with values in it is a template for
@@ -11,7 +13,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 
-from pawnshop import calc
+from pawnshop import about, calc
 from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, RoundingDirection
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
@@ -19,7 +21,8 @@ from pawnshop.repo import CaseStatus, CaseStep, Loan, LostCase, LostStep, Snapsh
 
 # ------------------------------------------------------------ main window
 
-APP_TITLE = "Pawn Shop Counter"
+APP_TITLE = about.APP_NAME
+ABOUT = "About"
 SAMPLE_BANNER = "SAMPLE DATA"
 OPEN_BOSS_SCREEN = "Boss screen"
 TAB_COUNTER = "Counter"
@@ -517,6 +520,7 @@ ADMIN_SECTIONS = {
     "golive": ("Go-live date", "When the app started"),
     "password": ("Password", "Change it"),
     "backup": ("Backup", "Save or restore records"),
+    "shop": ("Shop name", "Shown in About"),
     "log": ("Change log", "Every admin change"),
 }
 SEARCH_LOANS = "Search by name, address or item code"
@@ -680,6 +684,7 @@ LOG_WHAT = {
     "password": "Password",
     "restore": "Restored from backup",
     "go_live_date": "Go-live date",
+    "shop_name": "Shop name",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -784,6 +789,7 @@ NO_EVENTS = "Nothing happened on this day."
 NO_EVENTS_MATCH = "Nothing on this day matches."
 BACK_TO_DAY = "Back to {date}"
 BACK_TO_SEARCH = "Back to the search"
+BACK_TO_TABLE = "Back to the table"
 ONE_DAY = "One day"
 ALL_DAYS = "All days"
 HISTORY_EVERY_DAY = "Every day"
@@ -850,6 +856,104 @@ def history_search_file_name(today: date, sample: bool) -> str:
     """All days: pawnshop_history_all_days_2026-10-21.xlsx"""
     return f"pawnshop_{'SAMPLE_' if sample else ''}history_all_days_{today.isoformat()}.xlsx"
 
+
+# ------------------------------------------------------------ history: table (spec 6.8)
+
+DIARY = "Diary"
+TABLE = "Table"
+RECORDS_HINT = "Every loan and payment, read-only. Click a heading to sort. Double-click a row to see that loan's history."
+RECORD_LISTS = {"loans": "Loans", "payments": "Payments"}
+RECORDS_SEARCH = "Name or item code"
+DATE_FROM = "From"
+DATE_TO = "To"
+ANY_DATE = "Any date"
+CLEAR_DATES = "Clear dates"
+LOAN_TABLE_COLUMNS = (
+    "Pawn date", "Item code", "Customer", "Address", "Item", "Original", "Now", "Status", "Closed",
+)
+PAYMENT_TABLE_COLUMNS = ("Date", "Type", "Customer", "Item code", "Interest", "Loan paid", "Collected", "Lent")
+CHOICE_ALL = "All"
+STATUS_NAMES = {Status.ACTIVE: CHIP_ACTIVE, Status.DONE: CHIP_DONE, Status.FORFEITED: CHIP_FORFEITED}
+RECORDS_SORTED = "{rows} · sorted by {column}, {direction}"
+SORT_DIRECTIONS = {  # (ascending, descending)
+    "date": ("oldest first", "newest first"),
+    "amount": ("smallest first", "largest first"),
+    "text": ("A to Z", "Z to A"),
+}
+RECORDS_EMPTY = {"loans": "No loans match.", "payments": "No payments match."}
+RECORDS_DATES_BACKWARDS = "The From date is after the To date."
+RECORDS_TOO_MANY = (
+    "That is {rows}, more than one Excel sheet can hold (1,000,000). "
+    "Choose a shorter date range, then export again."
+)
+RECORDS_TOO_MANY_TITLE = "Too many rows for Excel"
+EXPORTING = "Exporting {n} rows to Excel…"
+EXPORT_CANCELLED = "Export cancelled. No file was saved."
+XL_RECORDS_SHEETS = {"loans": "Loans", "payments": "Payments"}
+XL_RECORDS_TITLES = {"loans": "Pawn shop loans", "payments": "Pawn shop payments"}
+XL_PAYMENT_TABLE_COLUMNS = (
+    "Date", "Saved at", "Type", "Customer", "Item code", "Address", "First line date", "First line amount",
+    "Months paid", "Rate", "Exact interest", "Interest", "Rounding", "Loan paid", "Total collected", "Lent",
+    "New amount", "New date on the receipt", "Note",
+)
+
+
+def record_rows(which: str, n: int) -> str:
+    """1 loan / 12,345 payments"""
+    noun = {"loans": ("loan", "loans"), "payments": ("payment", "payments")}[which][n != 1]
+    return f"{n:,} {noun}"
+
+
+def record_choice_label(choice: Status | TxType | None, n: int) -> str:
+    """Active (12) / Partial payment (3) / All (40)"""
+    if choice is None:
+        name = CHOICE_ALL
+    elif isinstance(choice, Status):
+        name = STATUS_NAMES[choice]
+    else:
+        name = TYPE_NAMES[choice]
+    return f"{name} ({n:,})"
+
+
+def records_filter_text(start: date | None, end: date | None, choice: Status | TxType | None, text: str) -> str:
+    """The Excel file's line under the title: what the list was filtered by."""
+    parts = []
+    if start and end:
+        parts.append(f"{calc.format_date(start)} to {calc.format_date(end)}")
+    elif start:
+        parts.append(f"From {calc.format_date(start)}")
+    elif end:
+        parts.append(f"Up to {calc.format_date(end)}")
+    else:
+        parts.append("Every date")
+    if choice is not None:
+        parts.append(STATUS_NAMES[choice] if isinstance(choice, Status) else TYPE_NAMES[choice])
+    if text.strip():
+        parts.append(f"Name or item code: “{text.strip()}”")
+    return " · ".join(parts)
+
+
+def records_file_name(which: str, today: date, sample: bool) -> str:
+    """pawnshop_payments_2026-10-21.xlsx"""
+    return f"pawnshop_{'SAMPLE_' if sample else ''}{which}_{today.isoformat()}.xlsx"
+
+
+# ------------------------------------------------------------ about, authorship
+
+ABOUT_VERSION = "Version {version}"
+MADE_BY = "Made by {author}"
+LICENSED_TO = "Licensed to: {shop}"
+NO_SHOP_NAME = "not set yet (Admin → Shop name)"
+CLOSE = "Close"
+STARTING = "Starting…"
+XL_CREDIT = f"Made with {about.APP_NAME} {about.VERSION} by {about.AUTHOR} · {about.COPYRIGHT}"
+SHOP_TITLE = "Shop name"
+SHOP_HINT = "The shop this copy of the app is licensed to. About shows it as “Licensed to”."
+SHOP_FIELD = "Shop name"
+SAVE_SHOP = "Save shop name"
+SHOP_EMPTY = "Type the shop's name."
+SHOP_SAVED = "Saved. It is in the change log."
+SHOP_REASON = "Set in Admin"
 
 # ------------------------------------------------------------ boss screen
 

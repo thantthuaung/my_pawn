@@ -1,5 +1,8 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """History: a day-by-day diary of everything that happened, a search of every
-day, and one loan's whole story. Behind the password, like Reports.
+day, and one loan's whole story; and the Table view of every loan and payment
+(records.py). Behind the password, like Reports.
 
 Read-only: nothing here can change or delete a record. The events come from
 pawnshop.history and the Excel file from pawnshop.export.
@@ -30,6 +33,7 @@ from pawnshop.repo import NotFound, Status
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import loan_chips
 from pawnshop.ui.date_picker import CalendarPopup
+from pawnshop.ui.records import RecordsView
 from pawnshop.ui.reports import LINK_STYLE, default_export_folder
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
@@ -52,6 +56,7 @@ from pawnshop.ui.widgets import (
 DAY_WIDTHS = [(70, 0), (140, 0), (250, 10), (320, 14), (100, 0)]
 LOAN_WIDTHS = [(190, 0), (140, 0), (220, 8), (320, 14), (100, 0)]
 COLLECTED_COLUMN = 4
+DAY, LOAN, TABLE = 0, 1, 2  # the pages
 KIND_CHIPS = {
     EventKind.PAWN: "info",
     EventKind.NIGHT_ENTRY: "info",
@@ -122,9 +127,15 @@ class HistoryScreen(QWidget):
         self.search_timer.setSingleShot(True)
         self.search_timer.setInterval(250)
 
+        self.back_page = DAY  # where the loan's Back button goes
         self.pages = QStackedWidget()
         self.pages.addWidget(page_scroll(self._build_day_page()))
         self.pages.addWidget(page_scroll(self._build_loan_page()))
+        self.records = RecordsView(store)  # scrolls inside its table, not as a page
+        self.pages.addWidget(self.records)
+        for switch in (self.view_switch, self.records.view_switch):
+            switch.set_options([(False, s.DIARY), (True, s.TABLE)], False)
+            switch.changed.connect(self.show_table)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self.pages)
@@ -138,6 +149,7 @@ class HistoryScreen(QWidget):
         self.search_input.textChanged.connect(self._search_edited)
         self.search_timer.timeout.connect(self.refresh)
         self.back_button.clicked.connect(self.back_to_day)
+        self.records.open_loan.connect(self.open_loan)
         store.loans_changed.connect(self._data_changed)
         store.jobs_changed.connect(self._data_changed)
         store.lost_changed.connect(self._data_changed)
@@ -155,7 +167,13 @@ class HistoryScreen(QWidget):
         header.setSpacing(10)
         heading = QVBoxLayout()
         heading.setSpacing(4)
-        heading.addWidget(label(s.HISTORY_TITLE, "pageTitle"))
+        title = QHBoxLayout()
+        title.setSpacing(16)
+        title.addWidget(label(s.HISTORY_TITLE, "pageTitle"))
+        self.view_switch = ButtonRow("segment")  # Diary | Table
+        title.addWidget(self.view_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        title.addStretch()
+        heading.addLayout(title)
         self.date_text = label("", "pageHint")
         heading.addWidget(self.date_text)
         header.addLayout(heading, 1)
@@ -265,7 +283,7 @@ class HistoryScreen(QWidget):
                 self._show_loan()
             except NotFound:  # not in the records restored from a backup
                 self.loan_id = None
-                self.pages.setCurrentIndex(0)
+                self.pages.setCurrentIndex(self.back_page)
 
     def _show_events(self) -> None:
         """The events after the type buttons and the search: one day's, or every day's newest first."""
@@ -350,11 +368,17 @@ class HistoryScreen(QWidget):
     # ------------------------------------------------------------ one loan
 
     def open_loan(self, loan_id: int) -> None:
-        """Clicking a row: that loan's whole history, on every day."""
+        """Clicking a row (in the diary or the table): that loan's whole history, on every day."""
         self.loan_id = loan_id
-        self.back_button.setText(s.BACK_TO_SEARCH if self.all_days else s.BACK_TO_DAY.format(date=calc.format_date(self.day)))
+        self.back_page = TABLE if self.pages.currentIndex() == TABLE else DAY
+        if self.back_page == TABLE:
+            self.back_button.setText(s.BACK_TO_TABLE)
+        elif self.all_days:
+            self.back_button.setText(s.BACK_TO_SEARCH)
+        else:
+            self.back_button.setText(s.BACK_TO_DAY.format(date=calc.format_date(self.day)))
         self._show_loan()
-        self.pages.setCurrentIndex(1)
+        self.pages.setCurrentIndex(LOAN)
         self.back_button.setFocus()
 
     def _show_loan(self) -> None:
@@ -373,9 +397,26 @@ class HistoryScreen(QWidget):
             self._add_row(self.loan_table, event, s.moment_text(event.at), None)
 
     def back_to_day(self) -> None:
+        """Back from a loan's history: to the diary, or to the table as it was."""
         self.loan_id = None
-        self.pages.setCurrentIndex(0)
-        self.search_input.setFocus()
+        self.pages.setCurrentIndex(self.back_page)
+        if self.back_page == TABLE:
+            self.records.table.setFocus()
+        else:
+            self.search_input.setFocus()
+
+    def show_table(self, table: bool) -> None:
+        """Diary | Table."""
+        for switch in (self.view_switch, self.records.view_switch):
+            switch.set_current(table)
+        self.loan_id = None
+        self.back_page = TABLE if table else DAY
+        self.pages.setCurrentIndex(self.back_page)
+        if table:
+            self.records.refresh()
+            self.records.table.setFocus()
+        else:
+            self.refresh()
 
     # ----------------------------------------------------------------- actions
 
@@ -403,7 +444,9 @@ class HistoryScreen(QWidget):
         self._show_events()
 
     def _data_changed(self) -> None:
-        if self.isVisible():
+        """Saved elsewhere (e.g. a receipt given back on the Boss screen): the diary again.
+        The table keeps its place; it is read again whenever it is opened."""
+        if self.isVisible() and self.pages.currentIndex() != TABLE:
             self.refresh()
 
     def _day_changed(self) -> None:
@@ -451,6 +494,8 @@ class HistoryScreen(QWidget):
         super().showEvent(event)
         if not event.spontaneous():
             self.refresh()
+            if self.pages.currentIndex() == TABLE:
+                self.records.refresh()
 
 
 def _columns(headings: tuple[str, ...], widths: list[tuple[int, int]]) -> list[tuple[str, int, int]]:

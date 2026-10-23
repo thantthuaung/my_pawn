@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Reports (spec 6.5) and Excel export: the figures, the screen, and the file.
 
 The sample day is the one in design/mockup/reports.html, so the numbers can be
@@ -326,9 +328,11 @@ def test_excel_all_loans(shop, tmp_path):
     sheet = book["All loans"]
     rows = rows_of(sheet)
     assert rows[0][:2] == ["Item code", "Name"]
+    assert rows[-1][0] == s.XL_CREDIT and rows[-2][0] is None  # the credit, under a gap
+    rows = rows[:-2]
     assert len(rows) == 1 + len(shop.repo.all_loans()) == 12
     assert [row[4] for row in rows[1:]] == sorted(row[4] for row in rows[1:])  # by pawn date
-    assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref == sheet.dimensions
+    assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref == "A1:N12"  # the loans, not the credit
     kyaw = find_row(sheet, "B-14")
     assert kyaw[10].value == "Done" and kyaw[11].value == datetime(2026, 10, 21)
     assert kyaw[9].value is None  # a done loan has no 1-year date

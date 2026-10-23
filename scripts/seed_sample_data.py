@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Create a sample database with realistic test loans (spec section 8).
 
 It only ever writes to the separate sample database, never to the real one:
@@ -27,6 +29,7 @@ from pawnshop.repo import SAMPLE_MARKER, CaseStatus, NewLoan, NewLostCase, Proof
 
 
 SAMPLE_PASSWORD = "1234"
+SAMPLE_SHOP = "Sample Pawn Shop"  # About: "Licensed to"
 
 
 class UnsafeTarget(Exception):
@@ -265,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
         repo.mark_as_sample()
         seed(repo, date.today())
         repo.set_password(*security.hash_password(SAMPLE_PASSWORD), "Sample database")
+        repo.set_shop_name(SAMPLE_SHOP, "Sample database")
         loan_count = len(repo.all_loans())
         job_count = len(repo.open_write_jobs())
         case_count = len(repo.lost_cases())

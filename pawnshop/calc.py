@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Business rules for the pawn shop (spec section 3).
 
 Everything here is a pure function of its inputs: no Qt, no database and no

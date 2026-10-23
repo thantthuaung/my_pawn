@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Tests for scripts/seed_sample_data.py: it must never touch the real database."""
 from datetime import date
 from decimal import Decimal

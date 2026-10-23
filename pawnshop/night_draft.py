@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Tonight's Night entry list, kept in a file until it is saved.
 
 Night entry writes the list again every time a loan is added or removed, so a

@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The app left open past midnight: the header, the Counter, Reports and History all
 move to the new day by themselves (the store looks at the PC clock every 30 seconds)."""
 from datetime import date, datetime

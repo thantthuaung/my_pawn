@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The repository with Qt signals, so every screen updates straight away.
 
 The Counter strip and the Boss screen both listen to `jobs_changed`; it fires
@@ -99,6 +101,10 @@ class Store(QObject):
         count = self.repo.forfeit_loans(loan_ids, today=self.today())
         self.loans_changed.emit()
         return count
+
+    def set_shop_name(self, name: str, reason: str) -> bool:
+        """Admin: the shop this copy is licensed to (About). Nothing else shows it."""
+        return self.repo.set_shop_name(name, reason)
 
     def set_go_live_date(self, day: date, reason: str) -> bool:
         """Admin: the first day in the app (spec 10.6). The Counter, Night entry and Reports use it."""

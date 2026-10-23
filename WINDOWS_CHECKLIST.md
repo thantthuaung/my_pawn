@@ -52,7 +52,11 @@ venv\Scripts\python scripts\seed_sample_data.py
   the Boss screen at once, Burmese name included. F11 there switches full
   screen off and on.
 - [ ] **Excel export:** Reports → **Export to Excel** → **Open it**. It opens in
-  Excel, and B-06's renewal is there with its Burmese name. Do the same in History.
+  Excel, and B-06's renewal is there with its Burmese name. Do the same in History,
+  and in History → **Table** → Payments.
+- [ ] **About:** the ⓘ button shows "Licensed to: Sample Pawn Shop". Right-click
+  `C:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
+  version 1.0, Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.
 - [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A
   new `.db` file is on the drive.
 - [ ] Close the app with its **X** (not by closing Command Prompt). A new file
@@ -65,7 +69,7 @@ venv\Scripts\python scripts\seed_sample_data.py
   "Pawn Shop".
 - [ ] Open it. If you see "Windows protected your PC": **More info** → **Run anyway**.
   There is no SAMPLE DATA at the top.
-- [ ] The owner sets the password.
+- [ ] The owner sets the password, then Admin → **Shop name** (About shows it).
 - [ ] **Go-live date**, on the first day the shop uses the app (not before):
   Admin → Go-live date → today → **Save go-live date**. Check it: on the
   Counter, search yesterday's date with any amount. It says *"This receipt is

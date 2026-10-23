@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Lost receipts (spec 3.10): the loans that may be the customer's, from what they
 remember. Every loan is searched, done ones too, so staff can see when the loan
 was already closed.

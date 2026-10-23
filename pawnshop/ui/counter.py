@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Counter screen (spec 6.2): find the loan, check the receipt, collect the money.
 
 Layout, top to bottom: the "Receipts for the boss" strip (one row of cards),

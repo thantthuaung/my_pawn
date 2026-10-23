@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The go-live date (spec 10.6): the shop starts fresh. Only new loans go into the
 app; the loans already in the paper book stay there until they finish."""
 from datetime import date, datetime

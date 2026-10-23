@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The date box: type a date the way it is written (10 Sep 2026, 10/9/2026,
 10-9-26, 10 Sep), or pick it from the calendar that opens from the button on
 its right (or with Alt+Down)."""

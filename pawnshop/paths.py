@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Where the database files live (spec section 8).
 
 Normally Qt's AppLocalDataLocation (see real_data_folder). Tests, checks and

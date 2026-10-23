@@ -1,3 +1,6 @@
+/* Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+   Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE. */
+
 /* Pawn shop theme: spec section 7 and the approved mockups in design/mockup/.
    Background #F3F4F6 · cards #FFFFFF with border #DDE2E8 · accent #16233F
    text #141821 · secondary text #566070 · accent tint (7% accent on white) #EFF0F2
@@ -78,8 +81,8 @@ QTabBar {
 
 QTabBar::tab {
     height: 44px;
-    padding: 0 14px; /* the mockup's 18px and 6px, a little closer so six tabs fit at 1366 wide */
-    margin-right: 4px;
+    padding: 0 12px; /* the mockup's 18px and 6px, closer so six tabs and About fit at 1366 wide */
+    margin-right: 2px;
     border: none;
     border-radius: 10px;
     background: transparent;
@@ -721,6 +724,13 @@ QPushButton {
 
 QPushButton:hover {
     background: #F6F7F9;
+}
+
+/* Only an icon (About; the Boss screen on narrow windows): a square */
+QPushButton[variant="icon"] {
+    padding: 0;
+    min-width: 44px;
+    max-width: 44px;
 }
 
 QPushButton:focus {
@@ -1802,4 +1812,108 @@ QLabel[role="lostTotalKs"] {
     font-size: 20px;
     font-weight: 600;
     color: #3B4453;
+}
+
+/* ------------------------------------------------------------ history: table view */
+
+/* Every loan or payment, read a page at a time (records.py). Looks like the app's other tables. */
+QTableView#recordsTable {
+    background: #FFFFFF;
+    border: 1px solid #EEF0F3;
+    border-radius: 12px;
+    font-size: 15px;
+    color: #141821;
+    selection-background-color: #EEF3FD;
+    selection-color: #141821;
+    outline: none;
+}
+
+QTableView#recordsTable::item {
+    padding: 0 14px;
+    border: none;
+    border-bottom: 1px solid #EEF0F3;
+}
+
+QTableView#recordsTable::item:hover {
+    background: #F6F7F9;
+}
+
+QTableView#recordsTable::item:selected {
+    background: #EEF3FD;
+    color: #141821;
+}
+
+QTableView#recordsTable QHeaderView {
+    background: #F6F7F9;
+    border: none;
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+}
+
+QTableView#recordsTable QHeaderView::section {
+    background: #F6F7F9;
+    color: #566070;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 14px;
+    border: none;
+    border-bottom: 1px solid #EEF0F3;
+}
+
+QTableView#recordsTable QHeaderView::section:hover {
+    background: #EEF0F3;
+    color: #141821;
+}
+
+QTableView#recordsTable QHeaderView::up-arrow,
+QTableView#recordsTable QHeaderView::down-arrow {
+    width: 0;
+    height: 0;
+}
+
+/* ------------------------------------------------------------ about, start-up screen */
+
+QDialog#aboutDialog,
+QWidget#startScreen {
+    background: #FFFFFF;
+}
+
+QWidget#startScreen {
+    border: 1px solid #DDE2E8;
+}
+
+QLabel[role="aboutName"] {
+    font-size: 26px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+}
+
+QLabel[role="aboutVersion"] {
+    font-size: 15px;
+    color: #566070;
+}
+
+QFrame#aboutRule {
+    background: #EEF0F3;
+    border: none;
+}
+
+QLabel[role="aboutMadeBy"] {
+    font-weight: 600;
+}
+
+QLabel[role="aboutCopyright"],
+QLabel[role="startCredit"] {
+    font-size: 14px;
+    color: #566070;
+}
+
+QLabel[role="aboutLicence"] {
+    font-size: 15px;
+    padding: 12px 14px;
+    background: #F6F7F9;
+    border-radius: 10px;
+}
+
+QLabel[role="aboutLicence"][unset="true"] {
+    color: #566070;
 }

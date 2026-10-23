@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Reads and writes for loans, transactions, write jobs, settings and the change log.
 
 Every money action runs in one database transaction (spec section 5): the loan
@@ -22,7 +24,11 @@ from pawnshop.db import transaction
 
 SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
 GO_LIVE = "go_live_date"  # the first day the shop used the app (spec 10.6)
-_PROTECTED_SETTINGS = {"password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE}
+SHOP_NAME = "shop_name"  # who this copy is licensed to (About)
+AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
+_PROTECTED_SETTINGS = {
+    "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP,
+}
 # About this computer, not Admin changes, so saved without a change-log row.
 REMEMBERED_SETTINGS = {"export_folder", "last_backup_at", "last_backup_file"}
 # A restore brings back the records, but these stay as they were on this computer.
@@ -470,20 +476,21 @@ def _opt_decimal(value: str | None) -> Decimal | None:
     return Decimal(value) if value is not None else None
 
 
-def _like_pattern(text: str) -> str:
+def like_pattern(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
 
-_LOAN_SELECT = """
-    SELECT loans.*,
-           EXISTS (SELECT 1 FROM write_jobs w
-                   WHERE w.loan_id = loans.id AND w.given_back_at IS NULL) AS has_open_job,
-           (SELECT c.id FROM lost_cases c WHERE c.loan_id = loans.id ORDER BY c.id DESC LIMIT 1) AS lost_case,
-           (SELECT c.status FROM lost_cases c WHERE c.loan_id = loans.id ORDER BY c.id DESC LIMIT 1)
-               AS lost_case_status
-    FROM loans
+# What loan_from_row reads: the loan and a few facts about it from other tables.
+LOAN_FIELDS = """
+    loans.*,
+    EXISTS (SELECT 1 FROM write_jobs w
+            WHERE w.loan_id = loans.id AND w.given_back_at IS NULL) AS has_open_job,
+    (SELECT c.id FROM lost_cases c WHERE c.loan_id = loans.id ORDER BY c.id DESC LIMIT 1) AS lost_case,
+    (SELECT c.status FROM lost_cases c WHERE c.loan_id = loans.id ORDER BY c.id DESC LIMIT 1)
+        AS lost_case_status
 """
+LOAN_SELECT = f"SELECT {LOAN_FIELDS} FROM loans"
 
 _JOB_SELECT = """
     SELECT w.*, t.type, l.customer_name, l.item_code, l.pawn_date, l.original_amount
@@ -493,7 +500,7 @@ _JOB_SELECT = """
 """
 
 
-def _loan(row: sqlite3.Row) -> Loan:
+def loan_from_row(row: sqlite3.Row) -> Loan:
     return Loan(
         id=row["id"],
         item_code=row["item_code"],
@@ -734,6 +741,22 @@ class Repo:
                 raise InvalidInput(f"the app already has a loan from {earliest}")
             return self._put_setting_logged(GO_LIVE, day.isoformat(), reason)
 
+    # ------------------------------------------------------------ about
+
+    def shop_name(self) -> str | None:
+        """The shop this copy is licensed to, or None before Admin sets it."""
+        return self.get_setting(SHOP_NAME)
+
+    def set_shop_name(self, name: str, reason: str) -> bool:
+        """Set it in Admin, logged. False if it did not change."""
+        name = _text(SHOP_NAME, name)
+        with transaction(self.conn):
+            return self._put_setting_logged(SHOP_NAME, name, reason)
+
+    def authorship(self) -> dict[str, str | None]:
+        """{"author": "Thant Thu Aung (Teddy)", "created_year": "2026"}"""
+        return {key: self.get_setting(key) for key in AUTHORSHIP}
+
     def _check_after_go_live(self, item_code: str, pawn_date: str) -> None:
         go_live = self.go_live_date()
         if go_live is not None and date.fromisoformat(pawn_date) < go_live:
@@ -773,14 +796,14 @@ class Repo:
     # -------------------------------------------------------- reading loans
 
     def get_loan(self, loan_id: int) -> Loan:
-        row = self.conn.execute(_LOAN_SELECT + " WHERE loans.id = ?", (loan_id,)).fetchone()
+        row = self.conn.execute(LOAN_SELECT + " WHERE loans.id = ?", (loan_id,)).fetchone()
         if row is None:
             raise NotFound(f"loan {loan_id} not found")
-        return _loan(row)
+        return loan_from_row(row)
 
     def _loans(self, where: str = "", params: tuple = (), order: str = "loans.id") -> list[Loan]:
-        sql = _LOAN_SELECT + (f" WHERE {where}" if where else "") + f" ORDER BY {order}"
-        return [_loan(row) for row in self.conn.execute(sql, params)]
+        sql = LOAN_SELECT + (f" WHERE {where}" if where else "") + f" ORDER BY {order}"
+        return [loan_from_row(row) for row in self.conn.execute(sql, params)]
 
     def find_loans(self, pawn_date: date, original_amount: int) -> list[Loan]:
         """Counter search: exact first line of the receipt, any status."""
@@ -793,7 +816,7 @@ class Repo:
         text = clean_text(text)
         if not text:
             return []
-        pattern = _like_pattern(text)
+        pattern = like_pattern(text)
         return self._loans(
             "customer_name LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\'"
             " OR item_code LIKE ? ESCAPE '\\'",

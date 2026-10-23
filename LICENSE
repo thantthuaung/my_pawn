@@ -1,0 +1,29 @@
+Pawn Shop Counter
+Made by Thant Thu Aung (Teddy)
+Copyright © 2026 Thant Thu Aung. All rights reserved.
+
+PROPRIETARY LICENCE
+
+This software, including its source code, design, screens and documentation,
+is the property of Thant Thu Aung. It is not open source.
+
+No one may copy, change, adapt, translate, sell, rent, lend, publish, share or
+pass on this software or any part of it, or make other software from it,
+without written permission from Thant Thu Aung.
+
+Use: the shop named as "Licensed to" in the app's About screen may install and
+use the software for its own business, on its own computers. Any other use
+needs written permission from Thant Thu Aung.
+
+The copyright notices, this licence and the authorship marks in the software
+(About, the start-up screen, the file properties, the Excel credit line and the
+source file headers) must not be removed or changed.
+
+The software is provided "as is", without warranty of any kind. Thant Thu Aung
+is not liable for any loss or damage that comes from using it.
+
+Parts made by others keep their own licences, and this licence does not cover them:
+- Inter font (pawnshop/ui/fonts): SIL Open Font License 1.1, see pawnshop/ui/fonts/LICENSE.txt
+- Qt for Python (PySide6): GNU LGPL v3
+- openpyxl: MIT License
+- Python: Python Software Foundation License

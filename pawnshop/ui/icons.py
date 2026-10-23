@@ -1,3 +1,5 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Line icons from the design mockups, drawn in any colour and size."""
 from __future__ import annotations
 
@@ -30,6 +32,8 @@ SHAPES = {
     "chevron_left": '<path d="m15 18-6-6 6-6"/>',
     "chevron_right": '<path d="m9 18 6-6-6-6"/>',
     "chevron_down": '<path d="m6 9 6 6 6-6"/>',
+    "chevron_up": '<path d="m6 15 6-6 6 6"/>',
+    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
 }
 
 SCALE = 2  # drawn at twice the size, so they stay sharp on high-resolution screens
