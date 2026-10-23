@@ -2,7 +2,7 @@
 
 The `shop` fixture is in conftest.py, the test shop in helpers.py."""
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from PySide6.QtCore import Qt
@@ -262,6 +262,19 @@ def test_opening_with_an_empty_list_starts_the_date_at_today(shop):
     night = open_night_entry(shop)
     assert night.date_input.value() == TODAY  # loans in the list: the date stays
     assert [entry.pawn_date for entry in night.entries] == [TODAY]
+
+
+@pytest.mark.parametrize(
+    "clock, day",
+    [(time(0, 0), TODAY), (time(5, 59), TODAY), (time(6, 0), TODAY + timedelta(days=1)), (time(23, 59), TODAY + timedelta(days=1))],
+)
+def test_opened_between_midnight_and_6_am_the_date_starts_at_yesterday(shop, clock, day):
+    """Receipts typed in after midnight are from the evening before."""
+    shop.set_today(TODAY + timedelta(days=1))
+    shop.repo.now = lambda: datetime.combine(TODAY + timedelta(days=1), clock)
+    night = open_night_entry(shop)
+    assert night.date_input.value() == day
+    assert not night.date_warning.isVisible()
 
 
 def test_the_list_is_kept_in_a_file_until_it_is_saved(shop):

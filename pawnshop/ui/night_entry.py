@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -47,6 +47,7 @@ from pawnshop.ui.widgets import (
 COLUMNS = [(16, 0), (92, 0), (68, 0), (112, 11), (172, 16), (92, 0), (36, 0), (152, 14)]
 AMOUNT_COLUMN = 5  # right-aligned
 REMOVE_WIDTH = 40
+EVENING_ENDS = time(6)  # opened before 6:00 AM, the receipts are from the evening before
 
 log = logging.getLogger("pawnshop")
 
@@ -86,7 +87,7 @@ class NightEntryScreen(QWidget):
         card = Card(s.ADD_LOAN_TITLE)
         card.body.setSpacing(16)
         # Made in Tab order: date, item code, name, address, amount, description.
-        self.date_input = DateInput(self.store.today(), today=self.store.today)
+        self.date_input = DateInput(self._usual_day(), today=self.store.today)
         self.code_input = self._line(s.PLACEHOLDER_CODE)
         self.name_input = self._line(s.PLACEHOLDER_NAME)
         self.address_input = self._line(s.PLACEHOLDER_ADDRESS)
@@ -388,9 +389,14 @@ class NightEntryScreen(QWidget):
 
     def showEvent(self, event: QShowEvent) -> None:
         """Opening Night entry: the cursor waits in the item code. With nothing in the list,
-        the date starts at today again (the app may have been open since an earlier day)."""
+        the date starts at the usual day again (the app may have been open since an earlier day)."""
         super().showEvent(event)
         if not event.spontaneous():
             if not self.entries:
-                self.date_input.set_value(self.store.today())
+                self.date_input.set_value(self._usual_day())
             self.code_input.setFocus()
+
+    def _usual_day(self) -> date:
+        """Today, or yesterday between midnight and 6:00 AM."""
+        today = self.store.today()
+        return today - timedelta(days=1) if self.store.repo.now().time() < EVENING_ENDS else today
