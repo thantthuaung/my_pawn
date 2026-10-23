@@ -33,6 +33,7 @@ from pawnshop.ui.counter import loan_chips
 LOST = 5  # the tab
 NEXT_WEEK = TODAY + timedelta(days=7)
 ID_NUMBER = "12/KaMaYa(N)123456"
+HIDDEN_ID = "12/KaMaYa(N)••••56"  # on the screens without a password
 
 
 @pytest.fixture
@@ -526,7 +527,7 @@ def test_proof_checks_every_detail_the_name_and_the_password(shop):
     lost.proof_yes.click()
     assert lost.case.status is CaseStatus.PROOF and lost.proof_done.isVisible()
     shop.settle()
-    assert "12/KaMaYa(N)123456" in visible_texts(lost.proof_done)
+    assert HIDDEN_ID in visible_texts(lost.proof_done)  # saved in full, shown partly hidden
 
 
 def test_redeem_without_receipt_on_screen_then_the_old_receipt_at_the_counter(shop):
@@ -553,7 +554,7 @@ def test_redeem_without_receipt_on_screen_then_the_old_receipt_at_the_counter(sh
     assert c.done_notice.isHidden() and c.lost_block.isVisible()
     assert c.lost_block.title.text() == "Redeemed without the receipt on 21 Oct 2026"
     assert c.lost_block.text.text() == (
-        "Case LR-1 · ID: U Mya, 12/KaMaYa(N)123456 · Village head letter from U Tin Maung, Ward 5, Kamayut, "
+        "Case LR-1 · ID: U Mya, 12/KaMaYa(N)••••56 · Village head letter from U Tin Maung, Ward 5, Kamayut, "
         "dated 19 Oct 2026 · Signed in the paper book."
     )
     assert c.lost_block.instruction.text() == "This receipt is no longer valid. Keep it and tell the boss."
@@ -569,6 +570,77 @@ def test_a_wrong_password_redeems_nothing(shop):
     lost.redeem_yes.click()
     assert lost.redeem_error.text() == "That is not the password. Try again."
     assert shop.repo.get_loan(loan.id).status is Status.ACTIVE
+
+
+# ============================================================== ID numbers without the password
+
+
+def test_id_numbers_are_partly_hidden_without_the_password():
+    assert s.hidden_id_number(ID_NUMBER) == HIDDEN_ID
+    assert s.hidden_id_number("၁၂/ကမရ(နိုင်)၁၂၃၄၅၆") == "၁၂/ကမရ(နိုင်)••••၅၆"  # Myanmar digits too
+    assert s.hidden_id_number(f"{ID_NUMBER} (old card)") == f"{HIDDEN_ID} (old card)"
+    assert s.hidden_id_number("AB12CD") == "••••CD"  # no long number: only the last two characters
+
+
+def case_texts(lost):
+    return visible_texts(lost.case_scroll)
+
+
+def test_a_case_shows_the_full_id_only_after_the_password(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-19", name="U Mya")
+    case = ready_to_redeem(shop.repo, loan)
+    lost = open_lost(shop)
+    lost.open_case(case.id)
+    shop.settle()
+    texts = case_texts(lost)
+    assert HIDDEN_ID in texts and any(f"ID U Mya ({HIDDEN_ID})" in text for text in texts)  # proof and visit line
+    assert not any(ID_NUMBER in text for text in texts)
+
+    show = lost.proof_show_id
+    show.button.click()
+    assert show.ask.isVisible() and show.button.isHidden()
+    show.yes_button.click()
+    assert show.error.text() == "Type the password to see the full ID number."
+    show.password.setText("wrong")
+    show.yes_button.click()
+    assert show.error.text() == "That is not the password. Try again."
+    assert not any(ID_NUMBER in text for text in case_texts(lost))
+    show.password.setText(PASSWORD)
+    show.yes_button.click()
+    shop.settle()
+    texts = case_texts(lost)
+    assert ID_NUMBER in texts and any(f"ID U Mya ({ID_NUMBER})" in text for text in texts)
+    assert show.isHidden()
+    assert shop.repo.get_lost_case(case.id).proof.id_number == ID_NUMBER  # always saved in full
+
+    shop.window.tab_bar.setCurrentIndex(0)  # leaving the tab hides it again
+    shop.window.tab_bar.setCurrentIndex(LOST)
+    shop.settle()
+    assert not any(ID_NUMBER in text for text in case_texts(lost))
+    assert show.button.isVisible() and show.ask.isHidden()
+
+    show.button.click()
+    show.password.setText(PASSWORD)
+    show.password.returnPressed.emit()
+    lost.open_case(case.id)  # so does opening a case again
+    shop.settle()
+    assert not any(ID_NUMBER in text for text in case_texts(lost))
+
+
+def test_a_closed_case_shows_the_full_id_after_the_password_too(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-19", name="U Mya")
+    case = ready_to_redeem(shop.repo, loan)
+    shop.repo.redeem_without_receipt(case.id, today=TODAY, expected_total=482_500)
+    lost = open_lost(shop)
+    lost.open_case(case.id)
+    shop.settle()
+    assert lost.closed_card.isVisible() and HIDDEN_ID in visible_texts(lost.closed_card)
+    assert not any(ID_NUMBER in text for text in case_texts(lost))
+    lost.closed_show_id.button.click()
+    lost.closed_show_id.password.setText(PASSWORD)
+    lost.closed_show_id.yes_button.click()
+    shop.settle()
+    assert ID_NUMBER in visible_texts(lost.closed_card)
 
 
 # ============================================================== History and Excel
@@ -608,9 +680,14 @@ def test_history_has_a_row_for_every_step(shop):
         ("LR-1", CaseStep.OPENED), ("LR-1", CaseStep.LINKED), ("LR-1", CaseStep.VISIT), ("LR-1", CaseStep.PROOF),
         ("LR-1", CaseStep.REDEEMED), ("LR-2", CaseStep.OPENED), ("LR-2", CaseStep.NOT_FOUND),
     ]
-    assert s.lost_event_text(lost[0]) == "LR-1: Case opened. Remembers original amount 455,000. Come back 28 Oct 2026."
+    full = s.IdNumber.FULL
+    assert s.lost_event_text(lost[0], full) == (
+        "LR-1: Case opened. Remembers original amount 455,000. Come back 28 Oct 2026."
+    )
     assert lost[0].snapshot is None and lost[1].snapshot.item_code == "B-19"  # the loan from when it was linked
-    assert s.lost_event_text(lost[4]) == "LR-1: Redeemed without receipt. Collected 482,500 Ks. Item released from box B-19."
+    assert s.lost_event_text(lost[4], full) == (
+        "LR-1: Redeemed without receipt. Collected 482,500 Ks. Item released from box B-19."
+    )
     [redeem] = [e for e in events if e.kind is EventKind.REDEEM]
     assert redeem.case.number == "LR-1"  # the money's own row says so
     assert events.index(redeem) == events.index(lost[4]) - 1  # the money first, then the step
@@ -626,6 +703,7 @@ def test_history_has_a_row_for_every_step(shop):
     shop.settle()
     assert len(history.shown) == 7 and "LR-2 · no loan linked yet" in visible_texts(history.table)
     assert history.filters.buttons[EventKind.LOST].text() == "Lost receipts (7)"
+    assert any(f"ID U Mya ({ID_NUMBER})" in text for text in visible_texts(history.table))  # behind the password
 
 
 def test_no_excel_file_has_an_id_number(shop, tmp_path):

@@ -1179,7 +1179,7 @@ class CounterScreen(QWidget):
         case = self.store.repo.get_lost_case(self.loan.lost_case)
         proof = case.proof
         text = s.OLD_RECEIPT_TEXT.format(
-            number=case.number, name=proof.id_name, id_number=proof.id_number, head=proof.village_head,
+            number=case.number, name=proof.id_name, id_number=s.hidden_id_number(proof.id_number), head=proof.village_head,
             village=proof.village, date=fd(proof.letter_date),
         )
         title = s.OLD_RECEIPT_TITLE.format(date=fd(self._closed_on() or self.loan.done_date))

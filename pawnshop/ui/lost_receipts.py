@@ -3,7 +3,8 @@ the first visit until the loan is redeemed with proof or the case is closed.
 
 Not behind the password: staff open cases, link the loan and record visits.
 Recording the proof, redeeming without the receipt and closing as not found ask
-for the password in place. Three pages: the list of cases, a new case with its
+for the password in place, and so does "Show full ID": until then ID numbers are
+partly hidden (12/KaMaYa(N)••••56). Three pages: the list of cases, a new case with its
 possible matches, and one case. The look follows design/mockup/lost_receipts.html.
 """
 from __future__ import annotations
@@ -12,7 +13,7 @@ import logging
 from datetime import date, timedelta
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QResizeEvent, QShowEvent
+from PySide6.QtGui import QHideEvent, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -286,6 +287,61 @@ def _visit_item(day: str, text: str) -> QWidget:
     return item
 
 
+class ShowFullId(QWidget):
+    """[Show full ID] under the proof. This tab has no password, so ID numbers are
+    partly hidden until someone types the password here."""
+
+    shown = Signal()
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+        self.button = button(s.SHOW_FULL_ID, icon="lock", icon_size=16)
+        layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.ask = QWidget()
+        ask = QVBoxLayout(self.ask)
+        ask.setContentsMargins(0, 0, 0, 0)
+        ask.setSpacing(12)
+        self.password = password_box()
+        ask.addWidget(_holder(field(s.PASSWORD, self.password), 320))
+        self.error = message("", "danger")
+        self.error.hide()
+        ask.addWidget(self.error)
+        buttons, self.cancel_button, self.yes_button = _two_buttons(s.CANCEL, s.SHOW_FULL_ID)
+        ask.addLayout(buttons)
+        layout.addWidget(self.ask)
+        self.button.clicked.connect(self.ask_password)
+        self.cancel_button.clicked.connect(self.reset)
+        self.yes_button.clicked.connect(self.check)
+        self.password.returnPressed.connect(self.check)
+        self.password.textEdited.connect(self.error.hide)
+        self.reset()
+
+    def reset(self) -> None:
+        self.password.clear()
+        self.error.hide()
+        self.ask.hide()
+        self.button.show()
+
+    def ask_password(self) -> None:
+        self.button.hide()
+        self.ask.show()
+        self.password.setFocus()
+
+    def check(self) -> None:
+        problem = password_problem(self.store, self.password.text(), s.PASSWORD_TO_SHOW_ID)
+        if problem:
+            set_message(self.error, problem, "danger")
+            self.password.clear()
+            self.password.setFocus()
+            return
+        self.reset()
+        self.shown.emit()
+
+
 # ------------------------------------------------------------ the screen
 
 
@@ -301,6 +357,7 @@ class LostReceiptsScreen(QWidget):
         self._candidates: list[Candidate] | None = None  # every loan, while New case is open
         self.case: LostCase | None = None  # the case on screen
         self.mode = IDLE  # what the case's right column shows
+        self.id_shown = False  # the full ID number, after the password; hidden again when the case or tab is left
         self.case_matches: list[MatchCard] = []
         self.redeem_total: int | None = None
 
@@ -749,6 +806,9 @@ class LostReceiptsScreen(QWidget):
         self.proof_rows = QVBoxLayout()
         self.proof_rows.setSpacing(0)
         self.proof_done.body.addLayout(self.proof_rows)
+        self.proof_show_id = ShowFullId(self.store)
+        self.proof_show_id.shown.connect(self._show_full_id)
+        self.proof_done.body.addWidget(self.proof_show_id)
         self.redeem_button = button(s.REDEEM_NO_RECEIPT, "primary", icon="lock")
         self.redeem_button.setProperty("variant", "tall")
         self.proof_done.body.addWidget(self.redeem_button, 0, Qt.AlignmentFlag.AlignLeft)
@@ -973,6 +1033,9 @@ class LostReceiptsScreen(QWidget):
         self.closed_rows = QVBoxLayout()
         self.closed_rows.setSpacing(0)
         self.closed_card.body.addLayout(self.closed_rows)
+        self.closed_show_id = ShowFullId(self.store)
+        self.closed_show_id.shown.connect(self._show_full_id)
+        self.closed_card.body.addWidget(self.closed_show_id)
         return self.closed_card
 
     # ------------------------------------------------------------ filling a case
@@ -981,6 +1044,7 @@ class LostReceiptsScreen(QWidget):
         """Show one case (from the list, after saving a new one, or from the Counter's red box)."""
         self.case = self.store.repo.get_lost_case(case_id)
         self._candidates = None
+        self._hide_full_id()
         self.visit_note.clear()
         self.visit_date.set_value(self.store.today() + timedelta(days=COME_BACK_DAYS))
         self.visit_error.hide()
@@ -1028,12 +1092,15 @@ class LostReceiptsScreen(QWidget):
 
         clear_layout(self.visits_layout)
         total = repo.get_transaction(case.transaction_id).total_paid if case.transaction_id else None
+        id_number = s.IdNumber.FULL if self.id_shown else s.IdNumber.HIDDEN
         for step in repo.lost_steps(case.id):
             code = repo.get_loan(step.loan_id).item_code if step.loan_id else None
-            text = s.step_text(step, case, code, total)
+            text = s.step_text(step, case, code, total, id_number)
             self.visits_layout.addWidget(_visit_item(s.stamp_day(step.at), text))
 
         self._fill_proof_rows(self.proof_rows)
+        for show_id in (self.proof_show_id, self.closed_show_id):
+            show_id.setVisible(case.proof is not None and not self.id_shown)
         title, text = s.closed_text(case, total) if not case.is_open else ("", "")
         self.closed_card.title.setText(title)
         self.closed_text.setText(text)
@@ -1068,7 +1135,8 @@ class LostReceiptsScreen(QWidget):
         proof = self.case.proof
         if proof is None:
             return
-        values = (proof.id_name, proof.id_number, proof.village_head, proof.village, fd(proof.letter_date), s.YES)
+        number = proof.id_number if self.id_shown else s.hidden_id_number(proof.id_number)
+        values = (proof.id_name, number, proof.village_head, proof.village, fd(proof.letter_date), s.YES)
         rows = list(zip(s.PROOF_ROWS, values))
         if proof.name_reason:
             rows.append((s.PROOF_REASON_ROW, proof.name_reason))
@@ -1077,6 +1145,15 @@ class LostReceiptsScreen(QWidget):
             row.set(value)
             row.value.setWordWrap(True)
             layout.addWidget(row)
+
+    def _show_full_id(self) -> None:
+        self.id_shown = True
+        self._fill_case()
+
+    def _hide_full_id(self) -> None:
+        self.id_shown = False
+        for show_id in (self.proof_show_id, self.closed_show_id):
+            show_id.reset()
 
     def _set_mode(self, mode: str) -> None:
         """The right column: the next step's card, a visit and Other, or one step's form."""
@@ -1288,3 +1365,10 @@ class LostReceiptsScreen(QWidget):
         super().showEvent(event)
         if not event.spontaneous():
             self._data_changed()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        """Another tab: the full ID number is hidden again, like a locked tab locks."""
+        super().hideEvent(event)
+        if not event.spontaneous() and self.id_shown:
+            self._hide_full_id()
+            self._fill_case()

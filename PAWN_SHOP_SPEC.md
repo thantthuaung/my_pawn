@@ -200,6 +200,7 @@ A customer who lost the paper receipt can't be served at the Counter. Staff open
 - **Not found (password):** closes a case that has no linked loan.
 - **History:** every step (opened, loan linked, visit, proof recorded, redeemed, closed) is its own row, of the type "Lost receipt". The redeem's own row (with the money) says "Without the receipt · case LR-12".
 - **ID numbers are never in an Excel export.**
+- **ID numbers on screens without a password** (the Counter and the Lost receipts tab) are partly hidden: the last number keeps only its last two digits, e.g. 12/KaMaYa(N)••••56. A case with proof has a "Show full ID" button that asks for the password; the full number then shows on that case until staff open another case or leave the tab. History (behind the password) shows it in full. The full number is always saved.
 - This replaces Admin's "Lost receipt" mark. Database migration 4 turns each loan marked lost into a closed case ("Marked lost in Admin") with its note and the time it was marked, and removes the two old columns. Nothing is blocked for those loans.
 
 ## 4. Test cases (must pass in `tests/test_calc.py`)

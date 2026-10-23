@@ -101,7 +101,7 @@ def event_lines(event: Event, day: date | None) -> list[str]:
         lines = [s.change_text(c.what, c.old_value, c.new_value) for c in event.changes]
         return lines + ([s.HISTORY_REASON.format(reason=event.reason)] if event.reason else [])
     if kind is EventKind.LOST:
-        return [s.lost_event_text(event)]
+        return [s.lost_event_text(event, s.IdNumber.FULL)]  # History is behind the password
     return [s.HISTORY_SAVED.format(loans=s.loans_count(len(event.loans)), amount=calc.format_ks(event.lent))]
 
 

@@ -6,8 +6,10 @@ The wording follows the approved mockups in design/mockup/.
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from enum import Enum
 
 from pawnshop import calc
 from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, RoundingDirection
@@ -1043,6 +1045,8 @@ PROOF_ROWS = (
     "Signed in the paper book",
 )
 PROOF_REASON_ROW = "Name differs because"
+SHOW_FULL_ID = "Show full ID"
+PASSWORD_TO_SHOW_ID = "Type the password to see the full ID number."
 REDEEM_NO_RECEIPT = "Redeem without receipt"
 VISIT_TITLE = "Record a visit"
 VISIT_HINT = "Write what happened today and when the customer should come back. No password needed."
@@ -1177,14 +1181,34 @@ def case_meta(case: LostCase, today: date) -> tuple[str, bool]:
     return CASE_META.format(opened=stamp_day(case.opened_at), state=state), case.due(today)
 
 
-def proof_id(case: LostCase, with_number: bool = True) -> str:
-    """U Mya (12/KaMaYa(N)123456), or only the name (Excel never has ID numbers)."""
+class IdNumber(Enum):
+    """How much of an ID number a text shows."""
+
+    FULL = "full"  # behind the password: History, or after "Show full ID"
+    HIDDEN = "hidden"  # the Counter and Lost receipts: 12/KaMaYa(N)••••56
+    NONE = "none"  # Excel never has ID numbers
+
+
+def hidden_id_number(number: str) -> str:
+    """12/KaMaYa(N)123456 → 12/KaMaYa(N)••••56: the last long number keeps only its
+    last two digits. An ID without one keeps only its last two characters."""
+    runs = [run.span() for run in re.finditer(r"\d{3,}", number)]
+    start, end = runs[-1] if runs else (0, len(number))
+    keep = max(end - 2, start)
+    return number[:start] + "•" * (keep - start) + number[keep:]
+
+
+def proof_id(case: LostCase, id_number: IdNumber = IdNumber.HIDDEN) -> str:
+    """U Mya (12/KaMaYa(N)••••56), with the full number, or only the name."""
     proof = case.proof
-    return f"{proof.id_name} ({proof.id_number})" if with_number else proof.id_name
+    if id_number is IdNumber.NONE:
+        return proof.id_name
+    number = proof.id_number if id_number is IdNumber.FULL else hidden_id_number(proof.id_number)
+    return f"{proof.id_name} ({number})"
 
 
 def step_text(
-    step: LostStep, case: LostCase, loan_code: str | None, total: int | None, with_id_number: bool = True
+    step: LostStep, case: LostCase, loan_code: str | None, total: int | None, id_number: IdNumber = IdNumber.HIDDEN
 ) -> str:
     """What happened at one step of a case (`total`: the money of a redeem without the receipt)."""
     kind = step.step
@@ -1200,7 +1224,7 @@ def step_text(
     if kind is CaseStep.PROOF:
         proof = case.proof
         text = STEP_PROOF.format(
-            id=proof_id(case, with_id_number), head=proof.village_head, village=proof.village,
+            id=proof_id(case, id_number), head=proof.village_head, village=proof.village,
             date=calc.format_date(proof.letter_date),
         )
         return text + (STEP_NAME_REASON.format(reason=proof.name_reason) if proof.name_reason else "")
@@ -1225,11 +1249,11 @@ def closed_text(case: LostCase, total: int | None) -> tuple[str, str]:
     return CASE_STATUS[case.status], CLOSED_MARKED.format(date=day)
 
 
-def lost_event_text(event: Event, with_id_number: bool = True) -> str:
+def lost_event_text(event: Event, id_number: IdNumber) -> str:
     """History: one step of a case. LR-12: Case opened. Remembers original amount 455,000. ..."""
     code = event.snapshot.item_code if event.snapshot else None
     total = event.transaction.total_paid if event.transaction else None
-    return f"{event.case.number}: {step_text(event.step, event.case, code, total, with_id_number)}"
+    return f"{event.case.number}: {step_text(event.step, event.case, code, total, id_number)}"
 
 
 def xl_case(loan: Loan) -> str | None:

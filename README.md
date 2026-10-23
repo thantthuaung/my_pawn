@@ -371,6 +371,11 @@ PAWN_SHOP_SPEC.md, section 3.10.
 found** (password) closes a case that has no loan. Every step is in History,
 and Excel files never contain ID numbers.
 
+ID numbers show partly hidden on the Counter and in this tab, e.g.
+12/KaMaYa(N)••••56. To see the whole number, press **Show full ID** under the
+proof and type the password. It hides again when you open another case or
+leave the tab. History, behind the password, shows it in full.
+
 Admin's old "Lost receipt" mark is gone: when the app is updated, each loan
 marked that way becomes a closed case ("Marked lost in Admin") with its note.
 

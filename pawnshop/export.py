@@ -297,7 +297,7 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
             line=calc.paper_line(t.new_start_date, t.new_amount),
         )
     elif event.kind is EventKind.LOST:
-        details = s.lost_event_text(event, with_id_number=False)  # never an ID number in Excel
+        details = s.lost_event_text(event, s.IdNumber.NONE)  # never an ID number in Excel
     elif event.case is not None:
         details = s.HISTORY_NO_RECEIPT.format(number=event.case.number)
     else:
