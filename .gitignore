@@ -13,6 +13,12 @@ __pycache__/
 backups/
 *.log
 
+# Other shop data, in case it is saved in this folder: Excel exports,
+# Night entry's unsaved list, and zips made for the shop PC
+*.xlsx
+pawnshop_night_draft*.json
+*.zip
+
 # PyInstaller output
 build/
 dist/

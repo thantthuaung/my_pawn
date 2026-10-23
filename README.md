@@ -14,16 +14,17 @@ records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 2. [Set up for development (Mac or Windows)](#set-up-for-development-mac-or-windows)
 3. [Run the app](#run-the-app)
 4. [Run the tests](#run-the-tests)
-5. [Build the Windows app on the shop PC](#build-the-windows-app-on-the-shop-pc)
-6. [The password](#the-password)
-7. [Backups and restore](#backups-and-restore)
-8. [The first day: old loans stay on paper](#the-first-day-old-loans-stay-on-paper)
-9. [Reports and Excel](#reports-and-excel)
-   - [History](#history)
-10. [Where the data lives](#where-the-data-lives)
-11. [Sample data](#sample-data)
-12. [Fonts](#fonts)
-13. [Troubleshooting](#troubleshooting)
+5. [The code on GitHub](#the-code-on-github)
+6. [Build the Windows app on the shop PC](#build-the-windows-app-on-the-shop-pc)
+7. [The password](#the-password)
+8. [Backups and restore](#backups-and-restore)
+9. [The first day: old loans stay on paper](#the-first-day-old-loans-stay-on-paper)
+10. [Reports and Excel](#reports-and-excel)
+    - [History](#history)
+11. [Where the data lives](#where-the-data-lives)
+12. [Sample data](#sample-data)
+13. [Fonts](#fonts)
+14. [Troubleshooting](#troubleshooting)
 
 ## The screens
 
@@ -106,11 +107,37 @@ With the real database: the same command without `--sample`.
 The screen tests draw the windows off screen, so no window opens. The tests
 never touch the real data: see [Where the data lives](#where-the-data-lives).
 
+## The code on GitHub
+
+The code is backed up in a private repository,
+<https://github.com/thantthuaung/my_pawn> (branch `main`). Only committed files
+go there: `.gitignore` keeps out `venv`, databases, backups, logs, Excel files
+and screenshots, so no shop data is ever sent. The shop PC doesn't use GitHub;
+it still gets the zip (step 2 below).
+
+To send new commits, in Terminal in this folder:
+
+```
+git push
+```
+
+Then open the GitHub page: the newest commit is at the top. Never add
+`--force`, which can delete history on GitHub.
+
+If it asks for a login, the username is `thantthuaung` and the password is a
+**token**, not your GitHub password. To make one: GitHub → your picture →
+**Settings** → **Developer settings** → **Personal access tokens** →
+**Fine-grained tokens** → **Generate new token**. Repository access: **Only
+select repositories** → `my_pawn`. Permissions: **Contents** → **Read and
+write**. Generate, copy it, and paste it as the password. The Mac's Keychain
+remembers it.
+
 ## Build the Windows app on the shop PC
 
 The Windows app (`PawnShop.exe`) must be built **on Windows**; it can't be
 built on the Mac. This takes about 20 minutes the first time. You need the
-shop PC, an internet connection for step 1 and 4, and a USB stick.
+shop PC, an internet connection for step 1 and 4, and a USB stick. The short
+version, to tick off at the PC: [WINDOWS_CHECKLIST.md](WINDOWS_CHECKLIST.md).
 
 ### 1. Install Python 3.12
 
@@ -133,10 +160,10 @@ On the Mac, commit your work first, then make a zip of the committed files
 (it leaves out `venv`, databases and screenshots, which must not be copied):
 
 ```
-git archive --format=zip --prefix=shwe-tha-min/ -o ~/Desktop/shwe-tha-min.zip HEAD
+git archive --format=zip --prefix=shwe-tha-min/ -o ~/Downloads/shwe-tha-min.zip HEAD
 ```
 
-Copy `shwe-tha-min.zip` to a USB stick, plug it into the shop PC, and:
+Copy `shwe-tha-min.zip` from Downloads to a USB stick, plug it into the shop PC, and:
 
 1. Make the folder `C:\PawnShop` (File Explorer → This PC → Local Disk (C:) →
    New folder).
