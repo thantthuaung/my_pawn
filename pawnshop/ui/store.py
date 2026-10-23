@@ -29,9 +29,9 @@ class Store(QObject):
         self.db_path = db_path
         self._today = today
         self._last_day = today()
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self.check_day)
-        self._timer.start(30_000)
+        self.day_timer = QTimer(self)  # looks at the PC clock every 30 seconds
+        self.day_timer.timeout.connect(self.check_day)
+        self.day_timer.start(30_000)
 
     def today(self) -> date:
         return self._today()
