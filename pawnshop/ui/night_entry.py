@@ -387,7 +387,10 @@ class NightEntryScreen(QWidget):
         return len(self.entries)
 
     def showEvent(self, event: QShowEvent) -> None:
-        """Opening Night entry: the cursor waits in the item code (the date is usually today)."""
+        """Opening Night entry: the cursor waits in the item code. With nothing in the list,
+        the date starts at today again (the app may have been open since an earlier day)."""
         super().showEvent(event)
         if not event.spontaneous():
+            if not self.entries:
+                self.date_input.set_value(self.store.today())
             self.code_input.setFocus()

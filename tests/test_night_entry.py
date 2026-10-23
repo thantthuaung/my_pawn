@@ -248,6 +248,22 @@ def test_the_date_warning_follows_the_clock(shop):
     assert night.date_warning.isVisible()
 
 
+def test_opening_with_an_empty_list_starts_the_date_at_today(shop):
+    night = open_night_entry(shop)
+    night.date_input.set_value(date(2026, 10, 12))
+    shop.window.tab_bar.setCurrentIndex(0)
+    shop.set_today(TODAY + timedelta(days=1))  # the app stays open into the next day
+    night = open_night_entry(shop)
+    assert night.date_input.value() == TODAY + timedelta(days=1)
+    assert not night.date_warning.isVisible()
+    night.date_input.set_value(TODAY)  # last night's receipts, typed in after midnight
+    type_loan(night)
+    shop.window.tab_bar.setCurrentIndex(0)
+    night = open_night_entry(shop)
+    assert night.date_input.value() == TODAY  # loans in the list: the date stays
+    assert [entry.pawn_date for entry in night.entries] == [TODAY]
+
+
 def test_the_list_is_kept_in_a_file_until_it_is_saved(shop):
     night = open_night_entry(shop)
     assert not shop.draft_path.exists()
