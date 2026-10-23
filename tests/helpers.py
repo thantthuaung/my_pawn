@@ -52,7 +52,8 @@ class Shop:
         self.conn.close()
 
     def open_tab(self, index, password=PASSWORD):
-        """Click a tab and, for Night entry, Reports, Admin and History, type the password."""
+        """Click a tab and, for Night entry, Reports, Admin and History, type the password.
+        Returns the tab's screen (Lost receipts has no lock page in front of it)."""
         self.window.tab_bar.setCurrentIndex(index)
         self.window.activateWindow()
         self.settle()
@@ -62,7 +63,7 @@ class Shop:
             gate.lock_page.unlock_button.click()
             self.settle()
             return gate.screen
-        return getattr(gate, "screen", gate)
+        return gate.screen if hasattr(gate, "lock_page") else gate
 
     def add_loan(self, pawn_date, amount, code="B-14", name="U Aung Kyaw"):
         [loan] = self.repo.add_loans(

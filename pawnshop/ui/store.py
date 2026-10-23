@@ -13,12 +13,13 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from pawnshop import backup
-from pawnshop.repo import ActionResult, Loan, NewLoan, Repo, WriteJob
+from pawnshop.repo import ActionResult, CaseStatus, Loan, LostCase, NewLoan, NewLostCase, Proof, Repo, WriteJob
 
 
 class Store(QObject):
     jobs_changed = Signal()
     loans_changed = Signal()
+    lost_changed = Signal()  # a lost-receipt case was opened or moved on
     day_changed = Signal()  # the PC clock passed midnight
     restored = Signal()  # every record was replaced from a backup
 
@@ -94,10 +95,6 @@ class Store(QObject):
         self.jobs_changed.emit()  # the name or code on a receipt card may have changed
         return changed
 
-    def mark_lost_receipt(self, loan_id: int, note: str) -> None:
-        self.repo.mark_lost_receipt(loan_id, note)
-        self.loans_changed.emit()
-
     def forfeit_loans(self, loan_ids: Iterable[int]) -> int:
         count = self.repo.forfeit_loans(loan_ids, today=self.today())
         self.loans_changed.emit()
@@ -113,6 +110,47 @@ class Store(QObject):
         changed = self.repo.set_rates(rate_low, rate_high, threshold, reason)
         self.loans_changed.emit()  # Night entry's rate chip
         return changed
+
+    # -------------------------------------------------------- lost receipts
+    # A case that links, frees or closes a loan changes it too (its chip, the
+    # Counter's block), so those send loans_changed as well.
+
+    def open_lost_case(self, new: NewLostCase) -> LostCase:
+        case = self.repo.open_lost_case(new, today=self.today())
+        self._lost_changed(loan=case.loan_id is not None)
+        return case
+
+    def link_lost_case(self, case_id: int, loan_id: int) -> LostCase:
+        case = self.repo.link_lost_case(case_id, loan_id)
+        self._lost_changed(loan=True)
+        return case
+
+    def add_lost_visit(self, case_id: int, note: str, come_back_on: date) -> LostCase:
+        case = self.repo.add_lost_visit(case_id, note, come_back_on, today=self.today())
+        self._lost_changed(loan=False)
+        return case
+
+    def record_lost_proof(self, case_id: int, proof: Proof) -> LostCase:
+        case = self.repo.record_lost_proof(case_id, proof, today=self.today())
+        self._lost_changed(loan=True)
+        return case
+
+    def redeem_without_receipt(self, case_id: int, *, expected_total: int) -> ActionResult:
+        result = self.repo.redeem_without_receipt(case_id, today=self.today(), expected_total=expected_total)
+        self._lost_changed(loan=True)
+        if result.closed_jobs:
+            self.jobs_changed.emit()
+        return result
+
+    def close_lost_case(self, case_id: int, outcome: CaseStatus) -> LostCase:
+        case = self.repo.close_lost_case(case_id, outcome)
+        self._lost_changed(loan=case.loan_id is not None)
+        return case
+
+    def _lost_changed(self, loan: bool) -> None:
+        self.lost_changed.emit()
+        if loan:
+            self.loans_changed.emit()
 
     # -------------------------------------------------------------- backups
 
@@ -138,4 +176,5 @@ class Store(QObject):
         self.restored.emit()
         self.loans_changed.emit()
         self.jobs_changed.emit()
+        self.lost_changed.emit()
         return before

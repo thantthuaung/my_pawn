@@ -43,6 +43,7 @@ Reports</a>
 <a href="Admin.dc.html" aria-current="page" style="height: 44px; padding: 0 18px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 8px">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
 Admin</a>
+<a href="LostReceipts.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">Lost receipts <span style="min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: #7A3A05; color: #FFFFFF; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">2</span></a>
 </nav>
 <div style="display: flex; align-items: center; gap: 12px">
 <span style="font-size: 15px; color: #3B4453; font-weight: 500">Wed 21 Oct 2026</span>
@@ -370,7 +371,7 @@ class Component extends DCLogic {
       backupDone: false,
       log: [
         { when: '21 Oct 2026 · 9:15 PM', loan: 'C-07 · Daw Hnin Wai', what: 'Address', change: '56 Bogyoke Rd → 56 Bogyoke Road, Pabedan', reason: 'Typed short at night entry', fresh: false },
-        { when: '19 Oct 2026 · 8:40 PM', loan: 'A-27 · Daw Thin Thin', what: 'Receipt lost', change: 'No → Yes', reason: 'Matched name, address and item in the book', fresh: false },
+        { when: '19 Oct 2026 · 8:40 PM', loan: 'B-03 · U Min Min', what: 'Pawn date', change: '11 Oct 2026 → 12 Oct 2026', reason: 'Typed wrong at night entry', fresh: false },
         { when: '18 Oct 2026 · 7:05 PM', loan: 'A-02 · U Hla Maung', what: 'Status', change: 'Active → Forfeited', reason: 'Past the 1-year date', fresh: false },
         { when: '15 Oct 2026 · 8:20 PM', loan: 'B-09 · Ma Nwe Ni', what: 'Current amount', change: '400,000 → 350,000', reason: 'Partial payment typed wrong at the counter', fresh: false }
       ]
@@ -410,7 +411,6 @@ class Component extends DCLogic {
 
     const TABS = [
       { key: 'edit', label: 'Edit a loan', desc: 'Fix any detail' },
-      { key: 'lost', label: 'Lost receipt', desc: 'Mark it and add a note' },
       { key: 'forfeit', label: 'Forfeit items', desc: 'Past the 1-year date', badge: forfeitLeft },
       { key: 'rates', label: 'Rates', desc: 'For new loans' },
       { key: 'backup', label: 'Backup', desc: 'Save or restore records' },

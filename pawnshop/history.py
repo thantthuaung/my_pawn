@@ -4,7 +4,7 @@ loan's whole story across all days. Only reads the database.
 Names, item codes and first lines are as they were at the time, so a later
 Admin edit does not change the past: money transactions keep a snapshot (db
 migration 3), a receipt given back uses its transaction's, and Admin changes
-are worked back from the change log.
+and lost-receipt steps are worked back from the change log.
 
 No Qt here.
 """
@@ -17,7 +17,19 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
-from pawnshop.repo import Repo, Snapshot, Transaction, TxType, transaction_from_row
+from pawnshop.repo import (
+    CaseStep,
+    LostCase,
+    LostStep,
+    Repo,
+    Snapshot,
+    Transaction,
+    TxType,
+    case_number,
+    lost_case_from_row,
+    lost_step_from_row,
+    transaction_from_row,
+)
 
 
 class EventKind(StrEnum):
@@ -29,12 +41,13 @@ class EventKind(StrEnum):
     GIVEN_BACK = "given_back"
     FORFEIT = "forfeit"
     ADMIN = "admin"
+    LOST = "lost"  # one step of a lost-receipt case
 
 
 # The kinds in a day's history, in the order of the filter buttons.
 DAY_KINDS = (
     EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL, EventKind.GIVEN_BACK,
-    EventKind.NIGHT_ENTRY, EventKind.FORFEIT, EventKind.ADMIN,
+    EventKind.NIGHT_ENTRY, EventKind.FORFEIT, EventKind.ADMIN, EventKind.LOST,
 )
 _TRANSACTION_KINDS = {
     TxType.PAWN: EventKind.PAWN,
@@ -44,10 +57,11 @@ _TRANSACTION_KINDS = {
     TxType.FORFEIT: EventKind.FORFEIT,
 }
 _SNAPSHOT_FIELDS = ("customer_name", "address", "item_code", "pawn_date", "original_amount")
-# Events saved in the same second: the pawn first, then money, receipts back, Admin.
+# Events saved in the same second: the pawn first, then money, receipts back, Admin, lost receipts.
 _SAME_SECOND_ORDER = {
     EventKind.PAWN: 0, EventKind.NIGHT_ENTRY: 0, EventKind.REDEEM: 1, EventKind.RENEW: 1,
     EventKind.PARTIAL: 1, EventKind.FORFEIT: 1, EventKind.GIVEN_BACK: 2, EventKind.ADMIN: 3,
+    EventKind.LOST: 4,
 }
 
 
@@ -79,6 +93,8 @@ class Event:
     loans: tuple[Event, ...] = ()  # NIGHT_ENTRY: a PAWN event for each loan saved together
     changes: tuple[Change, ...] = ()  # ADMIN
     reason: str | None = None  # ADMIN and FORFEIT
+    case: LostCase | None = None  # LOST; and REDEEM, when redeemed without the receipt
+    step: LostStep | None = None  # LOST
 
     @property
     def lent(self) -> int:
@@ -88,12 +104,17 @@ class Event:
         return sum(loan.lent for loan in self.loans)
 
     def matches(self, text: str) -> bool:
-        """Its customer's name or item code contains `text` (any of the loans, for a Night entry save)."""
+        """Its customer's name or item code contains `text` (any of the loans, for a Night
+        entry save; for a lost receipt also the name the customer gave, or the case number)."""
         needle = _folded(text)
         if not needle:
             return True
         if self.kind is EventKind.NIGHT_ENTRY:
             return any(loan.matches(text) for loan in self.loans)
+        if self.kind is EventKind.LOST and (
+            needle in _folded(self.case.customer_name) or needle in _folded(self.case.number)
+        ):
+            return True
         return self.snapshot is not None and (
             needle in _folded(self.snapshot.customer_name) or needle in _folded(self.snapshot.item_code)
         )
@@ -129,6 +150,7 @@ def day_events(repo: Repo, day: date) -> list[Event]:
     events += _night_entry_saves(_transaction_events(conn, "t.type = 'pawn' AND date(t.created_at) = ?", (key,)))
     events += _given_back_events(conn, "date(w.given_back_at) = ?", (key,))
     events += _admin_events(conn, "date(a.at) = ?", (key,))
+    events += _lost_events(conn, "date(s.at) = ?", (key,))
     return _in_time_order(events)
 
 
@@ -185,15 +207,24 @@ def _days_matching(repo: Repo, text: str) -> list[date]:
     for row in conn.execute("SELECT loan_id, at FROM audit_log WHERE loan_id IS NOT NULL"):
         if row["loan_id"] in loans:
             days.add(row["at"][:10])
+    # Lost-receipt steps: by the name the customer gave, the case number, or the case's loan.
+    for row in conn.execute(
+        "SELECT s.at, s.step, s.loan_id, c.id, c.customer_name FROM lost_case_steps s"
+        " JOIN lost_cases c ON c.id = s.case_id"
+    ):
+        if row["step"] != CaseStep.MARKED and (hit(row["customer_name"], case_number(row["id"])) or row["loan_id"] in loans):
+            days.add(row["at"][:10])
     return sorted((date.fromisoformat(day) for day in days), reverse=True)
 
 
 def loan_events(repo: Repo, loan_id: int) -> list[Event]:
-    """One loan's whole story, oldest first: pawned, every payment, receipts given back, Admin changes."""
+    """One loan's whole story, oldest first: pawned, every payment, receipts given back,
+    Admin changes, and every step of a lost-receipt case for it."""
     conn = repo.conn
     events = _transaction_events(conn, "t.loan_id = ?", (loan_id,))
     events += _given_back_events(conn, "w.loan_id = ?", (loan_id,))
     events += _admin_events(conn, "a.loan_id = ?", (loan_id,))
+    events += _lost_events(conn, "c.loan_id = ?", (loan_id,))
     return _in_time_order(events)
 
 
@@ -204,7 +235,8 @@ def _in_time_order(events: list[Event]) -> list[Event]:
 def _transaction_events(conn: sqlite3.Connection, where: str, params: tuple) -> list[Event]:
     rows = conn.execute(
         f"""
-        SELECT t.*, w.job_date, w.job_number
+        SELECT t.*, w.job_date, w.job_number,
+               (SELECT c.id FROM lost_cases c WHERE c.transaction_id = t.id) AS lost_case_id
         FROM transactions t LEFT JOIN write_jobs w ON w.transaction_id = t.id
         WHERE {where} ORDER BY t.id
         """,
@@ -222,6 +254,45 @@ def _transaction_events(conn: sqlite3.Connection, where: str, params: tuple) -> 
                 transaction=tx,
                 receipt=_receipt(row),
                 reason=tx.note if tx.type is TxType.FORFEIT else None,
+                case=_lost_case(conn, row["lost_case_id"]) if row["lost_case_id"] else None,
+            )
+        )
+    return events
+
+
+def _lost_case(conn: sqlite3.Connection, case_id: int) -> LostCase:
+    return lost_case_from_row(conn.execute("SELECT * FROM lost_cases WHERE id = ?", (case_id,)).fetchone())
+
+
+def _lost_events(conn: sqlite3.Connection, where: str, params: tuple) -> list[Event]:
+    """Each step of a lost-receipt case. Not the "marked" steps of the cases made from
+    Admin's old Receipt lost marks: the change log has those already (an Admin event)."""
+    rows = conn.execute(
+        f"""
+        SELECT s.* FROM lost_case_steps s JOIN lost_cases c ON c.id = s.case_id
+        WHERE s.step != 'marked' AND {where} ORDER BY s.id
+        """,
+        params,
+    ).fetchall()
+    cases: dict[int, LostCase] = {}
+    events = []
+    for row in rows:
+        step = lost_step_from_row(row)
+        case = cases.get(step.case_id) or cases.setdefault(step.case_id, _lost_case(conn, step.case_id))
+        redeem = None
+        if step.step is CaseStep.REDEEMED and case.transaction_id is not None:
+            redeem = transaction_from_row(
+                conn.execute("SELECT * FROM transactions WHERE id = ?", (case.transaction_id,)).fetchone()
+            )
+        events.append(
+            Event(
+                at=_moment(step.at),
+                kind=EventKind.LOST,
+                loan_id=step.loan_id,
+                snapshot=_loan_as_of(conn, step.loan_id, step.at),
+                transaction=redeem,
+                case=case,
+                step=step,
             )
         )
     return events

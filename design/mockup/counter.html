@@ -43,6 +43,7 @@ Reports</a>
 <a href="Admin.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
 Admin</a>
+<a href="LostReceipts.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">Lost receipts <span style="min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: #7A3A05; color: #FFFFFF; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">2</span></a>
 </nav>
 <div style="font-size: 15px; color: #3B4453; font-weight: 500">{{todayLong}}</div>
 </div>
@@ -237,6 +238,30 @@ Waiting for the boss to write</span>
 <div style="display: flex; flex-direction: column; gap: 4px">
 <strong style="font-size: 18px">{{sel.doneText}}</strong>
 <span style="font-size: 16px; color: #3B4453">Nothing to collect. If the customer has this receipt in hand, check you picked the right name.</span>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{showLostBlock}}" hint-placeholder-val="{{ false }}">
+<section role="alert" style="background: #FEF3F2; border: 2px solid #B42318; border-radius: 16px; padding: 24px; display: flex; gap: 16px; align-items: flex-start">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+<strong style="font-size: 20px; color: #912018">{{sel.lostTitle}}</strong>
+<span style="font-size: 16px; color: #6E1A13">{{sel.lostText}}</span>
+<span style="font-size: 16px; font-weight: 700; color: #912018">Don't collect money. Keep the receipt and call the boss.</span>
+<a href="LostReceipts.dc.html" style="align-self: flex-start; margin-top: 4px; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #B42318; background: #FFFFFF; color: #B42318; font-size: 15px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center">Open case {{sel.lostCaseId}}</a>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{showOldReceipt}}" hint-placeholder-val="{{ false }}">
+<section role="alert" style="background: #FEF3F2; border: 2px solid #B42318; border-radius: 16px; padding: 24px; display: flex; gap: 16px; align-items: flex-start">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+<strong style="font-size: 20px; color: #912018">{{sel.oldTitle}}</strong>
+<span style="font-size: 16px; color: #6E1A13">{{sel.oldText}}</span>
+<span style="font-size: 16px; font-weight: 700; color: #912018">This receipt is no longer valid. Keep it and tell the boss.</span>
+<a href="LostReceipts.dc.html" style="align-self: flex-start; margin-top: 4px; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #B42318; background: #FFFFFF; color: #B42318; font-size: 15px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center">Open case {{sel.oldCaseId}}</a>
 </div>
 </section>
 </sc-if>
@@ -450,7 +475,7 @@ class Component extends DCLogic {
       dateText: '10 Sep 2026',
       amountText: '455,000',
       query: { date: '10 Sep 2026', amount: '455,000' },
-      selectedId: props.startLoan === 'B' ? 'B' : 'A',
+      selectedId: ['A', 'B', 'C', 'D'].indexOf(props.startLoan) >= 0 ? props.startLoan : 'A',
       action: acts.indexOf(props.startAction) >= 0 ? props.startAction : 'renew',
       renewPick: sm > 0 ? sm : 'all',
       payOff: { A: '200,000', B: '100,000' },
@@ -483,10 +508,18 @@ class Component extends DCLogic {
           item: 'Gold ring', weight: '3 pè 2 yway', code: 'A-22', status: 'done',
           origAmount: 455000, currentAmount: 455000, start: [2026, 8, 10], closed: [2026, 9, 2],
           doneText: 'Redeemed on 2 Oct 2026 · paid 468,500 Ks',
+          lostCase: { id: 'LR-9', date: '2 Oct 2026', idName: 'Ko Zaw Lin', idNumber: '12/LaMaNa(N)045678', head: 'U Aung Myint', village: 'Ward 3, Latha', letterDate: '30 Sep 2026' },
           history: [
             { d: [2026, 8, 10], amt: 455000, label: 'Pawned' },
-            { d: [2026, 9, 2], amt: 0, label: 'Redeemed · paid 468,500' }
+            { d: [2026, 9, 2], amt: 0, label: 'Redeemed without receipt (LR-9) · paid 468,500' }
           ]
+        },
+        {
+          id: 'D', name: 'U Mya', address: '34 Pyay Road, Kamayut',
+          item: 'Gold necklace', weight: '1 kyattha', code: 'B-19', status: 'active',
+          origAmount: 455000, currentAmount: 455000, start: [2026, 8, 10],
+          lostOpen: { id: 'LR-12', reported: '7 Oct 2026', name: 'U Mya' },
+          history: [ { d: [2026, 8, 10], amt: 455000, label: 'Pawned' } ]
         }
       ]
     };
@@ -558,7 +591,8 @@ class Component extends DCLogic {
     };
     const hasPending = (l) => l.history.some((h) => h.pending);
     const chipOf = (l) => {
-      if (l.status === 'done') return { chip: 'Done', bg: '#ECEEF1', fg: '#3B4453' };
+      if (l.lostOpen) return { chip: 'Receipt reported lost', bg: '#FEF3F2', fg: '#912018' };
+      if (l.status === 'done') return { chip: l.lostCase ? 'Done · no receipt' : 'Done', bg: '#ECEEF1', fg: '#3B4453' };
       if (hasPending(l)) return { chip: 'Receipt with boss', bg: '#FDF1E3', fg: '#7A3A05' };
       return { chip: 'Active', bg: '#E3ECFB', fg: '#1B4AA8' };
     };
@@ -604,7 +638,8 @@ class Component extends DCLogic {
     let sel = {
       name: '', address: '', desc: '', code: '', chip: '', chipBg: '#ECEEF1', chipFg: '#3B4453',
       forfeitText: '', origText: '', currentText: '', rateText: '', bandText: '', startText: '',
-      checkHint: '', history: [], spanText: '', chargedText: '', why: '', doneText: ''
+      checkHint: '', history: [], spanText: '', chargedText: '', why: '', doneText: '',
+      lostTitle: '', lostText: '', lostCaseId: '', oldTitle: '', oldText: '', oldCaseId: ''
     };
     let v = {
       totalText: '0', afterText: '', collectLabel: '', collectDisabled: true,
@@ -666,7 +701,13 @@ class Component extends DCLogic {
         spanText: spanOf(c),
         chargedText: plural(c.charged),
         why: c.why,
-        doneText: L.doneText || ''
+        doneText: L.doneText || '',
+        lostTitle: 'This receipt was reported lost',
+        lostText: L.lostOpen ? 'Reported lost on ' + L.lostOpen.reported + ' by ' + L.lostOpen.name + ' (case ' + L.lostOpen.id + '). The case is still open, so this receipt can\'t be used at the counter.' : '',
+        lostCaseId: L.lostOpen ? L.lostOpen.id : '',
+        oldTitle: L.lostCase ? 'Redeemed without the receipt on ' + L.lostCase.date : '',
+        oldText: L.lostCase ? 'Case ' + L.lostCase.id + ' · ID: ' + L.lostCase.idName + ', ' + L.lostCase.idNumber + ' · Village head letter from ' + L.lostCase.head + ', ' + L.lostCase.village + ', dated ' + L.lostCase.letterDate + ' · Signed in the paper book.' : '',
+        oldCaseId: L.lostCase ? L.lostCase.id : ''
       };
 
       const opts = [];
@@ -864,8 +905,10 @@ class Component extends DCLogic {
 
       noSel: !hasSel,
       hasSel: hasSel,
-      showSelDone: hasSel && L.status === 'done' && !inDone,
-      showCollect: hasSel && L.status === 'active' && !inDone,
+      showSelDone: hasSel && L.status === 'done' && !L.lostCase && !inDone,
+      showOldReceipt: hasSel && L.status === 'done' && !!L.lostCase && !inDone,
+      showLostBlock: hasSel && L.status === 'active' && !!L.lostOpen && !inDone,
+      showCollect: hasSel && L.status === 'active' && !L.lostOpen && !inDone,
       sel: sel,
       segRedeem: seg('redeem'),
       segRenew: seg('renew'),

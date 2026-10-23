@@ -154,12 +154,102 @@ def _v3_transaction_snapshots(conn: sqlite3.Connection) -> None:
         )
 
 
+def _v4_lost_receipt_cases(conn: sqlite3.Connection) -> None:
+    # The Lost receipts tab (spec 3.10): a case follows a customer who lost the
+    # receipt, from the first visit to the end. The case number (LR-1, LR-2, ...)
+    # is the id, and AUTOINCREMENT never gives a number twice. Its steps are never
+    # changed or deleted, like the change log. Loans marked "Receipt lost" in Admin
+    # before this become closed cases, and their two columns go.
+    statements = [
+        """
+        CREATE TABLE lost_cases (
+            id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+            opened_at            TEXT    NOT NULL,
+            customer_name        TEXT    NOT NULL,
+            address              TEXT    NOT NULL,
+            phone                TEXT,
+            told_original_date   TEXT,
+            told_original_amount INTEGER,
+            told_renew_date      TEXT,
+            told_new_amount      INTEGER,
+            come_back_on         TEXT,
+            loan_id              INTEGER REFERENCES loans (id),
+            status               TEXT    NOT NULL CHECK (status IN (
+                                     'searching', 'found', 'proof',
+                                     'redeemed', 'receipt_found', 'not_found', 'marked')),
+            proof_id_name        TEXT,
+            proof_id_number      TEXT,
+            proof_village_head   TEXT,
+            proof_village        TEXT,
+            proof_letter_date    TEXT,
+            proof_signed         INTEGER CHECK (proof_signed IN (0, 1)),
+            proof_name_reason    TEXT,
+            transaction_id       INTEGER REFERENCES transactions (id),
+            closed_at            TEXT
+        )
+        """,
+        # A loan is in at most one open case (the Counter blocks its receipt).
+        """
+        CREATE UNIQUE INDEX uq_lost_cases_open_loan
+            ON lost_cases (loan_id) WHERE status IN ('found', 'proof')
+        """,
+        "CREATE INDEX idx_lost_cases_loan ON lost_cases (loan_id)",
+        """
+        CREATE TABLE lost_case_steps (
+            id           INTEGER PRIMARY KEY,
+            case_id      INTEGER NOT NULL REFERENCES lost_cases (id),
+            at           TEXT    NOT NULL,
+            step         TEXT    NOT NULL CHECK (step IN (
+                             'opened', 'linked', 'visit', 'proof',
+                             'redeemed', 'receipt_found', 'not_found', 'marked')),
+            note         TEXT,
+            come_back_on TEXT,
+            loan_id      INTEGER REFERENCES loans (id)
+        )
+        """,
+        "CREATE INDEX idx_lost_case_steps_case ON lost_case_steps (case_id)",
+        """
+        CREATE TRIGGER lost_case_steps_no_update BEFORE UPDATE ON lost_case_steps
+        BEGIN SELECT RAISE(ABORT, 'lost_case_steps rows cannot be changed'); END
+        """,
+        """
+        CREATE TRIGGER lost_case_steps_no_delete BEFORE DELETE ON lost_case_steps
+        BEGIN SELECT RAISE(ABORT, 'lost_case_steps rows cannot be deleted'); END
+        """,
+    ]
+    for statement in statements:
+        conn.execute(statement)
+    marked = conn.execute(
+        "SELECT id, customer_name, address, lost_receipt_note, updated_at FROM loans"
+        " WHERE lost_receipt = 1 ORDER BY id"
+    ).fetchall()
+    for loan in marked:
+        logged = conn.execute(  # when it was marked, from the change log
+            "SELECT at FROM audit_log WHERE loan_id = ? AND what = 'lost_receipt' AND new_value = '1'"
+            " ORDER BY id DESC LIMIT 1",
+            (loan["id"],),
+        ).fetchone()
+        at = logged["at"] if logged else loan["updated_at"]
+        case_id = conn.execute(
+            "INSERT INTO lost_cases (opened_at, customer_name, address, loan_id, status, closed_at)"
+            " VALUES (?, ?, ?, ?, 'marked', ?)",
+            (at, loan["customer_name"], loan["address"], loan["id"], at),
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO lost_case_steps (case_id, at, step, note, loan_id) VALUES (?, ?, 'marked', ?, ?)",
+            (case_id, at, loan["lost_receipt_note"], loan["id"]),
+        )
+    conn.execute("ALTER TABLE loans DROP COLUMN lost_receipt")
+    conn.execute("ALTER TABLE loans DROP COLUMN lost_receipt_note")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1_initial_schema,
     _v2_write_job_close_reason,
     _v3_transaction_snapshots,
+    _v4_lost_receipt_cases,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

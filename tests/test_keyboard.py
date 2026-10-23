@@ -164,7 +164,7 @@ def test_admin_forfeit_with_the_keyboard_only(shop):
     unlock_with_keys(shop, Qt.Key.Key_4)
     admin = shop.window.admin
     tab_to(shop, admin.menu["edit"])  # the menu is one Tab stop: the chosen item
-    press(shop, Qt.Key.Key_Down, times=2)  # Edit a loan → Lost receipt → Forfeit items
+    press(shop, Qt.Key.Key_Down)  # Edit a loan → Forfeit items
     assert admin.forfeit.isVisible()
     press(shop, Qt.Key.Key_Tab)  # straight from the menu to the first item
     assert focus(shop) is admin.forfeit.rows[0]

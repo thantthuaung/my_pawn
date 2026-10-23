@@ -291,6 +291,7 @@ class Chip(QLabel):
         "active": "#E3ECFB", "info": "#E3ECFB", "done": "#ECEEF1", "neutral": "#ECEEF1",
         "warning": "#FDF1E3", "partial": "#FDF1E3", "sample": "#FDF1E3", "renew": "#EDE7F8",
         "success": "#EAF5EF", "danger": "#FEF3F2",
+        "tabBadge": "#7A3A05", "tabBadgeOn": "#FFFFFF",  # Lost receipts' count, on its tab and on the chosen tab
     }
     BORDERS = {"sample": "#F0C99A"}
 

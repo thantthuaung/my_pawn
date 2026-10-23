@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from pawnshop import db
-from pawnshop.repo import Repo, Status
+from pawnshop.repo import CaseStatus, Repo, Status
 from scripts import seed_sample_data as seed_script
 
 TODAY = date(2026, 10, 21)
@@ -20,7 +20,9 @@ def test_seed_builds_every_screen_state(tmp_path):
     loans = repo.all_loans()
     assert {loan.status for loan in loans} == {Status.ACTIVE, Status.DONE, Status.FORFEITED}
     assert any(loan.current_start_date > TODAY for loan in loans)  # paid ahead
-    assert any(loan.lost_receipt for loan in loans)
+    assert {case.status for case in repo.lost_cases()} == set(CaseStatus) - {CaseStatus.MARKED}
+    assert len(repo.lost_cases_due(TODAY)) == 2  # like the mockup's badge
+    assert any(loan.reported_lost for loan in loans) and any(loan.redeemed_without_receipt for loan in loans)
     assert any(loan.current_rate == Decimal("2.5") for loan in loans)
 
     jobs = repo.open_write_jobs()

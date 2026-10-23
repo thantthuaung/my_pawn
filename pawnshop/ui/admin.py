@@ -1,4 +1,4 @@
-"""Admin (spec 6.6): edit a loan, lost receipt, forfeit items, rates, password,
+"""Admin (spec 6.6): edit a loan, forfeit items, rates, go-live date, password,
 backup and restore, and the change log. Behind the one password (lock.py).
 
 Every change goes through the repository, which writes the change log in the
@@ -193,15 +193,13 @@ class MenuButton(RichButton):
 
 
 class LoanSearch(QWidget):
-    """Search by name, address or item code, then click the loan (Edit a loan, Lost receipt)."""
+    """Search by name, address or item code, then click the loan (Edit a loan)."""
 
     chosen = Signal(object)  # the Loan
 
-    def __init__(self, store: Store, describe: bool = False):
-        """`describe`: also show the item description on each card (Lost receipt)."""
+    def __init__(self, store: Store):
         super().__init__()
         self.store = store
-        self.describe = describe
         self.loan_id: int | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -254,8 +252,6 @@ class LoanSearch(QWidget):
         detail = s.MATCH_DETAIL.format(
             address=loan.address, date=calc.format_date(loan.pawn_date), amount=calc.format_ks(loan.original_amount)
         )
-        if self.describe:
-            detail = f"{detail} · {loan.description}"
         texts.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
         layout.addLayout(texts, 1)
         for text, kind in loan_chips(loan):
@@ -321,9 +317,6 @@ class EditSection(QWidget):
         self.rate_box = SuffixField(self.rate_input, "%")
         self.start_input = DateInput(None, today=self.store.today)
         self.forfeit_from_input = DateInput(None, today=self.store.today)
-        self.lost_row = ButtonRow("segment")
-        self.lost_row.set_options([(False, s.NO), (True, s.YES)], False)
-        self.lost_note_input = _text_box()
 
         self.rate_hint = label("", "fieldHint", wrap=True)
         self.forfeit_hint = label("", "fieldHint", wrap=True)
@@ -348,8 +341,6 @@ class EditSection(QWidget):
         forfeit_from = field(f["forfeit_from_date"], self.forfeit_from_input)
         forfeit_from.addWidget(self.forfeit_hint)
         grid.addLayout(forfeit_from, 5, 0, top)
-        grid.addLayout(field(f["lost_receipt"], self.lost_row), 5, 1, top)
-        grid.addLayout(field(f["lost_receipt_note"], self.lost_note_input), 5, 2, top)
         for column in range(3):
             grid.setColumnStretch(column, 1)
         card.body.addLayout(grid)
@@ -385,17 +376,14 @@ class EditSection(QWidget):
             ("current_rate", lambda: _rate_value(self.rate_input.text()), self.rate_box),
             ("current_start_date", lambda: self._date(self.start_input), self.start_input),
             ("forfeit_from_date", lambda: self._date(self.forfeit_from_input), self.forfeit_from_input),
-            ("lost_receipt", self.lost_row.current, self.lost_row),
-            ("lost_receipt_note", lambda: self.lost_note_input.text().strip(), self.lost_note_input),
         ]
         self.current_input.textEdited.connect(self._amount_edited)  # first: the rate follows the amount
         for box in (self.code_input, self.name_input, self.address_input, self.description_input,
-                    self.rate_input, self.lost_note_input, self.original_input, self.current_input):
+                    self.rate_input, self.original_input, self.current_input):
             box.textEdited.connect(self._edited)
         for box in (self.pawn_date_input, self.done_date_input, self.start_input, self.forfeit_from_input):
             box.edit.textChanged.connect(self._edited)
-        for row in (self.status_row, self.lost_row):
-            row.changed.connect(self._edited)
+        self.status_row.changed.connect(self._edited)
         self.code_input.textEdited.connect(self._capitals)
         self.reason_input.textChanged.connect(self.error.hide)
         self.save_button.clicked.connect(self.save)
@@ -429,8 +417,7 @@ class EditSection(QWidget):
             self.code_input.setCursorPosition(position)
 
     def _original(self, key: str) -> object:
-        value = getattr(self.loan, key)
-        return "" if key == "lost_receipt_note" and value is None else value
+        return getattr(self.loan, key)
 
     def show_loan(self, loan: Loan) -> None:
         self.loan = loan
@@ -456,8 +443,6 @@ class EditSection(QWidget):
         self.rate_input.setText(_rate_text(loan.current_rate))
         self.start_input.set_value(loan.current_start_date)
         self.forfeit_from_input.set_value(loan.forfeit_from_date)
-        self.lost_row.set_current(loan.lost_receipt)
-        self.lost_note_input.setText(loan.lost_receipt_note or "")
         self.reason_input.clear()
         _messages(self.error, self.saved)
         self._edited()
@@ -515,8 +500,6 @@ class EditSection(QWidget):
             return s.DONE_NEEDS_DATE
         if status is Status.ACTIVE and done_date is not None:
             return s.ACTIVE_HAS_NO_DONE_DATE
-        if self.lost_row.current() and not self.lost_note_input.text().strip():
-            return s.LOST_NEEDS_NOTE
         return None
 
     def save(self) -> None:
@@ -533,8 +516,6 @@ class EditSection(QWidget):
             set_message(self.error, s.TYPE_REASON, "danger")
             self.reason_input.setFocus()
             return
-        if "lost_receipt_note" in changes:
-            changes["lost_receipt_note"] = changes["lost_receipt_note"] or None
         try:
             count = self.store.update_loan(self.loan.id, changes, reason)
         except ItemCodeInUse as error:
@@ -555,70 +536,6 @@ class EditSection(QWidget):
             saved_visible = self.saved.isVisible()
             self.undo()
             self.saved.setVisible(saved_visible)
-
-
-class LostSection(QWidget):
-    """Mark a receipt as lost, with a note on how the customer was checked."""
-
-    def __init__(self, store: Store):
-        super().__init__()
-        self.store = store
-        self.loan: Loan | None = None
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        card = Card(s.LOST_TITLE, s.LOST_HINT)
-        card.body.setSpacing(16)
-        self.search = LoanSearch(store, describe=True)
-        card.body.addWidget(self.search)
-        self.note_input = _note_box(s.LOST_NOTE_PLACEHOLDER, 3)
-        self.note_field = QWidget()
-        note_layout = field(s.LOST_NOTE_LABEL, self.note_input)
-        note_layout.setContentsMargins(0, 0, 0, 0)
-        self.note_field.setLayout(note_layout)
-        card.body.addWidget(self.note_field)
-        self.error = message("", "danger")
-        self.done = message("", "success")
-        self.already = message("", "warning")
-        _messages(self.error, self.done, self.already)
-        for widget in (self.error, self.done, self.already):
-            card.body.addWidget(widget)
-        self.mark_button = button(s.MARK_LOST, "primary")
-        self.mark_button.setProperty("variant", "tall")
-        card.body.addWidget(self.mark_button, 0, Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(card)
-        self.search.chosen.connect(self.show_loan)
-        self.refresh = self.search.refresh
-        self.note_input.textChanged.connect(self.error.hide)
-        self.mark_button.clicked.connect(self.mark)
-        self._show_form(False)
-
-    def _show_form(self, shown: bool) -> None:
-        self.note_field.setVisible(shown)
-        self.mark_button.setVisible(shown)
-
-    def show_loan(self, loan: Loan) -> None:
-        self.loan = loan
-        self.note_input.clear()
-        _messages(self.error, self.done)
-        self.already.setVisible(loan.lost_receipt)
-        if loan.lost_receipt:
-            self.already.setText(s.ALREADY_LOST.format(note=loan.lost_receipt_note or "–"))
-        self._show_form(not loan.lost_receipt)
-
-    def mark(self) -> None:
-        note = self.note_input.toPlainText().strip()
-        if not note:
-            set_message(self.error, s.LOST_NOTE_NEEDED, "danger")
-            self.note_input.setFocus()
-            return
-        try:
-            self.store.mark_lost_receipt(self.loan.id, note)
-        except RepoError as error:
-            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
-            return
-        self._show_form(False)
-        set_message(self.done, s.LOST_DONE, "success")
-        self.search.refresh()
 
 
 class CheckRow(RichButton):
@@ -1154,7 +1071,6 @@ class AdminScreen(QWidget):
         body.addWidget(menu, 0, Qt.AlignmentFlag.AlignTop)
 
         self.edit = EditSection(store)
-        self.lost = LostSection(store)
         self.forfeit = ForfeitSection(store)
         self.rates = RatesSection(store)
         self.go_live = GoLiveSection(store)
@@ -1162,7 +1078,7 @@ class AdminScreen(QWidget):
         self.backup = BackupSection(store)
         self.change_log = LogSection(store)
         self.sections: dict[str, QWidget] = {
-            "edit": self.edit, "lost": self.lost, "forfeit": self.forfeit, "rates": self.rates,
+            "edit": self.edit, "forfeit": self.forfeit, "rates": self.rates,
             "golive": self.go_live, "password": self.password, "backup": self.backup, "log": self.change_log,
         }
         # Only the chosen section is shown; hidden ones take no room, so the page

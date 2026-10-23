@@ -1,6 +1,7 @@
 """Main window (spec 6): one header row with the tabs, today's date, Lock and the
 Boss screen button. Night entry, Reports, Admin and History sit behind the one password
-(lock.py); a tab locks again when the user leaves it or presses Lock."""
+(lock.py); a tab locks again when the user leaves it or presses Lock. Lost receipts is
+open to staff, with a count of the customers due back today."""
 from __future__ import annotations
 
 import logging
@@ -9,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -28,16 +29,56 @@ from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
 from pawnshop.ui.history import HistoryScreen
 from pawnshop.ui.lock import LockGate
+from pawnshop.ui.lost_receipts import LostReceiptsScreen
 from pawnshop.ui.night_entry import NightEntryScreen
 from pawnshop.ui.reports import ReportsScreen
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label
+from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label, set_prop
 
 log = logging.getLogger("pawnshop")
 
 # The smallest screen is 1366×768. Less the Windows taskbar (40px, 48 on Windows 11)
 # that leaves about 728; a maximized window's title bar takes about 30 more.
 MIN_WIDTH, MIN_HEIGHT = 1366, 690
+# Narrower than this, the Boss screen button shows only its icon (its name is the tooltip),
+# so the six tabs, the receipts bar and the date fit in one row.
+BOSS_TEXT_FROM = 1500
+
+
+class TabBar(QTabBar):
+    """The header's tabs. The last one, Lost receipts, can carry a count pill (the
+    customers due back today): while it does, theme.qss gives that tab room on the
+    right, and the pill is put there. A tab button would land where each platform's
+    style puts it, not inside the tab's padding."""
+
+    PILL_RIGHT = 14 + 4  # the tab's right padding and the gap after it (theme.qss)
+
+    def __init__(self):
+        super().__init__()
+        self.badge = Chip("", "tabBadge")
+        self.badge.setParent(self)
+        self.badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.badge.hide()
+
+    def set_count(self, n: int) -> None:
+        self.badge.setText(str(n))
+        self.badge.adjustSize()
+        set_prop(self, "badge", n > 0)
+        self.badge.setVisible(n > 0)
+        self._place_badge()
+
+    def tabLayoutChange(self) -> None:
+        super().tabLayoutChange()
+        self._place_badge()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._place_badge()
+
+    def _place_badge(self) -> None:
+        if self.count():
+            tab = self.tabRect(self.count() - 1)
+            self.badge.move(tab.right() + 1 - self.PILL_RIGHT - self.badge.width(), tab.center().y() + 1 - self.badge.height() // 2)
 
 
 class MainWindow(QMainWindow):
@@ -68,7 +109,7 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout(header)
         row.setContentsMargins(32, 12, 32, 12)
         row.setSpacing(12)
-        self.tab_bar = QTabBar()
+        self.tab_bar = TabBar()
         self.tab_bar.setDrawBase(False)
         self.tab_bar.setExpanding(False)
         self.tab_bar.setIconSize(QSize(16, 16))
@@ -76,7 +117,9 @@ class MainWindow(QMainWindow):
         lock = icons.icon("lock", TEXT_2, 16, on_color=WHITE)
         for title in (s.TAB_NIGHT_ENTRY, s.TAB_REPORTS, s.TAB_ADMIN, s.TAB_HISTORY):
             self.tab_bar.addTab(lock, title)
-        # Ctrl+1 to Ctrl+5 open the tabs from anywhere (Cmd on the Mac).
+        self.tab_bar.addTab(s.TAB_LOST)  # last: its count pill goes on the last tab
+        self.lost_badge = self.tab_bar.badge
+        # Ctrl+1 to Ctrl+6 open the tabs from anywhere (Cmd on the Mac).
         for index in range(self.tab_bar.count()):
             keys = QKeySequence(f"Ctrl+{index + 1}")
             self.tab_bar.setTabToolTip(index, keys.toString(QKeySequence.SequenceFormat.NativeText))
@@ -102,6 +145,8 @@ class MainWindow(QMainWindow):
         self.lock_button.hide()
         row.addWidget(self.lock_button)
         self.boss_button = button(s.OPEN_BOSS_SCREEN, icon="monitor")
+        self.boss_button.setToolTip(s.OPEN_BOSS_SCREEN)
+        self.boss_button.setAccessibleName(s.OPEN_BOSS_SCREEN)
         row.addWidget(self.boss_button)
         layout.addWidget(header)
 
@@ -122,6 +167,8 @@ class MainWindow(QMainWindow):
         for gate in self.gates:
             self.pages.addWidget(gate)
             gate.unlocked.connect(self._show_lock_button)
+        self.lost = LostReceiptsScreen(store)
+        self.pages.addWidget(self.lost)
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(page)
 
@@ -129,9 +176,13 @@ class MainWindow(QMainWindow):
         self.lock_button.clicked.connect(self.lock)
         self.boss_button.clicked.connect(show_boss_screen)
         self.reports.open_admin.connect(self.open_forfeit_items)
+        self.counter.open_case.connect(self.open_lost_case)
         store.day_changed.connect(self._show_today)
+        for signal in (store.lost_changed, store.loans_changed, store.day_changed):
+            signal.connect(self._show_lost_count)
         store.restored.connect(self.counter.next_customer)
         self._show_today()
+        self._show_lost_count()
         self._open_first()
 
     def _open_first(self) -> None:
@@ -153,6 +204,7 @@ class MainWindow(QMainWindow):
             leaving.lock()
         self.pages.setCurrentIndex(index)
         self.strip_slot.setVisible(self.pages.currentWidget() is self.counter)
+        set_prop(self.lost_badge, "chip", "tabBadgeOn" if self.pages.currentWidget() is self.lost else "tabBadge")
         self._show_lock_button()
 
     def _show_lock_button(self) -> None:
@@ -169,6 +221,18 @@ class MainWindow(QMainWindow):
         """Reports → "Mark them in Admin": Admin's Forfeit items, after the password."""
         self.admin.show_section("forfeit")
         self.show_tab(self.admin_gate)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.boss_button.setText(f" {s.OPEN_BOSS_SCREEN}" if self.width() >= BOSS_TEXT_FROM else "")
+
+    def open_lost_case(self, case_id: int) -> None:
+        """The Counter's "Open case LR-12": that case in Lost receipts."""
+        self.show_tab(self.lost)
+        self.lost.open_case(case_id)
+
+    def _show_lost_count(self) -> None:
+        self.tab_bar.set_count(len(self.store.repo.lost_cases_due(self.store.today())))
 
     def _show_today(self) -> None:
         self.today_label.setText(s.today_header(self.store.today()))

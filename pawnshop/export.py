@@ -283,7 +283,8 @@ def _history_sheet(
 
 def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
     snapshot, t = event.snapshot, event.transaction
-    money = t is not None and t.type in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL) and event.kind is not EventKind.GIVEN_BACK
+    # A lost receipt's "redeemed" step has its redeem too, but the money is on the redeem's own row.
+    money = event.kind in (EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL)
     rounding = (t.rounding_diff or Decimal(0)) if money else None
     months, months_format = _months(t.months_paid if money else None)
     receipt = event.receipt.number if event.receipt else None
@@ -295,15 +296,24 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
             n=receipt, day=s.receipt_day(event.receipt.day, day or event.at.date()),
             line=calc.paper_line(t.new_start_date, t.new_amount),
         )
+    elif event.kind is EventKind.LOST:
+        details = s.lost_event_text(event, with_id_number=False)  # never an ID number in Excel
+    elif event.case is not None:
+        details = s.HISTORY_NO_RECEIPT.format(number=event.case.number)
     else:
         details = event.reason
+    if snapshot is None and event.kind is EventKind.LOST:  # no loan linked yet: who reported it
+        name, address = event.case.customer_name, event.case.address
+    else:
+        name = snapshot.customer_name if snapshot else s.HISTORY_SETTINGS
+        address = snapshot.address if snapshot else None
     out.line(
         [
             event.at if event.kind is not EventKind.PAWN else None,
             ("  " if event.kind is EventKind.PAWN else "") + s.EVENT_NAMES[event.kind],
-            snapshot.customer_name if snapshot else s.HISTORY_SETTINGS,
+            name,
             snapshot.item_code if snapshot else None,
-            snapshot.address if snapshot else None,
+            address,
             snapshot.first_line_date if snapshot else None,
             snapshot.first_line_amount if snapshot else None,
             months,
@@ -335,8 +345,7 @@ def _loans_sheet(out: _Sheet, loans: Sequence[Loan], today: date) -> None:
                 loan.original_amount, loan.current_amount, rate, loan.current_start_date,
                 loan.forfeit_date if loan.status is Status.ACTIVE else None,  # only active loans forfeit
                 s.XL_STATUS[loan.status], loan.done_date,
-                s.XL_YES if loan.has_open_job else None, s.XL_YES if loan.lost_receipt else None,
-                loan.lost_receipt_note,
+                s.XL_YES if loan.has_open_job else None, s.xl_case(loan),
             ],
             formats={7: rate_format},
         )

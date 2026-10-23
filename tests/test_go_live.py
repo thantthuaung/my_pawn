@@ -80,7 +80,7 @@ def set_go_live(shop, day=GO_LIVE):
 
 def test_admin_sets_the_go_live_date(shop):
     admin = shop.open_tab(ADMIN)
-    assert list(admin.menu)[4] == "golive"
+    assert list(admin.menu)[3] == "golive"
     admin.show_section("golive")
     section = admin.go_live
     assert section.now.text() == "Not set yet. Set it on the first day the shop uses the app."

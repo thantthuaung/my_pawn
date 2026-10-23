@@ -2,8 +2,9 @@
 
 A desktop app for the pawn shop counter: find a loan from the paper receipt,
 collect the money (redeem, renew or partial payment), send receipts to the boss
-to write on, type in the day's loans at night, see the day's reports, and fix
-records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
+to write on, type in the day's loans at night, see the day's reports, follow
+up lost receipts, and fix records in Admin. It runs on the shop's Windows PC;
+it is developed on a Mac.
 
 - What it must do, and the shop's rules: [PAWN_SHOP_SPEC.md](PAWN_SHOP_SPEC.md)
 - The approved look: [design/](design/README.md)
@@ -19,12 +20,13 @@ records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 7. [The password](#the-password)
 8. [Backups and restore](#backups-and-restore)
 9. [The first day: old loans stay on paper](#the-first-day-old-loans-stay-on-paper)
-10. [Reports and Excel](#reports-and-excel)
+10. [Lost receipts](#lost-receipts)
+11. [Reports and Excel](#reports-and-excel)
     - [History](#history)
-11. [Where the data lives](#where-the-data-lives)
-12. [Sample data](#sample-data)
-13. [Fonts](#fonts)
-14. [Troubleshooting](#troubleshooting)
+12. [Where the data lives](#where-the-data-lives)
+13. [Sample data](#sample-data)
+14. [Fonts](#fonts)
+15. [Troubleshooting](#troubleshooting)
 
 ## The screens
 
@@ -33,12 +35,14 @@ records in Admin. It runs on the shop's Windows PC; it is developed on a Mac.
 | **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect. The receipts waiting for the boss are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. |
 | **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
-| **Admin** | yes | Edit a loan, lost receipt, forfeit items, rates, go-live date, password, backup and restore, change log. |
+| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, password, backup and restore, change log. |
 | **History** | yes | A diary of everything that happened on a day, each loan's whole history, Export to Excel. Read-only. |
+| **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
 
 The Boss screen opens full screen on a second monitor if one is connected.
-Otherwise press **Boss screen** at the top right. **F11** switches it between
+Otherwise press **Boss screen** at the top right (on a screen less than 1500
+pixels wide it shows only its monitor icon, to leave room for the six tabs). **F11** switches it between
 full screen and a window.
 
 On the Counter, **Hide** folds the receipts for the boss into one slim bar in
@@ -66,7 +70,8 @@ Everything can be done without the mouse:
   months to renew, the Admin menu, the Reports filters), Tab stops once and
   the **arrow keys** move between the choices.
 - **Ctrl+1** Counter, **Ctrl+2** Night entry, **Ctrl+3** Reports,
-  **Ctrl+4** Admin, **Ctrl+5** History (Cmd instead of Ctrl on the Mac).
+  **Ctrl+4** Admin, **Ctrl+5** History, **Ctrl+6** Lost receipts (Cmd instead
+  of Ctrl on the Mac).
 - In a date box: **Up/Down** change the day, **Alt+Down** or **F4** opens the
   calendar, where the arrow keys, Page Up/Down and Enter work and Esc closes it.
 
@@ -270,8 +275,10 @@ before updating, just in case.
 
 ## The password
 
-Night entry, Reports, Admin and History share **one password**. The Counter
-and the Boss screen need none.
+Night entry, Reports, Admin and History share **one password**. The Counter,
+Lost receipts and the Boss screen need none; in Lost receipts, recording the
+proof, redeeming without the receipt and closing as not found ask for the same
+password there and then.
 
 - The first time the app opens, it asks the owner to set the password (at
   least 4 letters or numbers).
@@ -334,6 +341,39 @@ paper book stay there until they finish. On the first day, the boss saves the
 
 The go-live date can't be after today, or after a loan already in the app.
 
+## Lost receipts
+
+A customer who lost the receipt can't be served at the Counter. Staff open a
+**case** for them in the **Lost receipts** tab (no password). Cases are numbered
+LR-1, LR-2, … and the numbers never start again. The full rules are in
+PAWN_SHOP_SPEC.md, section 3.10.
+
+1. **New case**: the name and address, a phone number if they have one, and
+   whatever they remember (original date and amount, renew date, new amount).
+   **Possible matches** update as you type, with ticks for what matches. Press
+   **This is the loan** if you are sure, or save without one and keep looking.
+   "Come back on" is a week from today; change it if needed.
+2. As soon as a loan is linked, **the Counter blocks its receipt**: if anyone
+   brings it in, a red box says it was reported lost and no money can be
+   collected for it.
+3. **Each visit**: write what happened and the next come-back day. The tab's
+   count shows the customers due back today (or overdue).
+4. **Proof** (password): when the customer brings the village head's letter and
+   the ID card, copy the details, have them sign in the paper book, tick it and
+   save. If the name on the ID card is not the loan's, a reason is needed.
+5. **Redeem without receipt** (password, after the proof): the normal redeem.
+   The loan is done and the case closed. If the customer wants to keep the gold
+   pawned, make a new pawn with today's date and a new receipt at Night entry.
+   If the old receipt turns up later, the Counter says it is no longer valid
+   and shows the proof.
+
+**Receipt found** (staff) closes a case and frees the Counter. **Close as not
+found** (password) closes a case that has no loan. Every step is in History,
+and Excel files never contain ID numbers.
+
+Admin's old "Lost receipt" mark is gone: when the app is updated, each loan
+marked that way becomes a closed case ("Marked lost in Admin") with its note.
+
 ## Reports and Excel
 
 Reports shows today's figures; **Change date** shows another day. The totals
@@ -349,7 +389,7 @@ file with two sheets:
 - **All loans**: every loan, with filters on the heading row.
 
 Amounts and dates are real numbers and dates in Excel, so they can be added up
-and sorted. If saving fails because the file is open in Excel, close it and
+and sorted. No Excel file ever contains an ID card number. If saving fails because the file is open in Excel, close it and
 export again. A file from the sample database is named
 `pawnshop_SAMPLE_report_…` and says SAMPLE DATA at the top.
 
@@ -366,6 +406,9 @@ everything that happened, in time order with the time:
 - **Night entry**: each save, with how many loans and the money lent. Each
   loan's name is a link to its history.
 - **Forfeit**, and **Admin changes** with what changed and the reason.
+- **Lost receipt**: each step of a case (opened, loan linked, visit, proof
+  recorded, redeemed, closed). A redeem without the receipt also says so on its
+  own row, with the money.
 
 Payments and forfeits are on the day they were collected for (as in Reports);
 Night entry saves, receipts given back and Admin changes on the day they were
@@ -425,7 +468,9 @@ without looking at `HOME`.)
 
 This creates a separate sample database full of test loans (password 1234).
 It never touches the real database, and running it again replaces the old
-sample.
+sample. It has lost-receipt cases in every state: B-19 (U Mya) is blocked on
+the Counter, B-14 has its proof and can be redeemed without the receipt, and
+B-18's old receipt shows the "no longer valid" box.
 
 - Mac: `venv/bin/python scripts/seed_sample_data.py`
 - Windows: `venv\Scripts\python scripts\seed_sample_data.py`

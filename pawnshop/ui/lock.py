@@ -34,6 +34,17 @@ def new_password_problem(new: str, again: str) -> str | None:
     return None
 
 
+def password_problem(store: Store, password: str, empty: str = s.TYPE_PASSWORD) -> str | None:
+    """Why `password` is not the password (`empty`: what to say when nothing was typed), or None.
+    Also for the steps that ask for it in place (Lost receipts: proof, redeem, not found)."""
+    if not password:
+        return empty
+    stored = store.repo.password()
+    if stored is None or not security.check_password(password, *stored):
+        return s.WRONG_PASSWORD
+    return None
+
+
 class LockPage(QWidget):
     accepted = Signal()  # the right password, or a new one was set
 
@@ -119,12 +130,11 @@ class LockPage(QWidget):
                 self._problem(problem)
                 return
             self.store.repo.set_password(*security.hash_password(password), s.PASSWORD_SET_REASON)
-        elif not password:
-            self._problem(s.TYPE_PASSWORD)
-            return
-        elif not security.check_password(password, *self.store.repo.password()):
-            self._problem(s.WRONG_PASSWORD)
-            return
+        else:
+            problem = password_problem(self.store, password)
+            if problem:
+                self._problem(problem)
+                return
         self.reset()
         self.accepted.emit()
 

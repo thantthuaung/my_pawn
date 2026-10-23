@@ -61,6 +61,7 @@ KIND_CHIPS = {
     EventKind.GIVEN_BACK: "success",
     EventKind.FORFEIT: "danger",
     EventKind.ADMIN: "neutral",
+    EventKind.LOST: "warning",
 }
 MONEY_KINDS = {EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL}
 
@@ -73,7 +74,8 @@ def event_lines(event: Event, day: date | None) -> list[str]:
     t = event.transaction
     kind = event.kind
     if kind is EventKind.REDEEM:
-        return [s.interest_text(t), s.HISTORY_LOAN_DONE.format(amount=calc.format_ks(t.principal_paid or 0))]
+        lines = [s.interest_text(t), s.HISTORY_LOAN_DONE.format(amount=calc.format_ks(t.principal_paid or 0))]
+        return lines + ([s.HISTORY_NO_RECEIPT.format(number=event.case.number)] if event.case else [])
     if kind is EventKind.RENEW:
         return [
             s.interest_text(t),
@@ -98,6 +100,8 @@ def event_lines(event: Event, day: date | None) -> list[str]:
     if kind is EventKind.ADMIN:
         lines = [s.change_text(c.what, c.old_value, c.new_value) for c in event.changes]
         return lines + ([s.HISTORY_REASON.format(reason=event.reason)] if event.reason else [])
+    if kind is EventKind.LOST:
+        return [s.lost_event_text(event)]
     return [s.HISTORY_SAVED.format(loans=s.loans_count(len(event.loans)), amount=calc.format_ks(event.lent))]
 
 
@@ -136,6 +140,7 @@ class HistoryScreen(QWidget):
         self.back_button.clicked.connect(self.back_to_day)
         store.loans_changed.connect(self._data_changed)
         store.jobs_changed.connect(self._data_changed)
+        store.lost_changed.connect(self._data_changed)
         store.day_changed.connect(self._day_changed)
         self.refresh()
 
@@ -317,6 +322,9 @@ class HistoryScreen(QWidget):
         layout.addStretch()  # the lines stay together, in the middle of a tall row
         if event.kind is EventKind.NIGHT_ENTRY:
             layout.addWidget(label(s.loans_count(len(event.loans)), "cellName", wrap=True))
+        elif event.kind is EventKind.LOST and event.snapshot is None:  # no loan yet: who reported it
+            layout.addWidget(label(event.case.customer_name, "cellName", wrap=True))
+            layout.addWidget(label(s.HISTORY_CASE_NO_LOAN.format(number=event.case.number), "small", wrap=True))
         elif event.snapshot is None:
             layout.addWidget(label(s.HISTORY_SETTINGS, "cellSoft", wrap=True))
         else:

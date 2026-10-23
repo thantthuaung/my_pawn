@@ -44,7 +44,7 @@ def add_loan(repo, pawn_date, amount, code="B-14", name="U Aung Kyaw"):
 
 
 def test_new_database_has_schema_and_default_settings(repo):
-    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 3
+    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 4
     settings = repo.rate_settings()
     assert (settings.rate_low, settings.rate_high, settings.threshold) == (D("3"), D("2.5"), 2_000_000)
     assert repo.partial_resets_forfeit()
@@ -638,18 +638,6 @@ def test_change_log_cannot_be_edited_or_deleted(repo):
         repo.conn.execute("UPDATE audit_log SET reason = 'hidden'")
     with pytest.raises(sqlite3.IntegrityError):
         repo.conn.execute("DELETE FROM audit_log")
-
-
-def test_mark_lost_receipt(repo):
-    loan = add_loan(repo, TODAY, 455_000)
-    with pytest.raises(InvalidInput):
-        repo.mark_lost_receipt(loan.id, "")
-    repo.mark_lost_receipt(loan.id, "Checked NRC against the paper book")
-    loan = repo.get_loan(loan.id)
-    assert loan.lost_receipt
-    assert loan.lost_receipt_note == "Checked NRC against the paper book"
-    [entry] = repo.audit_entries()
-    assert (entry.what, entry.old_value, entry.new_value) == ("lost_receipt", "0", "1")
 
 
 def test_forfeit_only_from_the_day_after_the_forfeit_date(repo):

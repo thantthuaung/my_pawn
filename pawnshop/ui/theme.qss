@@ -78,8 +78,8 @@ QTabBar {
 
 QTabBar::tab {
     height: 44px;
-    padding: 0 18px;
-    margin-right: 6px;
+    padding: 0 14px; /* the mockup's 18px and 6px, a little closer so six tabs fit at 1366 wide */
+    margin-right: 4px;
     border: none;
     border-radius: 10px;
     background: transparent;
@@ -91,6 +91,12 @@ QTabBar::tab:selected {
     background: #16233F;
     color: #FFFFFF;
     font-weight: 600;
+}
+
+/* Room for Lost receipts' count pill (main_window.TabBar): the padding, the pill (up to
+   two digits) and a gap before it. */
+QTabBar[badge="true"]::tab:last {
+    padding-right: 52px;
 }
 
 QTabBar::tab:hover:!selected {
@@ -1573,4 +1579,227 @@ QLabel[role="bossWriteCaption"] {
 QLabel[role="bossLine"] {
     font-size: 50px;
     font-weight: 900; /* ExtraBold, see the top of this file */
+}
+
+/* ------------------------------------------------------------ lost receipts
+   design/mockup/lost_receipts.html, and the Counter's red boxes (counter.html). */
+
+QLabel[chip="tabBadge"],
+QLabel[chip="tabBadgeOn"] {
+    padding: 2px 7px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QLabel[chip="tabBadge"] {
+    color: #FFFFFF;
+}
+
+QLabel[chip="tabBadgeOn"] {
+    color: #7A3A05;
+}
+
+QFrame#lostBlock {
+    background: #FEF3F2;
+    border: 2px solid #B42318;
+    border-radius: 16px;
+}
+
+QLabel[role="lostTitle"] {
+    font-size: 20px;
+    font-weight: 700;
+    color: #912018;
+}
+
+QLabel[role="lostText"] {
+    color: #6E1A13;
+}
+
+QLabel[role="lostDo"] {
+    font-weight: 700;
+    color: #912018;
+}
+
+QFrame#caseCard {
+    background: #FFFFFF;
+    border: 1px solid #DDE2E8;
+    border-radius: 14px;
+}
+
+QFrame#caseCard:hover {
+    border-color: #9AA3B2;
+}
+
+QFrame#caseCard:focus {
+    border: 2px solid #9DB6F0;
+}
+
+QLabel[role="caseNumber"] {
+    font-size: 15px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+    color: #3B4453;
+}
+
+QLabel[role="caseName"] {
+    font-size: 19px;
+    font-weight: 700;
+}
+
+QLabel[role="caseAddress"],
+QLabel[role="caseLoan"],
+QLabel[role="caseText"] {
+    font-size: 15px;
+    color: #3B4453;
+}
+
+QFrame#caseFoot,
+QFrame#ruleAbove {
+    border: none;
+    border-top: 1px solid #EEF0F3;
+}
+
+QLabel[role="caseOpened"] {
+    font-size: 14px;
+    color: #566070;
+}
+
+QLabel[role="caseNext"] {
+    font-size: 14px;
+    font-weight: 700;
+    color: #3B4453;
+}
+
+QLabel[role="caseMeta"] {
+    font-weight: 600;
+    color: #566070;
+}
+
+QLabel[role="caseNext"][due="true"],
+QLabel[role="caseMeta"][due="true"] {
+    color: #B42318;
+}
+
+QFrame#matchCard {
+    background: #FFFFFF;
+    border: 1px solid #DDE2E8;
+    border-radius: 12px;
+}
+
+QFrame#matchCard[chosen="true"] {
+    background: #EFF0F2;
+    border: 2px solid #16233F;
+}
+
+QLabel[role="matchName"] {
+    font-size: 17px;
+    font-weight: 700;
+}
+
+QLabel[role="matchAddress"],
+QLabel[role="matchNow"] {
+    font-size: 14px;
+    color: #3B4453;
+}
+
+QLabel[role="matchFirst"] {
+    font-size: 15px;
+}
+
+QLabel[role="matchItem"] {
+    font-size: 14px;
+    color: #566070;
+}
+
+QLabel[role="toldName"] {
+    font-size: 18px;
+    font-weight: 700;
+}
+
+QFrame#toldTile {
+    background: #F6F7F9;
+    border-radius: 10px;
+}
+
+QFrame#toldTile QLabel[role="tileValue"] {
+    font-size: 16px;
+}
+
+QFrame#loanBox {
+    background: #EFF0F2;
+    border: 2px solid #16233F;
+    border-radius: 12px;
+}
+
+QFrame#nextStepCard,
+QFrame#proofCard,
+QFrame#stepCard {
+    background: #FFFFFF;
+    border-radius: 16px;
+}
+
+QFrame#nextStepCard {
+    border: 2px solid #D9A066;
+}
+
+QFrame#proofCard {
+    border: 2px solid #9FD3B5;
+}
+
+QFrame#stepCard {
+    border: 2px solid #16233F;
+}
+
+QLabel#visitDot {
+    background: #16233F;
+    border-radius: 5px;
+}
+
+QLabel[role="visitDate"] {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QLabel[role="visitText"] {
+    font-size: 15px;
+    color: #3B4453;
+}
+
+QFrame#nameWarning {
+    background: #FDF1E3;
+    border-radius: 12px;
+}
+
+QLabel[role="nameWarningTitle"] {
+    font-size: 15px;
+    font-weight: 700;
+    color: #7A3A05;
+}
+
+QLabel[role="nameWarningText"] {
+    font-size: 14px;
+    color: #7A3A05;
+}
+
+QFrame#nameWarning QLabel[role="fieldLabel"] {
+    color: #7A3A05;
+}
+
+QFrame#nameWarning QPlainTextEdit {
+    border-color: #D9A066;
+}
+
+QLabel[role="tickText"] {
+    font-weight: 600;
+}
+
+QLabel[role="lostTotal"] {
+    font-size: 42px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+    color: #141821;
+}
+
+QLabel[role="lostTotalKs"] {
+    font-size: 20px;
+    font-weight: 600;
+    color: #3B4453;
 }

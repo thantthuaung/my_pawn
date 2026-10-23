@@ -1,0 +1,1228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lost receipts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F3F4F6}
+a{color:#1B4AA8}a:hover{color:#123A85}
+*{box-sizing:border-box}
+button,input,textarea{font-family:inherit}
+input:focus,textarea:focus{outline:3px solid #9DB6F0;outline-offset:1px}
+button:focus-visible,a:focus-visible{outline:3px solid #9DB6F0;outline-offset:2px}
+button:disabled{cursor:not-allowed}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F3F4F6; color: #141821; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE2E8">
+<div style="max-width: 1440px; margin: 0 auto; padding: 12px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
+<div style="display: flex; align-items: center; gap: 12px; margin-right: 8px">
+<div style="width: 40px; height: 40px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="6"></circle><path d="M9 3h6l-3 5z"></path></svg>
+</div>
+<div style="display: flex; flex-direction: column">
+<span style="font-size: 17px; font-weight: 700; line-height: 1.2">[Shop name]</span>
+<span style="font-size: 13px; color: #566070">Pawn counter</span>
+</div>
+</div>
+<nav aria-label="Sections" style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto">
+<a href="Main.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">Counter</a>
+<a href="NightEntry.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Night entry</a>
+<a href="Reports.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Reports</a>
+<a href="Admin.dc.html" style="height: 44px; padding: 0 18px; border-radius: 10px; background: transparent; color: #3B4453; font-size: 16px; font-weight: 500; text-decoration: none; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Admin</a>
+<a href="LostReceipts.dc.html" aria-current="page" style="height: 44px; padding: 0 18px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 8px">Lost receipts <span style="min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: #FFFFFF; color: #7A3A05; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">{{dueCount}}</span></a>
+</nav>
+<div style="font-size: 15px; color: #3B4453; font-weight: 500">Wed 21 Oct 2026</div>
+</div>
+</header>
+
+<main style="max-width: 1440px; margin: 0 auto; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px">
+
+<sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 4px; max-width: 760px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 700">Lost receipts</h1>
+<p style="margin: 0; font-size: 16px; color: #566070">For customers who lost their receipt. Staff open cases and record visits. Recording proof and redeeming need the password.</p>
+</div>
+<button type="button" onClick="{{newCase}}" style="height: 52px; padding: 0 22px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; cursor: pointer">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+New case</button>
+</div>
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<div role="group" aria-label="Show cases" style="display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #EEF0F3; border-radius: 12px">
+<sc-for list="{{listTabs}}" as="t" hint-placeholder-count="3">
+<button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="height: 42px; padding: 0 16px; border-radius: 9px; border: none; background: {{t.bg}}; color: {{t.fg}}; font-size: 15px; font-weight: 600; cursor: pointer">{{t.label}}</button>
+</sc-for>
+</div>
+<input type="text" aria-label="Search by name, address or case number" value="{{q}}" onChange="{{onQ}}" placeholder="Search by name, address or case number" style="flex: 0 1 380px; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 16px; color: #141821; background: #FFFFFF">
+</div>
+<sc-if value="{{listEmpty}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 28px; border: 1px dashed #C9D0DA; border-radius: 12px; text-align: center; font-size: 16px; color: #566070">{{listEmptyText}}</p>
+</sc-if>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px">
+<sc-for list="{{listCases}}" as="c" hint-placeholder-count="3">
+<button type="button" onClick="{{c.open}}" style="text-align: left; width: 100%; border: 1px solid #DDE2E8; border-radius: 14px; background: #FFFFFF; padding: 18px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; color: #141821">
+<span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%">
+<span style="font-size: 15px; font-weight: 800; color: #3B4453">{{c.id}}</span>
+<span style="font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: {{c.chipBg}}; color: {{c.chipFg}}">{{c.chip}}</span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 19px; font-weight: 700">{{c.name}}</span>
+<span style="font-size: 15px; color: #3B4453">{{c.address}}</span>
+</span>
+<span style="font-size: 15px; color: #3B4453">{{c.loanText}}</span>
+<span style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; width: 100%; padding-top: 10px; border-top: 1px solid #EEF0F3">
+<span style="font-size: 14px; color: #566070">{{c.openedText}}</span>
+<span style="font-size: 14px; font-weight: 700; color: {{c.nextFg}}">{{c.nextText}}</span>
+</span>
+</button>
+</sc-for>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{isNew}}" hint-placeholder-val="{{ false }}">
+<div>
+<button type="button" onClick="{{toList}}" style="height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; cursor: pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+All cases</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 700">New case <span style="color: #566070; font-weight: 600">{{newId}}</span></h1>
+<p style="margin: 0; font-size: 16px; color: #566070">Type what the customer remembers. Name and address are needed; fill in the rest only if they know it.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+
+<section style="flex: 1 1 480px; min-width: 0; background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">The customer</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 16px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="nc-name" style="font-size: 14px; font-weight: 600; color: #3B4453">Name</label>
+<input id="nc-name" type="text" value="{{form.name}}" onChange="{{onName}}" placeholder="e.g. U Mya" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="nc-address" style="font-size: 14px; font-weight: 600; color: #3B4453">Address</label>
+<input id="nc-address" type="text" value="{{form.address}}" onChange="{{onAddress}}" placeholder="Street, township" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="nc-phone" style="font-size: 14px; font-weight: 600; color: #3B4453">Phone (optional)</label>
+<input id="nc-phone" type="text" value="{{form.phone}}" onChange="{{onPhone}}" placeholder="09 ..." style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; margin-top: 4px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">What they remember</h2>
+<p style="margin: 0; font-size: 14px; color: #566070">Leave a box empty if they don't know. Dates close to what they say also match.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 16px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="nc-od" style="font-size: 14px; font-weight: 600; color: #3B4453">Original date</label>
+<input id="nc-od" type="text" value="{{form.origDate}}" onChange="{{onOrigDate}}" placeholder="e.g. 10 Sep 2026" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="nc-oa" style="font-size: 14px; font-weight: 600; color: #3B4453">Original amount (Ks)</label>
+<input id="nc-oa" type="text" value="{{form.origAmount}}" onChange="{{onOrigAmount}}" placeholder="e.g. 455,000" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="nc-rd" style="font-size: 14px; font-weight: 600; color: #3B4453">Renew date</label>
+<input id="nc-rd" type="text" value="{{form.renewDate}}" onChange="{{onRenewDate}}" placeholder="If they renewed" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="nc-na" style="font-size: 14px; font-weight: 600; color: #3B4453">New amount (Ks)</label>
+<input id="nc-na" type="text" value="{{form.newAmount}}" onChange="{{onNewAmount}}" placeholder="After a partial payment" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 320px">
+<label for="nc-cb" style="font-size: 14px; font-weight: 600; color: #3B4453">Come back on</label>
+<input id="nc-cb" type="text" value="{{form.comeBack}}" onChange="{{onComeBack}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+<span style="font-size: 13px; color: #566070">7 days from today. Change it if needed.</span>
+</div>
+</section>
+
+<section style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Possible matches</h2>
+<p style="margin: 0; font-size: 14px; color: #566070">Updates as you type. Ticks show which details match. Choose one if you're sure, or save without one and keep looking.</p>
+</div>
+<sc-if value="{{newNoInput}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 24px; border: 1px dashed #C9D0DA; border-radius: 12px; text-align: center; font-size: 15px; color: #566070">Type the name, address or amount to see possible matches.</p>
+</sc-if>
+<sc-if value="{{newNoMatch}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 24px; border: 1px dashed #C9D0DA; border-radius: 12px; text-align: center; font-size: 15px; color: #566070">No matching loans. You can still save the case and keep looking.</p>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{newMatches}}" as="m" hint-placeholder-count="3">
+<div style="border: {{m.border}}; background: {{m.bg}}; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 17px; font-weight: 700">{{m.name}} · {{m.code}}</span>
+<span style="font-size: 14px; color: #3B4453">{{m.address}}</span>
+</div>
+<sc-if value="{{m.isDone}}" hint-placeholder-val="{{ false }}">
+<span style="flex: none; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #ECEEF1; color: #3B4453">Already done</span>
+</sc-if>
+</div>
+<span style="font-size: 15px">First line: <strong>{{m.first}}</strong></span>
+<sc-if value="{{m.hasNow}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 14px; color: #3B4453">{{m.now}}</span>
+</sc-if>
+<span style="font-size: 14px; color: #566070">{{m.item}}</span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{m.hits}}" as="h" hint-placeholder-count="2">
+<span style="font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #EAF5EF; color: #145A3A">✓ {{h.label}}</span>
+</sc-for>
+</div>
+<button type="button" onClick="{{m.pick}}" disabled="{{m.disabled}}" aria-pressed="{{m.picked}}" style="align-self: flex-start; height: 44px; padding: 0 16px; border-radius: 10px; border: {{m.btnBorder}}; background: {{m.btnBg}}; color: {{m.btnFg}}; font-size: 15px; font-weight: 600; cursor: pointer">{{m.btnLabel}}</button>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+<sc-if value="{{newErrShow}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">{{newErr}}</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px">
+<button type="button" onClick="{{saveCase}}" style="height: 52px; padding: 0 24px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">Save case {{newId}}</button>
+<button type="button" onClick="{{toList}}" style="height: 52px; padding: 0 20px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Cancel</button>
+<span style="font-size: 15px; color: #566070">{{saveHint}}</span>
+</div>
+</sc-if>
+
+<sc-if value="{{isCase}}" hint-placeholder-val="{{ false }}">
+<div>
+<button type="button" onClick="{{toList}}" style="height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; cursor: pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+All cases</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 700">{{cv.id}} · {{cv.name}}</h1>
+<span style="font-size: 14px; font-weight: 700; padding: 5px 12px; border-radius: 999px; background: {{cv.chipBg}}; color: {{cv.chipFg}}">{{cv.chip}}</span>
+</div>
+<span style="font-size: 16px; font-weight: 600; color: {{cv.metaFg}}">{{cv.meta}}</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+
+<div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 700">What the customer told us</h2>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 18px; font-weight: 700">{{cv.name}}</span>
+<span style="font-size: 15px; color: #3B4453">{{cv.address}}</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px">
+<sc-for list="{{cv.remRows}}" as="x" hint-placeholder-count="5">
+<div style="background: #F6F7F9; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; font-weight: 600; color: #566070">{{x.label}}</span>
+<span style="font-size: 16px; font-weight: 700">{{x.value}}</span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 700">The loan</h2>
+<sc-if value="{{cv.hasLoan}}" hint-placeholder-val="{{ true }}">
+<div style="border: 2px solid {{accent}}; background: {{tint}}; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 18px; font-weight: 700">{{cv.loan.name}} · {{cv.loan.code}}</span>
+<span style="font-size: 15px; color: #3B4453">{{cv.loan.address}}</span>
+<span style="font-size: 15px">First line on the receipt: <strong>{{cv.loan.first}}</strong></span>
+<sc-if value="{{cv.loan.hasNow}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 15px; color: #3B4453">{{cv.loan.now}}</span>
+</sc-if>
+<span style="font-size: 14px; color: #566070">{{cv.loan.item}}</span>
+</div>
+<sc-if value="{{cv.showBlockNote}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 12px; background: #FEF3F2; color: #912018">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+<span style="font-size: 15px; font-weight: 600">The Counter blocks this receipt while the case is open. If anyone brings it in, staff see a warning and can't collect money.</span>
+</div>
+</sc-if>
+<sc-if value="{{cv.showRedeemedNote}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 14px; border-radius: 12px; background: #ECEEF1; color: #3B4453; font-size: 15px; font-weight: 600">{{cv.redeemedNote}}</div>
+</sc-if>
+</sc-if>
+<sc-if value="{{cv.showMatches}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 15px; color: #3B4453">Not found yet. Possible matches from what the customer told us:</p>
+<sc-if value="{{cv.noMatches}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; padding: 20px; border: 1px dashed #C9D0DA; border-radius: 12px; text-align: center; font-size: 15px; color: #566070">No matches. Ask for more details at the next visit.</p>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{cv.matches}}" as="m" hint-placeholder-count="2">
+<div style="border: 1px solid #DDE2E8; background: #FFFFFF; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 17px; font-weight: 700">{{m.name}} · {{m.code}}</span>
+<span style="font-size: 14px; color: #3B4453">{{m.address}}</span>
+</div>
+<sc-if value="{{m.isDone}}" hint-placeholder-val="{{ false }}">
+<span style="flex: none; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #ECEEF1; color: #3B4453">Already done</span>
+</sc-if>
+</div>
+<span style="font-size: 15px">First line: <strong>{{m.first}}</strong></span>
+<sc-if value="{{m.hasNow}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 14px; color: #3B4453">{{m.now}}</span>
+</sc-if>
+<span style="font-size: 14px; color: #566070">{{m.item}}</span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{m.hits}}" as="h" hint-placeholder-count="2">
+<span style="font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #EAF5EF; color: #145A3A">✓ {{h.label}}</span>
+</sc-for>
+</div>
+<button type="button" onClick="{{m.pick}}" disabled="{{m.disabled}}" style="align-self: flex-start; height: 44px; padding: 0 16px; border-radius: 10px; border: {{m.btnBorder}}; background: {{m.btnBg}}; color: {{m.btnFg}}; font-size: 15px; font-weight: 600; cursor: pointer">{{m.btnLabel}}</button>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{cv.noLoanClosed}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 15px; color: #566070">No loan was linked to this case.</p>
+</sc-if>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 700">Visits</h2>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{cv.visits}}" as="v" hint-placeholder-count="2">
+<li style="display: flex; gap: 14px; align-items: flex-start">
+<span style="flex: none; width: 10px; height: 10px; margin-top: 7px; border-radius: 999px; background: {{accent}}"></span>
+<span style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 700">{{v.date}}</span>
+<span style="font-size: 15px; color: #3B4453">{{v.note}}</span>
+</span>
+</li>
+</sc-for>
+</ol>
+</section>
+</div>
+
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<sc-if value="{{r.showProofBtn}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 2px solid #D9A066; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Next step: proof</h2>
+<p style="margin: 0; font-size: 15px; color: #3B4453">When the customer brings the village head's letter and their ID card, check them, have them sign in the paper book, then record it here.</p>
+<button type="button" onClick="{{startProof}}" style="align-self: flex-start; height: 52px; padding: 0 22px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; cursor: pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Record proof</button>
+</section>
+</sc-if>
+
+<sc-if value="{{r.showRedeemBtn}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 2px solid #9FD3B5; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 10px">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#145A3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Proof recorded</h2>
+</div>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{cv.proofRows}}" as="p" hint-placeholder-count="5">
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">{{p.label}}</span>
+<span style="font-size: 15px; font-weight: 600; text-align: right">{{p.value}}</span>
+</div>
+</sc-for>
+</div>
+<button type="button" onClick="{{startRedeem}}" style="align-self: flex-start; height: 52px; padding: 0 22px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; cursor: pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Redeem without receipt</button>
+</section>
+</sc-if>
+
+<sc-if value="{{r.showVisit}}" hint-placeholder-val="{{ true }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Record a visit</h2>
+<p style="margin: 0; font-size: 14px; color: #566070">Write what happened today and when the customer should come back. No password needed.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="cv-note" style="font-size: 14px; font-weight: 600; color: #3B4453">What happened</label>
+<textarea id="cv-note" rows="3" value="{{visitNote}}" onChange="{{onVisitNote}}" placeholder="e.g. Came back. Receipt still lost. Asked for the village head letter and ID card." style="padding: 12px 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 16px; color: #141821; background: #FFFFFF; width: 100%; resize: vertical"></textarea>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 280px">
+<label for="cv-next" style="font-size: 14px; font-weight: 600; color: #3B4453">Come back on</label>
+<input id="cv-next" type="text" value="{{visitNext}}" onChange="{{onVisitNext}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+<span style="font-size: 13px; color: #566070">7 days from today. Change it if needed.</span>
+</div>
+<sc-if value="{{err.visit}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">{{err.text}}</div>
+</sc-if>
+<button type="button" onClick="{{saveVisit}}" style="align-self: flex-start; height: 50px; padding: 0 22px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Save visit</button>
+</section>
+</sc-if>
+
+<sc-if value="{{r.showOther}}" hint-placeholder-val="{{ true }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 700">Other</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px">
+<span style="flex: 1 1 220px; font-size: 15px; color: #3B4453">The customer found the receipt after all. Closes the case and the Counter works normally again.</span>
+<button type="button" onClick="{{askReceiptFound}}" style="height: 46px; padding: 0 18px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 15px; font-weight: 600; cursor: pointer">Receipt found</button>
+</div>
+<sc-if value="{{r.showNotFoundBtn}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 14px; border-top: 1px solid #EEF0F3">
+<span style="flex: 1 1 220px; font-size: 15px; color: #3B4453">No matching loan after the visits. Closes the case.</span>
+<button type="button" onClick="{{askNotFound}}" style="height: 46px; padding: 0 18px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Close as not found</button>
+</div>
+</sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{r.inReceiptFound}}" hint-placeholder-val="{{ false }}">
+<section role="group" aria-label="Confirm receipt found" style="background: #FFFFFF; border: 2px solid {{accent}}; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">The customer has the receipt again?</h2>
+<p style="margin: 0; font-size: 15px; color: #3B4453">Check it's the right receipt (first line {{cv.loanFirst}}). This closes {{cv.id}} and removes the block on the Counter.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" onClick="{{backIdle}}" style="flex: 1 1 120px; height: 48px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Go back</button>
+<button type="button" onClick="{{confirmReceiptFound}}" style="flex: 1 1 200px; height: 48px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; cursor: pointer">Yes, receipt found</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{r.inNotFound}}" hint-placeholder-val="{{ false }}">
+<section role="group" aria-label="Close as not found" style="background: #FFFFFF; border: 2px solid {{accent}}; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Close {{cv.id}} as not found?</h2>
+<p style="margin: 0; font-size: 15px; color: #3B4453">Use this when no matching loan exists. Needs the password.</p>
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 320px">
+<label for="nf-pw" style="font-size: 14px; font-weight: 600; color: #3B4453">Password</label>
+<input id="nf-pw" type="password" value="{{pw}}" onChange="{{onPw}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 18px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<sc-if value="{{err.notFound}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">{{err.text}}</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" onClick="{{backIdle}}" style="flex: 1 1 120px; height: 48px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Go back</button>
+<button type="button" onClick="{{confirmNotFound}}" style="flex: 1 1 200px; height: 48px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; cursor: pointer">Close as not found</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{r.inProof}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 2px solid {{accent}}; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Record proof</h2>
+<span style="font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #ECEEF1; color: #3B4453; display: flex; align-items: center; gap: 6px">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+Needs password</span>
+</div>
+<p style="margin: 0; font-size: 15px; color: #3B4453">Look at the original ID card and the village head's letter. Copy the details exactly.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 16px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pf-name" style="font-size: 14px; font-weight: 600; color: #3B4453">Full name on the ID card</label>
+<input id="pf-name" type="text" value="{{proof.idName}}" onChange="{{onIdName}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pf-id" style="font-size: 14px; font-weight: 600; color: #3B4453">ID card number</label>
+<input id="pf-id" type="text" value="{{proof.idNumber}}" onChange="{{onIdNumber}}" placeholder="e.g. 12/KaMaYa(N)123456" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pf-head" style="font-size: 14px; font-weight: 600; color: #3B4453">Village head's name</label>
+<input id="pf-head" type="text" value="{{proof.headName}}" onChange="{{onHeadName}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pf-village" style="font-size: 14px; font-weight: 600; color: #3B4453">Village / ward</label>
+<input id="pf-village" type="text" value="{{proof.village}}" onChange="{{onVillage}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pf-date" style="font-size: 14px; font-weight: 600; color: #3B4453">Date on the letter</label>
+<input id="pf-date" type="text" value="{{proof.letterDate}}" onChange="{{onLetterDate}}" placeholder="e.g. 19 Oct 2026" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 17px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+</div>
+<sc-if value="{{pv.nameOk}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #EAF5EF; color: #145A3A; font-size: 15px; font-weight: 600">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+Same name as on the loan: {{pv.loanName}}</div>
+</sc-if>
+<sc-if value="{{pv.nameBad}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: #FDF1E3; color: #7A3A05">
+<strong style="font-size: 15px">The name on the ID is different from the loan ({{pv.loanName}}).</strong>
+<span style="font-size: 14px">Normally only the person named on the loan may collect. Write the reason to continue.</span>
+<label for="pf-reason" style="font-size: 14px; font-weight: 600">Reason</label>
+<textarea id="pf-reason" rows="2" value="{{proof.reason}}" onChange="{{onReason}}" style="padding: 10px 12px; border: 1px solid #D9A066; border-radius: 10px; font-size: 15px; color: #141821; background: #FFFFFF; width: 100%; resize: vertical"></textarea>
+</div>
+</sc-if>
+<label style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid #DDE2E8; cursor: pointer">
+<input type="checkbox" checked="{{proof.signed}}" onChange="{{onSigned}}" style="width: 22px; height: 22px; flex: none; accent-color: {{accent}}">
+<span style="font-size: 16px; font-weight: 600">The customer signed in the paper book</span>
+</label>
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 320px">
+<label for="pf-pw" style="font-size: 14px; font-weight: 600; color: #3B4453">Password</label>
+<input id="pf-pw" type="password" value="{{pw}}" onChange="{{onPw}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 18px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<sc-if value="{{err.proof}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">{{err.text}}</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" onClick="{{backIdle}}" style="flex: 1 1 120px; height: 50px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Go back</button>
+<button type="button" onClick="{{saveProof}}" style="flex: 1 1 200px; height: 50px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; cursor: pointer">Save proof</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{r.inRedeem}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 2px solid {{accent}}; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Redeem without receipt</h2>
+<span style="font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #ECEEF1; color: #3B4453">Same calculation as a normal redeem</span>
+</div>
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Loan</span>
+<span style="font-size: 15px; font-weight: 600">{{rd.loanLine}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Counting from</span>
+<span style="font-size: 15px; font-weight: 600">{{rd.startText}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Time passed</span>
+<span style="font-size: 15px; font-weight: 600">{{rd.spanText}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-bottom: 1px solid #EEF0F3">
+<div style="display: flex; justify-content: space-between; gap: 16px">
+<span style="font-size: 15px; color: #566070">Months owed</span>
+<span style="font-size: 15px; font-weight: 700">{{rd.chargedText}}</span>
+</div>
+<span style="font-size: 13px; color: #566070">{{rd.why}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-bottom: 1px solid #EEF0F3">
+<div style="display: flex; justify-content: space-between; gap: 16px">
+<span style="font-size: 15px; color: #566070">Interest (exact)</span>
+<span style="font-size: 15px; font-weight: 600">{{rd.interestText}}</span>
+</div>
+<span style="font-size: 13px; color: #566070">{{rd.formula}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid #EEF0F3">
+<div style="display: flex; justify-content: space-between; gap: 16px">
+<span style="font-size: 15px; color: #566070">Interest to collect</span>
+<span style="font-size: 16px; font-weight: 800">{{rd.roundedText}}</span>
+</div>
+<span style="align-self: flex-start; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: {{rd.roundBg}}; color: {{rd.roundFg}}">{{rd.roundLabel}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">Loan amount</span>
+<span style="font-size: 15px; font-weight: 700">{{rd.currentText}}</span>
+</div>
+</div>
+<div style="border-radius: 14px; background: {{tint}}; padding: 18px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600; color: #3B4453">Total to collect</span>
+<span style="font-size: 42px; font-weight: 800; line-height: 1.05; letter-spacing: -0.02em">{{rd.totalText}} <span style="font-size: 20px; font-weight: 600; color: #3B4453; letter-spacing: 0">Ks</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 320px">
+<label for="rd-pw" style="font-size: 14px; font-weight: 600; color: #3B4453">Password</label>
+<input id="rd-pw" type="password" value="{{pw}}" onChange="{{onPw}}" style="height: 50px; padding: 0 14px; border: 1px solid #C9D0DA; border-radius: 10px; font-size: 18px; color: #141821; background: #FFFFFF; width: 100%">
+</div>
+<sc-if value="{{err.redeem}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="padding: 12px 14px; border-radius: 10px; background: #FEF3F2; color: #912018; font-size: 15px; font-weight: 600">{{err.text}}</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" onClick="{{backIdle}}" style="flex: 1 1 120px; height: 52px; border-radius: 10px; border: 1px solid #C9D0DA; background: #FFFFFF; color: #141821; font-size: 16px; font-weight: 600; cursor: pointer">Go back</button>
+<button type="button" onClick="{{doRedeem}}" style="flex: 1 1 260px; min-height: 52px; padding: 10px 16px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; cursor: pointer">Collect {{rd.totalText}} Ks and release item</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{r.inDone}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: center; gap: 12px">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#145A3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+<h2 style="margin: 0; font-size: 22px; font-weight: 700; color: #145A3A">Saved. Redeemed without receipt.</h2>
+</div>
+<p style="margin: 0; font-size: 16px; color: #3B4453">{{dn.collected}}</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 22px; border-radius: 14px; background: {{tint}}; border: 2px solid {{accent}}">
+<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5"></path><path d="M12 13v8"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600; color: #3B4453">Fetch the item from box</span>
+<span style="font-size: 56px; font-weight: 800; line-height: 1; letter-spacing: 0.02em">{{dn.code}}</span>
+</div>
+</div>
+<div style="display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 12px; background: #FDF1E3; color: #7A3A05">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5"></path><path d="M12 16h.01"></path></svg>
+<span style="font-size: 15px; font-weight: 600">If the customer wants to keep the gold pawned, make a new pawn with today's date and a new receipt, and enter it at Night entry tonight.</span>
+</div>
+<p style="margin: 0; font-size: 15px; color: #3B4453">Keep the village head's letter with the signed paper book entry, marked {{dn.id}}.</p>
+<div>
+<button type="button" onClick="{{toList}}" style="height: 50px; padding: 0 22px; border-radius: 10px; border: none; background: {{accent}}; color: #FFFFFF; font-size: 16px; font-weight: 600; cursor: pointer">Back to all cases</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{r.showClosed}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #DDE2E8; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">{{r.closedTitle}}</h2>
+<p style="margin: 0; font-size: 15px; color: #3B4453">{{r.closedText}}</p>
+<sc-if value="{{r.closedHasProof}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{cv.proofRows}}" as="p" hint-placeholder-count="5">
+<div style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid #EEF0F3">
+<span style="font-size: 15px; color: #566070">{{p.label}}</span>
+<span style="font-size: 15px; font-weight: 600; text-align: right">{{p.value}}</span>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</section>
+</sc-if>
+
+</div>
+</div>
+</sc-if>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#16233F","options":["#16233F","#0F5B4A","#7A3E00","#1E4FAF"]},"startView":{"editor":"enum","options":["list","new","case","proof","done"],"default":"list"},"startCase":{"editor":null,"default":null},"$preview":{"width":1280,"height":1100}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = this.makeState(props);
+  }
+
+  componentDidUpdate(prev) {
+    if (prev.startView !== this.props.startView || prev.startCase !== this.props.startCase) {
+      this.setState(this.makeState(this.props));
+    }
+  }
+
+  emptyForm() {
+    return { name: '', address: '', phone: '', origDate: '', origAmount: '', renewDate: '', newAmount: '', comeBack: '28 Oct 2026' };
+  }
+
+  emptyProof() {
+    return { idName: '', idNumber: '', headName: '', village: '', letterDate: '', signed: false, reason: '' };
+  }
+
+  makeState(props) {
+    const v = props.startView || 'list';
+    const PROOF_ZL = { idName: 'Ko Zaw Lin', idNumber: '12/LaMaNa(N)045678', headName: 'U Aung Myint', village: 'Ward 3, Latha', letterDate: '30 Sep 2026', signed: true, reason: '' };
+    const PROOF_MYA = { idName: 'U Mya', idNumber: '12/KaMaYa(N)123456', headName: 'U Tin Maung', village: 'Ward 5, Kamayut', letterDate: '19 Oct 2026', signed: true, reason: '' };
+    let cases = [
+      {
+        id: 'LR-12', name: 'U Mya', address: '34 Pyay Road, Kamayut', phone: '09 450 123 456',
+        rem: { origDate: '', origAmount: '455,000', renewDate: '', newAmount: '' },
+        opened: '7 Oct 2026', comeBack: '21 Oct 2026', loan: 'B-19', status: 'found', proof: null, redeemed: null, closed: '',
+        visits: [
+          { date: '7 Oct 2026', note: 'Case opened. Remembers the amount (455,000) and that it was around September.' },
+          { date: '14 Oct 2026', note: 'Came back. Loan B-19 found. Receipt still lost. Asked for the village head letter and ID card. Come back 21 Oct 2026.' }
+        ]
+      },
+      {
+        id: 'LR-13', name: 'Daw Khin Khin', address: 'Thein Byu Road', phone: '',
+        rem: { origDate: '', origAmount: '', renewDate: '5 Sep 2026', newAmount: '1,200,000' },
+        opened: '14 Oct 2026', comeBack: '21 Oct 2026', loan: null, status: 'searching', proof: null, redeemed: null, closed: '',
+        visits: [
+          { date: '14 Oct 2026', note: 'Case opened. Renewed in early September, amount 1,200,000. Does not remember the first date. Come back 21 Oct 2026.' }
+        ]
+      },
+      {
+        id: 'LR-14', name: 'Ko Thura', address: 'Bahan', phone: '09 790 555 210',
+        rem: { origDate: '1 Oct 2026', origAmount: '300,000', renewDate: '', newAmount: '' },
+        opened: '20 Oct 2026', comeBack: '27 Oct 2026', loan: null, status: 'searching', proof: null, redeemed: null, closed: '',
+        visits: [ { date: '20 Oct 2026', note: 'Case opened. Come back 27 Oct 2026.' } ]
+      },
+      {
+        id: 'LR-11', name: 'Ma Su Su', address: '21 Anawrahta Road, Lanmadaw', phone: '',
+        rem: { origDate: '1 Sep 2026', origAmount: '600,000', renewDate: '', newAmount: '' },
+        opened: '4 Oct 2026', comeBack: '11 Oct 2026', loan: 'C-14', status: 'receipt_found', proof: null, redeemed: null, closed: '11 Oct 2026',
+        visits: [
+          { date: '4 Oct 2026', note: 'Case opened. Loan C-14 found. Come back 11 Oct 2026.' },
+          { date: '11 Oct 2026', note: 'Found the receipt at home. Case closed.' }
+        ]
+      },
+      {
+        id: 'LR-10', name: 'U Hla Win', address: 'Thaketa', phone: '',
+        rem: { origDate: '', origAmount: '200,000', renewDate: '', newAmount: '' },
+        opened: '26 Sep 2026', comeBack: '10 Oct 2026', loan: null, status: 'not_found', proof: null, redeemed: null, closed: '10 Oct 2026',
+        visits: [
+          { date: '26 Sep 2026', note: 'Case opened. Come back 3 Oct 2026.' },
+          { date: '3 Oct 2026', note: 'Came back. Still no matching loan. Come back 10 Oct 2026.' },
+          { date: '10 Oct 2026', note: 'No matching loan found. Closed by the boss.' }
+        ]
+      },
+      {
+        id: 'LR-9', name: 'Ko Zaw Lin', address: '7 Mahabandoola Road, Latha', phone: '',
+        rem: { origDate: '10 Sep 2026', origAmount: '455,000', renewDate: '', newAmount: '' },
+        opened: '18 Sep 2026', comeBack: '2 Oct 2026', loan: 'A-22', status: 'redeemed', proof: PROOF_ZL, redeemed: { date: '2 Oct 2026', total: '468,500' }, closed: '2 Oct 2026',
+        visits: [
+          { date: '18 Sep 2026', note: 'Case opened. Loan A-22 found. Come back 25 Sep 2026.' },
+          { date: '25 Sep 2026', note: 'Came back. Receipt still lost. Asked for the village head letter and ID card. Come back 2 Oct 2026.' },
+          { date: '2 Oct 2026', note: 'Proof recorded: ID Ko Zaw Lin (12/LaMaNa(N)045678), village head letter from U Aung Myint, Ward 3, Latha, dated 30 Sep 2026. Signed in the paper book.' },
+          { date: '2 Oct 2026', note: 'Redeemed without receipt. Collected 468,500 Ks. Item released from box A-22.' }
+        ]
+      }
+    ];
+    const st = {
+      view: 'list', listTab: 'due', q: '', caseId: null, cases: cases,
+      form: this.emptyForm(), pickId: null, newErr: '',
+      visitNote: '', visitNext: '28 Oct 2026',
+      mode: 'idle', proof: this.emptyProof(), pw: '', errText: '', errWhere: '',
+      lastNum: 14
+    };
+    if (v === 'new') {
+      st.view = 'new';
+      st.form = { name: 'U Mya', address: 'Pyay Road', phone: '09 450 123 456', origDate: '', origAmount: '455,000', renewDate: '', newAmount: '', comeBack: '28 Oct 2026' };
+    }
+    if (v === 'case') {
+      st.view = 'case';
+      st.caseId = props.startCase || 'LR-13';
+    }
+    if (v === 'proof') {
+      st.view = 'case';
+      st.caseId = 'LR-12';
+      st.mode = 'proof';
+      st.proof = Object.assign({}, PROOF_MYA);
+    }
+    if (v === 'done') {
+      st.view = 'case';
+      st.caseId = 'LR-12';
+      st.mode = 'done';
+      st.cases = cases.map((c) => (c.id !== 'LR-12' ? c : Object.assign({}, c, {
+        status: 'redeemed', proof: PROOF_MYA, redeemed: { date: '21 Oct 2026', total: '482,500' }, closed: '21 Oct 2026',
+        visits: c.visits.concat([
+          { date: '21 Oct 2026', note: 'Proof recorded: ID U Mya (12/KaMaYa(N)123456), village head letter from U Tin Maung, Ward 5, Kamayut, dated 19 Oct 2026. Signed in the paper book.' },
+          { date: '21 Oct 2026', note: 'Redeemed without receipt. Collected 482,500 Ks. Item released from box B-19.' }
+        ])
+      })));
+    }
+    return st;
+  }
+
+  renderVals() {
+    const accent = this.props.accent ?? '#16233F';
+    const tint = 'color-mix(in srgb, ' + accent + ' 7%, #FFFFFF)';
+    const s = this.state;
+    const set = (o) => this.setState(o);
+
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const TODAY = [2026, 9, 21];
+    const utc = (a) => Date.UTC(a[0], a[1], a[2]);
+    const fmtDate = (a) => a[2] + ' ' + MON[a[1]] + ' ' + a[0];
+    const addDays = (a, n) => {
+      const d = new Date(utc(a) + n * 86400000);
+      return [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()];
+    };
+    const addMonths = (a, n) => {
+      const t = a[1] + n;
+      const y = a[0] + Math.floor(t / 12);
+      const m = ((t % 12) + 12) % 12;
+      const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      return [y, m, Math.min(a[2], last)];
+    };
+    const money = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const parseAmt = (v) => {
+      const d = String(v || '').replace(/\D/g, '');
+      return d ? parseInt(d, 10) : 0;
+    };
+    const fmtTyped = (v) => {
+      const d = String(v || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      return d ? Number(d).toLocaleString('en-US') : '';
+    };
+    const parseDate = (t) => {
+      const m = String(t || '').trim().match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{4})$/);
+      if (!m) return null;
+      const mi = MON.map((x) => x.toLowerCase()).indexOf(m[2].toLowerCase());
+      if (mi < 0) return null;
+      return [parseInt(m[3], 10), mi, parseInt(m[1], 10)];
+    };
+    const within = (a, b, days) => Math.abs(utc(a) - utc(b)) <= days * 86400000;
+    const TODAY_T = fmtDate(TODAY);
+    const NEXT_T = fmtDate(addDays(TODAY, 7));
+    const rateFor = (a) => (a <= 2000000 ? 3 : 2.5);
+    const fmtMonths = (x) => {
+      const w = Math.floor(x);
+      return x - w > 0 ? (w ? w + '½' : '½') : String(w);
+    };
+    const plural = (n) => fmtMonths(n) + (n === 1 ? ' month' : ' months');
+    const charge = (start, end) => {
+      if (utc(end) < utc(start)) return { m: 0, left: 0, charged: 0, why: 'Already paid ahead.' };
+      let m = (end[0] - start[0]) * 12 + (end[1] - start[1]);
+      if (utc(addMonths(start, m)) > utc(end)) m -= 1;
+      if (m < 0) m = 0;
+      const left = Math.round((utc(end) - utc(addMonths(start, m))) / 86400000);
+      if (m === 0) return { m: m, left: left, charged: 1, why: 'The first month is always charged in full.' };
+      const extra = left <= 1 ? 0 : (left <= 10 ? 0.5 : 1);
+      const why = left <= 1 ? 'Leftover 0–1 day is free.' : (left <= 10 ? 'Leftover 2–10 days count as half a month.' : 'Leftover 11 or more days count as a full month.');
+      return { m: m, left: left, charged: m + extra, why: why };
+    };
+    const spanOf = (c) => {
+      const parts = [];
+      if (c.m) parts.push(c.m + (c.m > 1 ? ' months' : ' month'));
+      if (c.left) parts.push(c.left + (c.left > 1 ? ' days' : ' day'));
+      return parts.length ? parts.join(' ') : 'Same day';
+    };
+    const round500 = (x) => {
+      const base = Math.floor(x / 1000) * 1000;
+      const rem = Math.round((x - base) * 100) / 100;
+      if (rem < 250) return base;
+      if (rem < 750) return base + 500;
+      return base + 1000;
+    };
+    const roundInfo = (exact) => {
+      const r = round500(exact);
+      const diff = Math.round((r - exact) * 100) / 100;
+      if (diff > 0) return { value: r, chip: 'Rounded up ' + money(diff), bg: '#FDF1E3', fg: '#7A3A05' };
+      if (diff < 0) return { value: r, chip: 'Rounded down ' + money(-diff), bg: '#E3ECFB', fg: '#1B4AA8' };
+      return { value: r, chip: 'No rounding needed', bg: '#ECEEF1', fg: '#3B4453' };
+    };
+
+    const LOANS = [
+      { code: 'B-19', name: 'U Mya', address: '34 Pyay Road, Kamayut', item: 'Gold necklace · 1 kyattha', lines: [ { d: [2026, 8, 10], amt: 455000 } ], current: 455000, start: [2026, 8, 10], status: 'active' },
+      { code: 'C-02', name: 'U Mya Win', address: '12 Insein Road, Hlaing', item: 'Gold ring · 4 pè', lines: [ { d: [2026, 8, 2], amt: 450000 } ], current: 450000, start: [2026, 8, 2], status: 'active' },
+      { code: 'A-17', name: 'Daw Mya Mya', address: '8 Pyay Road, Sanchaung', item: 'Gold chain · 7 pè', lines: [ { d: [2026, 7, 21], amt: 450000 }, { d: [2026, 8, 20], amt: 300000 } ], current: 300000, start: [2026, 8, 20], status: 'active' },
+      { code: 'D-04', name: 'Daw Khin Khin', address: '77 Thein Byu Road, Mingala Taungnyunt', item: 'Two gold bangles · 1 kyattha 8 pè', lines: [ { d: [2026, 6, 3], amt: 1200000 }, { d: [2026, 8, 3], amt: 1200000 } ], current: 1200000, start: [2026, 8, 3], status: 'active' },
+      { code: 'D-11', name: 'Daw Khin Myat', address: '5 Bo Myat Tun Street, Botahtaung', item: 'Gold earrings · 3 pè', lines: [ { d: [2026, 7, 1], amt: 800000 } ], current: 800000, start: [2026, 7, 1], status: 'active' },
+      { code: 'B-08', name: 'U Thein Win', address: '19 Shwedagon Pagoda Road, Dagon', item: 'Gold ring · 2 pè', lines: [ { d: [2026, 8, 14], amt: 250000 } ], current: 250000, start: [2026, 8, 14], status: 'active' },
+      { code: 'C-14', name: 'Ma Su Su', address: '21 Anawrahta Road, Lanmadaw', item: 'Gold bracelet · 6 pè', lines: [ { d: [2026, 8, 1], amt: 600000 } ], current: 600000, start: [2026, 8, 1], status: 'active' },
+      { code: 'A-22', name: 'Ko Zaw Lin', address: '7 Mahabandoola Road, Latha', item: 'Gold ring · 3 pè 2 yway', lines: [ { d: [2026, 8, 10], amt: 455000 } ], current: 455000, start: [2026, 8, 10], status: 'done' }
+    ];
+    const loanBy = (code) => LOANS.find((l) => l.code === code) || null;
+    const HON = ['u', 'daw', 'ko', 'ma', 'maung', 'mg'];
+    const GEN = ['road', 'street', 'st', 'rd', 'no', 'lane', 'township', 'ward'];
+    const words = (t) => String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+    const findMatches = (name, address, rem) => {
+      const nw = words(name).filter((w) => w.length >= 2 && HON.indexOf(w) < 0);
+      const aw = words(address).filter((w) => w.length >= 3 && GEN.indexOf(w) < 0);
+      const oa = parseAmt(rem.origAmount);
+      const na = parseAmt(rem.newAmount);
+      const od = parseDate(rem.origDate);
+      const rd = parseDate(rem.renewDate);
+      if (!nw.length && !aw.length && !oa && !na && !od && !rd) return null;
+      const out = [];
+      LOANS.forEach((l) => {
+        const hits = [];
+        if (nw.length && nw.some((w) => l.name.toLowerCase().indexOf(w) >= 0)) hits.push('name');
+        if (aw.length && aw.some((w) => l.address.toLowerCase().indexOf(w) >= 0)) hits.push('address');
+        const amtHit = (oa && l.lines[0].amt === oa) || (na && (l.current === na || l.lines.some((x) => x.amt === na)));
+        if (amtHit) hits.push('amount');
+        const dateHit = (od && within(l.lines[0].d, od, 31)) || (rd && l.lines.slice(1).some((x) => within(x.d, rd, 31)));
+        if (dateHit) hits.push('date');
+        if (hits.length) out.push({ loan: l, hits: hits });
+      });
+      out.sort((a, b) => b.hits.length - a.hits.length);
+      return out.slice(0, 5);
+    };
+
+    const loanInfo = (l) => {
+      const last = l.lines[l.lines.length - 1];
+      return {
+        code: l.code,
+        name: l.name,
+        address: l.address,
+        item: l.item,
+        first: fmtDate(l.lines[0].d) + ' · ' + money(l.lines[0].amt),
+        hasNow: l.lines.length > 1,
+        now: 'Now ' + money(l.current) + ', counting from ' + fmtDate(last.d),
+        isDone: l.status === 'done'
+      };
+    };
+    const emptyLoan = { code: '', name: '', address: '', item: '', first: '', hasNow: false, now: '', isDone: false };
+
+    const matchItems = (list, pickedCode, onPick, pickLabel) => list.map((m) => {
+      const li = loanInfo(m.loan);
+      const picked = pickedCode === m.loan.code;
+      return Object.assign(li, {
+        hits: m.hits.map((h) => ({ label: h })),
+        picked: picked,
+        disabled: li.isDone,
+        border: picked ? '2px solid ' + accent : '1px solid #DDE2E8',
+        bg: picked ? tint : '#FFFFFF',
+        btnLabel: li.isDone ? 'Already done' : (picked ? 'Chosen' : pickLabel),
+        btnBorder: picked ? '1px solid ' + accent : '1px solid #C9D0DA',
+        btnBg: li.isDone ? '#F3F4F6' : (picked ? accent : '#FFFFFF'),
+        btnFg: li.isDone ? '#566070' : (picked ? '#FFFFFF' : '#141821'),
+        pick: () => onPick(m.loan.code)
+      });
+    });
+
+    const OPEN = ['searching', 'found', 'proof'];
+    const CHIP = {
+      searching: { label: 'Looking for the loan', bg: '#E3ECFB', fg: '#1B4AA8' },
+      found: { label: 'Loan found · waiting for proof', bg: '#FDF1E3', fg: '#7A3A05' },
+      proof: { label: 'Proof recorded · ready to redeem', bg: '#EAF5EF', fg: '#145A3A' },
+      redeemed: { label: 'Redeemed without receipt', bg: '#ECEEF1', fg: '#3B4453' },
+      receipt_found: { label: 'Receipt found', bg: '#ECEEF1', fg: '#3B4453' },
+      not_found: { label: 'Not found', bg: '#ECEEF1', fg: '#3B4453' }
+    };
+    const isOpen = (c) => OPEN.indexOf(c.status) >= 0;
+    const dueState = (c) => {
+      if (!isOpen(c)) return 'closed';
+      const cb = parseDate(c.comeBack);
+      if (!cb) return 'later';
+      if (utc(cb) === utc(TODAY)) return 'today';
+      if (utc(cb) < utc(TODAY)) return 'overdue';
+      return 'later';
+    };
+    const isDue = (c) => dueState(c) === 'today' || dueState(c) === 'overdue';
+
+    const toList = () => set({ view: 'list', caseId: null, mode: 'idle', pw: '', errText: '', errWhere: '', newErr: '', pickId: null });
+
+    const dueList = s.cases.filter(isDue);
+    const openList = s.cases.filter(isOpen);
+    const closedList = s.cases.filter((c) => !isOpen(c));
+    const tabsDef = [
+      { key: 'due', label: 'Due back today (' + dueList.length + ')', list: dueList },
+      { key: 'open', label: 'Open (' + openList.length + ')', list: openList },
+      { key: 'closed', label: 'Closed (' + closedList.length + ')', list: closedList }
+    ];
+    const curTab = tabsDef.find((t) => t.key === s.listTab) || tabsDef[0];
+    const q = s.q.trim().toLowerCase();
+    const shown = curTab.list.filter((c) => !q || (c.id + ' ' + c.name + ' ' + c.address).toLowerCase().indexOf(q) >= 0);
+    const openCase = (id) => set({ view: 'case', caseId: id, mode: 'idle', pw: '', errText: '', errWhere: '', visitNote: '', visitNext: NEXT_T, proof: this.emptyProof() });
+    const listCases = shown.map((c) => {
+      const ch = CHIP[c.status];
+      const l = c.loan ? loanBy(c.loan) : null;
+      const ds = dueState(c);
+      let nextText = 'Come back: ' + c.comeBack;
+      let nextFg = '#3B4453';
+      if (ds === 'today') { nextText = 'Come back: today'; nextFg = '#B42318'; }
+      if (ds === 'overdue') { nextText = 'Overdue since ' + c.comeBack; nextFg = '#B42318'; }
+      if (ds === 'closed') { nextText = 'Closed ' + c.closed; nextFg = '#566070'; }
+      return {
+        id: c.id,
+        name: c.name,
+        address: c.address,
+        chip: ch.label,
+        chipBg: ch.bg,
+        chipFg: ch.fg,
+        loanText: l ? 'Loan ' + l.code + ' · first line ' + fmtDate(l.lines[0].d) + ' · ' + money(l.lines[0].amt) : 'Loan not found yet',
+        openedText: 'Opened ' + c.opened,
+        nextText: nextText,
+        nextFg: nextFg,
+        open: () => openCase(c.id)
+      };
+    });
+    const listTabs = tabsDef.map((t) => ({
+      label: t.label,
+      on: t.key === curTab.key,
+      bg: t.key === curTab.key ? accent : 'transparent',
+      fg: t.key === curTab.key ? '#FFFFFF' : '#3B4453',
+      pick: () => set({ listTab: t.key })
+    }));
+
+    const f = s.form;
+    const newId = 'LR-' + (s.lastNum + 1);
+    const nm = s.view === 'new' ? findMatches(f.name, f.address, f) : null;
+    const newMatches = nm ? matchItems(nm, s.pickId, (code) => set({ pickId: s.pickId === code ? null : code }), 'This is the loan') : [];
+    const onField = (k, isMoney) => (e) => {
+      const nf = Object.assign({}, s.form);
+      nf[k] = isMoney ? fmtTyped(e.target.value) : e.target.value;
+      set({ form: nf, newErr: '' });
+    };
+    const pickedLoan = s.pickId ? loanBy(s.pickId) : null;
+    const saveCase = () => {
+      if (!f.name.trim() || !f.address.trim()) {
+        set({ newErr: 'Type at least the name and the address.' });
+        return;
+      }
+      const rem = { origDate: f.origDate.trim(), origAmount: f.origAmount, renewDate: f.renewDate.trim(), newAmount: f.newAmount };
+      const told = [];
+      if (rem.origDate) told.push('original date ' + rem.origDate);
+      if (rem.origAmount) told.push('original amount ' + rem.origAmount);
+      if (rem.renewDate) told.push('renew date ' + rem.renewDate);
+      if (rem.newAmount) told.push('new amount ' + rem.newAmount);
+      const cb = f.comeBack.trim() || NEXT_T;
+      const note = 'Case opened.' + (told.length ? ' Remembers ' + told.join(', ') + '.' : ' Does not remember the date or amount.') + (pickedLoan ? ' Loan ' + pickedLoan.code + ' found.' : ' Loan not found yet.') + ' Come back ' + cb + '.';
+      const nc = {
+        id: newId, name: f.name.trim(), address: f.address.trim(), phone: f.phone.trim(), rem: rem,
+        opened: TODAY_T, comeBack: cb, loan: pickedLoan ? pickedLoan.code : null, status: pickedLoan ? 'found' : 'searching',
+        proof: null, redeemed: null, closed: '', visits: [ { date: TODAY_T, note: note } ]
+      };
+      set({
+        cases: [nc].concat(s.cases), lastNum: s.lastNum + 1, view: 'case', caseId: newId, mode: 'idle',
+        pickId: null, form: this.emptyForm(), newErr: '', pw: '', errText: '', errWhere: '', visitNote: '', visitNext: NEXT_T
+      });
+    };
+
+    const c = s.view === 'case' ? s.cases.find((x) => x.id === s.caseId) : null;
+    let cv = {
+      id: '', name: '', address: '', chip: '', chipBg: '#ECEEF1', chipFg: '#3B4453', meta: '', metaFg: '#566070',
+      remRows: [], hasLoan: false, loan: emptyLoan, loanFirst: '', showBlockNote: false, showRedeemedNote: false, redeemedNote: '',
+      showMatches: false, noMatches: false, matches: [], noLoanClosed: false, visits: [], proofRows: []
+    };
+    let r = {
+      showProofBtn: false, showRedeemBtn: false, showVisit: false, showOther: false, showNotFoundBtn: false,
+      inReceiptFound: false, inNotFound: false, inProof: false, inRedeem: false, inDone: false,
+      showClosed: false, closedTitle: '', closedText: '', closedHasProof: false
+    };
+    let pv = { nameOk: false, nameBad: false, loanName: '' };
+    let rd = { loanLine: '', startText: '', spanText: '', chargedText: '', why: '', interestText: '', formula: '', roundedText: '', roundLabel: '', roundBg: '#ECEEF1', roundFg: '#3B4453', currentText: '', totalText: '' };
+    let dn = { collected: '', code: '', id: '' };
+    let caseFns = {
+      startProof: () => {}, startRedeem: () => {}, saveVisit: () => {}, askReceiptFound: () => {}, askNotFound: () => {},
+      confirmReceiptFound: () => {}, confirmNotFound: () => {}, saveProof: () => {}, doRedeem: () => {}, backIdle: () => {}
+    };
+
+    if (c) {
+      const ch = CHIP[c.status];
+      const L = c.loan ? loanBy(c.loan) : null;
+      const open = isOpen(c);
+      const ds = dueState(c);
+      let meta = 'Opened ' + c.opened + ' · ';
+      if (ds === 'today') meta += 'Due back today';
+      else if (ds === 'overdue') meta += 'Overdue since ' + c.comeBack;
+      else if (ds === 'later') meta += 'Come back ' + c.comeBack;
+      else meta += 'Closed ' + c.closed;
+
+      const updateCase = (patch, note, extra) => {
+        set(Object.assign({
+          cases: s.cases.map((x) => (x.id !== c.id ? x : Object.assign({}, x, patch, {
+            visits: note ? x.visits.concat([ { date: TODAY_T, note: note } ]) : x.visits
+          }))),
+          mode: 'idle', pw: '', errText: '', errWhere: ''
+        }, extra || {}));
+      };
+      const fail = (where, text) => set({ errWhere: where, errText: text });
+
+      const proofRows = c.proof ? [
+        { label: 'Name on the ID card', value: c.proof.idName },
+        { label: 'ID card number', value: c.proof.idNumber },
+        { label: 'Village head', value: c.proof.headName },
+        { label: 'Village / ward', value: c.proof.village },
+        { label: 'Letter dated', value: c.proof.letterDate },
+        { label: 'Signed in the paper book', value: c.proof.signed ? 'Yes' : 'No' }
+      ].concat(c.proof.reason ? [ { label: 'Name differs because', value: c.proof.reason } ] : []) : [];
+
+      const caseM = (!L && open) ? (findMatches(c.name, c.address, c.rem) || []) : [];
+      cv = {
+        id: c.id,
+        name: c.name,
+        address: c.address,
+        chip: ch.label,
+        chipBg: ch.bg,
+        chipFg: ch.fg,
+        meta: meta,
+        metaFg: (ds === 'today' || ds === 'overdue') ? '#B42318' : '#566070',
+        remRows: [
+          { label: 'Phone', value: c.phone || '—' },
+          { label: 'Original date', value: c.rem.origDate || '—' },
+          { label: 'Original amount', value: c.rem.origAmount ? c.rem.origAmount + ' Ks' : '—' },
+          { label: 'Renew date', value: c.rem.renewDate || '—' },
+          { label: 'New amount', value: c.rem.newAmount ? c.rem.newAmount + ' Ks' : '—' }
+        ],
+        hasLoan: !!L,
+        loan: L ? loanInfo(L) : emptyLoan,
+        loanFirst: L ? fmtDate(L.lines[0].d) + ' · ' + money(L.lines[0].amt) : '',
+        showBlockNote: !!L && open,
+        showRedeemedNote: !!L && c.status === 'redeemed',
+        redeemedNote: c.redeemed ? 'Redeemed without receipt on ' + c.redeemed.date + '. The old receipt is no longer valid; if it shows up, the Counter shows this case.' : '',
+        showMatches: !L && open,
+        noMatches: !L && open && caseM.length === 0,
+        matches: matchItems(caseM, null, (code) => updateCase({ loan: code, status: 'found' }, 'Loan ' + code + ' linked to this case. The Counter now blocks this receipt.'), 'This is the loan'),
+        noLoanClosed: !L && !open,
+        visits: c.visits.map((v) => ({ date: v.date, note: v.note })),
+        proofRows: proofRows
+      };
+
+      const mode = s.mode;
+      let closedTitle = '';
+      let closedText = '';
+      if (c.status === 'redeemed') {
+        closedTitle = 'Redeemed without receipt';
+        closedText = 'On ' + c.redeemed.date + ' · collected ' + c.redeemed.total + ' Ks. If the old receipt shows up, the Counter shows this case and blocks it.';
+      } else if (c.status === 'receipt_found') {
+        closedTitle = 'Receipt found';
+        closedText = 'Closed on ' + c.closed + '. The customer found the receipt, so the Counter works normally.';
+      } else if (c.status === 'not_found') {
+        closedTitle = 'Not found';
+        closedText = 'Closed on ' + c.closed + '. No matching loan was found.';
+      }
+      r = {
+        showProofBtn: mode === 'idle' && c.status === 'found',
+        showRedeemBtn: mode === 'idle' && c.status === 'proof',
+        showVisit: mode === 'idle' && open,
+        showOther: mode === 'idle' && open,
+        showNotFoundBtn: c.status === 'searching',
+        inReceiptFound: mode === 'receiptFound',
+        inNotFound: mode === 'notFound',
+        inProof: mode === 'proof',
+        inRedeem: mode === 'redeem',
+        inDone: mode === 'done',
+        showClosed: !open && mode !== 'done',
+        closedTitle: closedTitle,
+        closedText: closedText,
+        closedHasProof: c.status === 'redeemed' && proofRows.length > 0
+      };
+
+      const p = s.proof;
+      const nameOk = !!L && p.idName.trim().toLowerCase() === L.name.toLowerCase();
+      const nameBad = !!L && !!p.idName.trim() && !nameOk;
+      pv = { nameOk: nameOk, nameBad: nameBad, loanName: L ? L.name : '' };
+
+      let total = 0;
+      if (L) {
+        const rate = rateFor(L.current);
+        const cc = charge(L.start, TODAY);
+        const exact = Math.round(L.current * rate * cc.charged) / 100;
+        const ri = roundInfo(exact);
+        total = L.current + ri.value;
+        rd = {
+          loanLine: L.code + ' · ' + money(L.current) + ' Ks at ' + rate + '%',
+          startText: fmtDate(L.start),
+          spanText: spanOf(cc),
+          chargedText: plural(cc.charged),
+          why: cc.why,
+          interestText: money(exact) + ' Ks',
+          formula: money(L.current) + ' × ' + rate + '% × ' + fmtMonths(cc.charged),
+          roundedText: money(ri.value) + ' Ks',
+          roundLabel: ri.chip,
+          roundBg: ri.bg,
+          roundFg: ri.fg,
+          currentText: money(L.current) + ' Ks',
+          totalText: money(total)
+        };
+      }
+      dn = {
+        collected: 'Collected ' + (c.redeemed ? c.redeemed.total : money(total)) + ' Ks from ' + c.name + ' (' + c.id + ').',
+        code: L ? L.code : '',
+        id: c.id
+      };
+
+      caseFns = {
+        backIdle: () => set({ mode: 'idle', pw: '', errText: '', errWhere: '' }),
+        startProof: () => set({ mode: 'proof', proof: this.emptyProof(), pw: '', errText: '', errWhere: '' }),
+        startRedeem: () => set({ mode: 'redeem', pw: '', errText: '', errWhere: '' }),
+        askReceiptFound: () => set({ mode: 'receiptFound', errText: '', errWhere: '' }),
+        askNotFound: () => set({ mode: 'notFound', pw: '', errText: '', errWhere: '' }),
+        saveVisit: () => {
+          if (!s.visitNote.trim()) {
+            fail('visit', 'Write what happened at this visit.');
+            return;
+          }
+          const nb = s.visitNext.trim() || NEXT_T;
+          updateCase({ comeBack: nb }, s.visitNote.trim().replace(/\.?$/, '.') + ' Come back ' + nb + '.', { visitNote: '', visitNext: NEXT_T });
+        },
+        confirmReceiptFound: () => updateCase({ status: 'receipt_found', closed: TODAY_T }, 'The customer found the receipt. Case closed; the Counter works normally again.'),
+        confirmNotFound: () => {
+          if (!s.pw.trim()) {
+            fail('notFound', 'Type the password to close the case.');
+            return;
+          }
+          updateCase({ status: 'not_found', closed: TODAY_T }, 'No matching loan found. Closed by the boss.');
+        },
+        saveProof: () => {
+          const miss = [];
+          if (!p.idName.trim()) miss.push('name on the ID card');
+          if (!p.idNumber.trim()) miss.push('ID card number');
+          if (!p.headName.trim()) miss.push('village head\'s name');
+          if (!p.village.trim()) miss.push('village / ward');
+          if (!p.letterDate.trim()) miss.push('date on the letter');
+          if (miss.length) {
+            fail('proof', 'Still needed: ' + miss.join(', ') + '.');
+            return;
+          }
+          if (nameBad && !p.reason.trim()) {
+            fail('proof', 'The ID name is different from the loan name. Write the reason to continue.');
+            return;
+          }
+          if (!p.signed) {
+            fail('proof', 'Tick "The customer signed in the paper book" after they sign.');
+            return;
+          }
+          if (!s.pw.trim()) {
+            fail('proof', 'Type the password to save the proof.');
+            return;
+          }
+          const note = 'Proof recorded: ID ' + p.idName.trim() + ' (' + p.idNumber.trim() + '), village head letter from ' + p.headName.trim() + ', ' + p.village.trim() + ', dated ' + p.letterDate.trim() + '. Signed in the paper book.' + (nameBad ? ' Name differs from the loan because: ' + p.reason.trim() : '');
+          updateCase({ status: 'proof', proof: Object.assign({}, p) }, note);
+        },
+        doRedeem: () => {
+          if (!s.pw.trim()) {
+            fail('redeem', 'Type the password to redeem.');
+            return;
+          }
+          updateCase({ status: 'redeemed', redeemed: { date: TODAY_T, total: money(total) }, closed: TODAY_T }, 'Redeemed without receipt. Collected ' + money(total) + ' Ks. Item released from box ' + (L ? L.code : '') + '.', { mode: 'done' });
+        }
+      };
+    }
+
+    const onProof = (k) => (e) => {
+      const np = Object.assign({}, s.proof);
+      np[k] = k === 'signed' ? e.target.checked : e.target.value;
+      set({ proof: np, errText: '', errWhere: '' });
+    };
+
+    return {
+      accent: accent,
+      tint: tint,
+      dueCount: dueList.length,
+      isList: s.view === 'list',
+      isNew: s.view === 'new',
+      isCase: s.view === 'case' && !!c,
+      toList: toList,
+      newCase: () => set({ view: 'new', form: this.emptyForm(), pickId: null, newErr: '' }),
+
+      listTabs: listTabs,
+      q: s.q,
+      onQ: (e) => set({ q: e.target.value }),
+      listCases: listCases,
+      listEmpty: listCases.length === 0,
+      listEmptyText: q ? 'No cases match "' + s.q.trim() + '".' : (curTab.key === 'due' ? 'Nobody is due back today.' : 'No cases here.'),
+
+      newId: newId,
+      form: f,
+      onName: onField('name'),
+      onAddress: onField('address'),
+      onPhone: onField('phone'),
+      onOrigDate: onField('origDate'),
+      onOrigAmount: onField('origAmount', true),
+      onRenewDate: onField('renewDate'),
+      onNewAmount: onField('newAmount', true),
+      onComeBack: onField('comeBack'),
+      newNoInput: s.view === 'new' && !nm,
+      newNoMatch: s.view === 'new' && !!nm && nm.length === 0,
+      newMatches: newMatches,
+      newErrShow: !!s.newErr,
+      newErr: s.newErr,
+      saveCase: saveCase,
+      saveHint: pickedLoan ? 'Loan ' + pickedLoan.code + ' will be linked, and the Counter will block its receipt.' : 'No loan chosen: the case stays as "Looking for the loan".',
+
+      cv: cv,
+      r: r,
+      pv: pv,
+      rd: rd,
+      dn: dn,
+      err: { text: s.errText, visit: s.errWhere === 'visit', proof: s.errWhere === 'proof', redeem: s.errWhere === 'redeem', notFound: s.errWhere === 'notFound' },
+      visitNote: s.visitNote,
+      visitNext: s.visitNext,
+      onVisitNote: (e) => set({ visitNote: e.target.value, errText: '', errWhere: '' }),
+      onVisitNext: (e) => set({ visitNext: e.target.value }),
+      proof: s.proof,
+      onIdName: onProof('idName'),
+      onIdNumber: onProof('idNumber'),
+      onHeadName: onProof('headName'),
+      onVillage: onProof('village'),
+      onLetterDate: onProof('letterDate'),
+      onReason: onProof('reason'),
+      onSigned: onProof('signed'),
+      pw: s.pw,
+      onPw: (e) => set({ pw: e.target.value, errText: '', errWhere: '' }),
+      startProof: caseFns.startProof,
+      startRedeem: caseFns.startRedeem,
+      saveVisit: caseFns.saveVisit,
+      askReceiptFound: caseFns.askReceiptFound,
+      askNotFound: caseFns.askNotFound,
+      confirmReceiptFound: caseFns.confirmReceiptFound,
+      confirmNotFound: caseFns.confirmNotFound,
+      saveProof: caseFns.saveProof,
+      doRedeem: caseFns.doRedeem,
+      backIdle: caseFns.backIdle
+    };
+  }
+}
+</script>
+</body>
+</html>

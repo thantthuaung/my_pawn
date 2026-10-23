@@ -11,8 +11,9 @@ from decimal import Decimal
 
 from pawnshop import calc
 from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, RoundingDirection
-from pawnshop.history import EventKind
-from pawnshop.repo import Snapshot, Status, Transaction, TxType
+from pawnshop.history import Event, EventKind
+from pawnshop.lost import Hit
+from pawnshop.repo import CaseStatus, CaseStep, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction, TxType
 
 # ------------------------------------------------------------ main window
 
@@ -23,6 +24,7 @@ TAB_COUNTER = "Counter"
 TAB_NIGHT_ENTRY = "Night entry"
 TAB_REPORTS = "Reports"
 TAB_ADMIN = "Admin"
+TAB_LOST = "Lost receipts"
 
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -116,7 +118,8 @@ CHIP_ACTIVE = "Active"
 CHIP_WITH_BOSS = "Receipt with boss"
 CHIP_DONE = "Done"
 CHIP_FORFEITED = "Forfeited"
-CHIP_LOST = "Receipt lost"
+CHIP_REPORTED_LOST = "Receipt reported lost ({number})"
+CHIP_DONE_NO_RECEIPT = "Done · no receipt"
 
 # ------------------------------------------------------------ loan summary
 
@@ -129,7 +132,6 @@ TILE_COUNTING_FROM = "Counting from"
 PAID_AHEAD_TILE = "Paid ahead"
 RATE_BAND_LOW = "for {threshold} or less"
 RATE_BAND_HIGH = "for over {threshold}"
-LOST_RECEIPT = "Receipt lost. {note}"
 
 # ------------------------------------------------------------ receipt check
 
@@ -469,7 +471,7 @@ XL_NOTHING = "None"
 XL_LOAN_COLUMNS = (
     "Item code", "Name", "Address", "Description", "Pawn date", "Original amount",
     "Current amount", "Rate", "Counting from", "1-year date", "Status", "Done date",
-    "Receipt with boss", "Receipt lost", "Lost receipt note",
+    "Receipt with boss", "Lost receipt case",
 )
 XL_STATUS = {Status.ACTIVE: CHIP_ACTIVE, Status.DONE: CHIP_DONE, Status.FORFEITED: CHIP_FORFEITED}
 XL_YES = "Yes"
@@ -508,7 +510,6 @@ ADMIN_TITLE = "Admin"
 ADMIN_HINT = "Every change made here is saved in the change log, with the reason."
 ADMIN_SECTIONS = {
     "edit": ("Edit a loan", "Fix any detail"),
-    "lost": ("Lost receipt", "Mark it and add a note"),
     "forfeit": ("Forfeit items", "Past the 1-year date"),
     "rates": ("Rates", "For new loans"),
     "golive": ("Go-live date", "When the app started"),
@@ -537,8 +538,6 @@ EDIT_FIELDS = {
     "current_rate": "Rate",
     "current_start_date": "Counting from",
     "forfeit_from_date": "1-year date counts from",
-    "lost_receipt": "Receipt lost",
-    "lost_receipt_note": "Lost receipt note",
 }
 FIRST_LINE_HINT = "The Counter finds the loan by these two. Change them only if they were typed wrong."
 RATE_HINT = "The rate settings give {rate} for {amount}."
@@ -559,17 +558,7 @@ RATE_NEEDED = "Type the rate as a number, e.g. 3 or 2.5."
 DATE_NEEDED = "{field}: type the date like 10 Sep 2026."
 DONE_NEEDS_DATE = "A Done loan needs its done date."
 ACTIVE_HAS_NO_DONE_DATE = "An Active loan has no done date. Clear the done date, or change the status."
-LOST_NEEDS_NOTE = "Write how the customer was checked in the lost receipt note."
 CODE_TAKEN = "{code} is already used by another active loan."
-
-LOST_TITLE = "Lost receipt"
-LOST_HINT = "Check the customer against the book first. Then mark the loan so the counter knows it is handled by hand."
-LOST_NOTE_LABEL = "How did you check it is them? (required)"
-LOST_NOTE_PLACEHOLDER = "e.g. Matched name, address and item description in the book"
-MARK_LOST = "Mark receipt as lost"
-LOST_NOTE_NEEDED = "Write how you checked the customer first."
-LOST_DONE = "Marked. The counter will show “Receipt lost” for this loan, and your note is in the change log."
-ALREADY_LOST = "This receipt is already marked as lost. Note: {note}"
 
 FORFEIT_TITLE = "Forfeit items"
 FORFEIT_HINT = "These loans are past their 1-year date. Once forfeited, the item belongs to the shop."
@@ -689,6 +678,9 @@ LOG_WHAT = {
     "password": "Password",
     "restore": "Restored from backup",
     "go_live_date": "Go-live date",
+    # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
+    "lost_receipt": "Receipt lost",
+    "lost_receipt_note": "Lost receipt note",
 }
 
 
@@ -773,11 +765,12 @@ EVENT_NAMES = {
     EventKind.GIVEN_BACK: "Given back",
     EventKind.FORFEIT: "Forfeit",
     EventKind.ADMIN: "Admin change",
+    EventKind.LOST: "Lost receipt",
 }
 EVENT_FILTERS = {
     None: "All", EventKind.REDEEM: "Redeem", EventKind.RENEW: "Renew", EventKind.PARTIAL: "Partial",
     EventKind.GIVEN_BACK: "Given back", EventKind.NIGHT_ENTRY: "Night entry", EventKind.FORFEIT: "Forfeit",
-    EventKind.ADMIN: "Admin",
+    EventKind.ADMIN: "Admin", EventKind.LOST: "Lost receipts",
 }
 HISTORY_DAY_COLUMNS = ("Time", "Type", "Customer", "What happened", "Collected")
 HISTORY_LOAN_COLUMNS = ("When", "Type", "Customer", "What happened", "Collected")
@@ -810,6 +803,8 @@ HISTORY_RECEIPT_DAY = " from {date}"
 HISTORY_PAWNED = "Lent {amount} Ks at {rate} · typed in at Night entry"
 HISTORY_SAVED = "Saved {loans} · {amount} Ks lent"
 HISTORY_REASON = "Reason: {reason}"
+HISTORY_NO_RECEIPT = "Without the receipt · case {number}"
+HISTORY_CASE_NO_LOAN = "{number} · no loan linked yet"
 XL_HISTORY_SHEET = "History"
 XL_HISTORY_TITLE = "Pawn shop history · {date}"
 XL_HISTORY_COLUMNS = (
@@ -939,3 +934,306 @@ def rounding_total_text(interest: Interest) -> tuple[str, str]:
     if interest.direction is RoundingDirection.DOWN:
         return f"Interest rounded down {amount} Ks", "info"
     return "No rounding needed", "neutral"
+
+
+# ------------------------------------------------------------ lost receipts (spec 3.10)
+
+LOST_TITLE = "Lost receipts"
+LOST_HINT = (
+    "For customers who lost their receipt. Staff open cases and record visits. "
+    "Recording proof and redeeming need the password."
+)
+NEW_CASE = "New case"
+ALL_CASES = "All cases"
+CASE_LISTS = {"due": "Due back today ({n})", "open": "Open ({n})", "closed": "Closed ({n})"}
+CASE_SEARCH = "Search by name, address or case number"
+NO_CASES_DUE = "Nobody is due back today."
+NO_CASES = "No cases here."
+NO_CASES_MATCH = "No cases match “{text}”."
+CASE_STATUS = {
+    CaseStatus.SEARCHING: "Looking for the loan",
+    CaseStatus.FOUND: "Loan found · waiting for proof",
+    CaseStatus.PROOF: "Proof recorded · ready to redeem",
+    CaseStatus.REDEEMED: "Redeemed without receipt",
+    CaseStatus.RECEIPT_FOUND: "Receipt found",
+    CaseStatus.NOT_FOUND: "Not found",
+    CaseStatus.MARKED: "Marked lost in Admin",
+}
+CASE_LOAN = "Loan {code} · first line {line}"
+CASE_NO_LOAN = "Loan not found yet"
+CASE_NO_LOAN_CLOSED = "No loan linked"
+CASE_OPENED = "Opened {date}"
+CASE_COME_BACK = "Come back: {date}"
+CASE_COME_BACK_TODAY = "Come back: today"
+CASE_OVERDUE = "Overdue since {date}"
+CASE_META = "Opened {opened} · {state}"
+META_DUE_TODAY = "Due back today"
+META_COME_BACK = "Come back {date}"
+
+# New case
+NEW_CASE_TITLE = "New case <span style='color:#566070; font-weight:600'>{number}</span>"
+NEW_CASE_HINT = "Type what the customer remembers. Name and address are needed; fill in the rest only if they know it."
+THE_CUSTOMER = "The customer"
+CASE_NAME = "Name"
+CASE_ADDRESS = "Address"
+CASE_PHONE = "Phone (optional)"
+NAME_PLACEHOLDER = "e.g. U Mya"
+ADDRESS_PLACEHOLDER = "Street, township"
+PHONE_PLACEHOLDER = "09 ..."
+REMEMBERS_TITLE = "What they remember"
+REMEMBERS_HINT = "Leave a box empty if they don't know. Dates close to what they say also match."
+TOLD_ORIGINAL_DATE = "Original date"
+TOLD_ORIGINAL_AMOUNT = "Original amount (Ks)"
+TOLD_RENEW_DATE = "Renew date"
+TOLD_NEW_AMOUNT = "New amount (Ks)"
+RENEW_DATE_PLACEHOLDER = "If they renewed"
+NEW_AMOUNT_PLACEHOLDER = "After a partial payment"
+COME_BACK_ON = "Come back on"
+COME_BACK_HINT = "7 days from today. Change it if needed."
+MATCHES_TITLE = "Possible matches"
+MATCHES_HINT = (
+    "Updates as you type. Ticks show which details match. "
+    "Choose one if you're sure, or save without one and keep looking."
+)
+MATCHES_WAITING = "Type the name, address or amount to see possible matches."
+NO_MATCHES_NEW = "No matching loans. You can still save the case and keep looking."
+HITS = {Hit.NAME: "✓ name", Hit.ADDRESS: "✓ address", Hit.AMOUNT: "✓ amount", Hit.DATE: "✓ date"}
+MATCH_FIRST = "First line: {line}"
+MATCH_NOW = "Now {amount}, counting from {date}"
+THIS_IS_THE_LOAN = "This is the loan"
+CHOSEN = "Chosen"
+ALREADY_DONE = "Already done"
+IN_CASE = "In case {number}"
+SAVE_CASE = "Save case {number}"
+CANCEL = "Cancel"
+SAVE_HINT_LINKED = "Loan {code} will be linked, and the Counter will block its receipt."
+SAVE_HINT_NONE = "No loan chosen: the case stays as “Looking for the loan”."
+NEEDS_NAME_ADDRESS = "Type at least the name and the address."
+CASE_DATE_FUTURE = "{field} can't be after today."
+COME_BACK_PAST = "The come-back date can't be before today."
+
+# One case
+TOLD_TITLE = "What the customer told us"
+TOLD_PHONE = "Phone"
+TOLD_AMOUNT = "{amount} Ks"
+UNKNOWN = "—"
+THE_LOAN = "The loan"
+LOAN_FIRST = "First line on the receipt: {line}"
+BLOCK_NOTE = (
+    "The Counter blocks this receipt while the case is open. "
+    "If anyone brings it in, staff see a warning and can't collect money."
+)
+REDEEMED_NOTE = (
+    "Redeemed without receipt on {date}. The old receipt is no longer valid; "
+    "if it shows up, the Counter shows this case."
+)
+CASE_MATCHES = "Not found yet. Possible matches from what the customer told us:"
+NO_LOAN_LINKED = "No loan was linked to this case."
+NO_MATCHES_CASE = "No matches. Ask for more details at the next visit."
+VISITS_TITLE = "Visits"
+NEXT_PROOF_TITLE = "Next step: proof"
+NEXT_PROOF_TEXT = (
+    "When the customer brings the village head's letter and their ID card, "
+    "check them, have them sign in the paper book, then record it here."
+)
+RECORD_PROOF = "Record proof"
+PROOF_DONE_TITLE = "Proof recorded"
+PROOF_ROWS = (
+    "Name on the ID card", "ID card number", "Village head", "Village / ward", "Letter dated",
+    "Signed in the paper book",
+)
+PROOF_REASON_ROW = "Name differs because"
+REDEEM_NO_RECEIPT = "Redeem without receipt"
+VISIT_TITLE = "Record a visit"
+VISIT_HINT = "Write what happened today and when the customer should come back. No password needed."
+VISIT_NOTE = "What happened"
+VISIT_PLACEHOLDER = "e.g. Came back. Receipt still lost. Asked for the village head letter and ID card."
+SAVE_VISIT = "Save visit"
+VISIT_NEEDS_NOTE = "Write what happened at this visit."
+OTHER_TITLE = "Other"
+RECEIPT_FOUND_TEXT = "The customer found the receipt after all. Closes the case and the Counter works normally again."
+RECEIPT_FOUND = "Receipt found"
+NOT_FOUND_TEXT = "No matching loan after the visits. Closes the case."
+CLOSE_NOT_FOUND = "Close as not found"
+FOUND_QUESTION = "The customer has the receipt again?"
+FOUND_DETAIL = "Check it's the right receipt (first line {line}). This closes {number} and removes the block on the Counter."
+FOUND_DETAIL_NO_LOAN = "This closes {number}."
+YES_RECEIPT_FOUND = "Yes, receipt found"
+NOT_FOUND_QUESTION = "Close {number} as not found?"
+NOT_FOUND_DETAIL = "Use this when no matching loan exists. Needs the password."
+PASSWORD_TO_CLOSE = "Type the password to close the case."
+NEEDS_PASSWORD = "Needs password"
+PROOF_HINT = "Look at the original ID card and the village head's letter. Copy the details exactly."
+PROOF_ID_NAME = "Full name on the ID card"
+PROOF_ID_NUMBER = "ID card number"
+PROOF_VILLAGE_HEAD = "Village head's name"
+PROOF_VILLAGE = "Village / ward"
+PROOF_LETTER_DATE = "Date on the letter"
+ID_NUMBER_PLACEHOLDER = "e.g. 12/KaMaYa(N)123456"
+SAME_NAME = "Same name as on the loan: {name}"
+OTHER_NAME = "The name on the ID is different from the loan ({name})."
+OTHER_NAME_HINT = "Normally only the person named on the loan may collect. Write the reason to continue."
+PROOF_REASON = "Reason"
+SIGNED = "The customer signed in the paper book"
+SAVE_PROOF = "Save proof"
+PROOF_MISSING = "Still needed: {fields}."
+PROOF_MISSING_FIELDS = (
+    "name on the ID card", "ID card number", "village head's name", "village / ward", "date on the letter",
+)
+PROOF_NEEDS_REASON = "The ID name is different from the loan name. Write the reason to continue."
+PROOF_NEEDS_SIGNED = "Tick “The customer signed in the paper book” after they sign."
+PASSWORD_TO_PROOF = "Type the password to save the proof."
+LETTER_DATE_FUTURE = "The date on the letter can't be after today."
+REDEEM_SAME = "Same calculation as a normal redeem"
+ROW_LOAN = "Loan"
+LOAN_LINE = "{code} · {amount} Ks at {rate}"
+PASSWORD_TO_REDEEM = "Type the password to redeem."
+DONE_TITLE = "Saved. Redeemed without receipt."
+DONE_COLLECTED = "Collected {total} Ks from {name} ({number})."
+KEEP_PAWNED = (
+    "If the customer wants to keep the gold pawned, make a new pawn with today's date "
+    "and a new receipt, and enter it at Night entry tonight."
+)
+KEEP_LETTER = "Keep the village head's letter with the signed paper book entry, marked {number}."
+BACK_TO_CASES = "Back to all cases"
+CLOSED_REDEEMED = "On {date} · collected {total} Ks. If the old receipt shows up, the Counter shows this case and blocks it."
+CLOSED_RECEIPT_FOUND = "Closed on {date}. The customer found the receipt, so the Counter works normally."
+CLOSED_NOT_FOUND = "Closed on {date}. No matching loan was found."
+CLOSED_MARKED = "Marked as lost in Admin on {date}, before the Lost receipts tab. Nothing is blocked."
+
+# Each step, in the Visits list and in History
+STEP_OPENED = "Case opened. Remembers {told}. Come back {date}."
+STEP_OPENED_NOTHING = "Case opened. Does not remember the date or amount. Come back {date}."
+STEP_LINKED = "Loan {code} linked to this case. The Counter now blocks this receipt."
+STEP_VISIT = "{note} Come back {date}."
+STEP_PROOF = "Proof recorded: ID {id}, village head letter from {head}, {village}, dated {date}. Signed in the paper book."
+STEP_NAME_REASON = " Name differs from the loan because: {reason}"
+STEP_REDEEMED = "Redeemed without receipt. Collected {total} Ks. Item released from box {code}."
+STEP_RECEIPT_FOUND = "The customer found the receipt. Case closed; the Counter works normally again."
+STEP_NOT_FOUND = "No matching loan found. Closed by the boss."
+STEP_MARKED = "Marked as lost in Admin, before the Lost receipts tab. Note: {note}"
+
+# On the Counter
+LOST_BLOCK_TITLE = "This receipt was reported lost"
+LOST_BLOCK_TEXT = (
+    "Reported lost on {date} by {name} (case {number}). "
+    "The case is still open, so this receipt can't be used at the counter."
+)
+LOST_BLOCK_DO = "Don't collect money. Keep the receipt and call the boss."
+OLD_RECEIPT_TITLE = "Redeemed without the receipt on {date}"
+OLD_RECEIPT_TEXT = (
+    "Case {number} · ID: {name}, {id_number} · Village head letter from {head}, {village}, "
+    "dated {date} · Signed in the paper book."
+)
+OLD_RECEIPT_DO = "This receipt is no longer valid. Keep it and tell the boss."
+OPEN_CASE = "Open case {number}"
+
+
+def case_list_label(key: str, n: int) -> str:
+    """Due back today (2)"""
+    return CASE_LISTS[key].format(n=n)
+
+
+def stamp_day(stamp: str) -> str:
+    """'2026-10-07 14:05:00' -> 7 Oct 2026"""
+    return calc.format_date(datetime.fromisoformat(stamp).date())
+
+
+def told_text(told: Told) -> str:
+    """original amount 455,000, renew date 5 Sep 2026 ("" if they remember nothing)"""
+    parts = []
+    if told.original_date:
+        parts.append(f"original date {calc.format_date(told.original_date)}")
+    if told.original_amount:
+        parts.append(f"original amount {calc.format_ks(told.original_amount)}")
+    if told.renew_date:
+        parts.append(f"renew date {calc.format_date(told.renew_date)}")
+    if told.new_amount:
+        parts.append(f"new amount {calc.format_ks(told.new_amount)}")
+    return ", ".join(parts)
+
+
+def case_next_text(case: LostCase, today: date) -> tuple[str, bool]:
+    """A case card's last line: (text, red?). Come back: 27 Oct 2026 / today / Overdue since ..."""
+    if not case.is_open:
+        return CLOSED.format(date=stamp_day(case.closed_at)), False
+    if case.come_back_on == today:
+        return CASE_COME_BACK_TODAY, True
+    if case.come_back_on < today:
+        return CASE_OVERDUE.format(date=calc.format_date(case.come_back_on)), True
+    return CASE_COME_BACK.format(date=calc.format_date(case.come_back_on)), False
+
+
+def case_meta(case: LostCase, today: date) -> tuple[str, bool]:
+    """Opened 7 Oct 2026 · Due back today: (text, red?)"""
+    if not case.is_open:
+        state = CLOSED.format(date=stamp_day(case.closed_at))
+    elif case.come_back_on == today:
+        state = META_DUE_TODAY
+    elif case.come_back_on < today:
+        state = CASE_OVERDUE.format(date=calc.format_date(case.come_back_on))
+    else:
+        state = META_COME_BACK.format(date=calc.format_date(case.come_back_on))
+    return CASE_META.format(opened=stamp_day(case.opened_at), state=state), case.due(today)
+
+
+def proof_id(case: LostCase, with_number: bool = True) -> str:
+    """U Mya (12/KaMaYa(N)123456), or only the name (Excel never has ID numbers)."""
+    proof = case.proof
+    return f"{proof.id_name} ({proof.id_number})" if with_number else proof.id_name
+
+
+def step_text(
+    step: LostStep, case: LostCase, loan_code: str | None, total: int | None, with_id_number: bool = True
+) -> str:
+    """What happened at one step of a case (`total`: the money of a redeem without the receipt)."""
+    kind = step.step
+    come_back = calc.format_date(step.come_back_on) if step.come_back_on else ""
+    if kind is CaseStep.OPENED:
+        told = told_text(case.told)
+        return STEP_OPENED.format(told=told, date=come_back) if told else STEP_OPENED_NOTHING.format(date=come_back)
+    if kind is CaseStep.LINKED:
+        return STEP_LINKED.format(code=loan_code)
+    if kind is CaseStep.VISIT:
+        note = step.note if step.note.endswith((".", "!", "?", "။")) else f"{step.note}."
+        return STEP_VISIT.format(note=note, date=come_back)
+    if kind is CaseStep.PROOF:
+        proof = case.proof
+        text = STEP_PROOF.format(
+            id=proof_id(case, with_id_number), head=proof.village_head, village=proof.village,
+            date=calc.format_date(proof.letter_date),
+        )
+        return text + (STEP_NAME_REASON.format(reason=proof.name_reason) if proof.name_reason else "")
+    if kind is CaseStep.REDEEMED:
+        return STEP_REDEEMED.format(total=calc.format_ks(total or 0), code=loan_code)
+    if kind is CaseStep.RECEIPT_FOUND:
+        return STEP_RECEIPT_FOUND
+    if kind is CaseStep.NOT_FOUND:
+        return STEP_NOT_FOUND
+    return STEP_MARKED.format(note=step.note or "–")
+
+
+def closed_text(case: LostCase, total: int | None) -> tuple[str, str]:
+    """A closed case's title and line."""
+    day = stamp_day(case.closed_at)
+    if case.status is CaseStatus.REDEEMED:
+        return CASE_STATUS[case.status], CLOSED_REDEEMED.format(date=day, total=calc.format_ks(total or 0))
+    if case.status is CaseStatus.RECEIPT_FOUND:
+        return CASE_STATUS[case.status], CLOSED_RECEIPT_FOUND.format(date=day)
+    if case.status is CaseStatus.NOT_FOUND:
+        return CASE_STATUS[case.status], CLOSED_NOT_FOUND.format(date=day)
+    return CASE_STATUS[case.status], CLOSED_MARKED.format(date=day)
+
+
+def lost_event_text(event: Event, with_id_number: bool = True) -> str:
+    """History: one step of a case. LR-12: Case opened. Remembers original amount 455,000. ..."""
+    code = event.snapshot.item_code if event.snapshot else None
+    total = event.transaction.total_paid if event.transaction else None
+    return f"{event.case.number}: {step_text(event.step, event.case, code, total, with_id_number)}"
+
+
+def xl_case(loan: Loan) -> str | None:
+    """The Excel loan list's lost-receipt column: LR-12 · Loan found · waiting for proof"""
+    if loan.lost_case is None:
+        return None
+    return f"{loan.lost_case_number} · {CASE_STATUS[loan.lost_case_status]}"

@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal
 from html import escape
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
@@ -35,11 +35,13 @@ from pawnshop.repo import (
     QuoteChanged,
     ReceiptLine,
     ReceiptWithBoss,
+    ReportedLost,
     RepoError,
     Status,
     Transaction,
     TxType,
     WriteJob,
+    case_number,
 )
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
@@ -82,21 +84,57 @@ ks = calc.format_ks
 
 
 def loan_chips(loan: Loan) -> list[tuple[str, str]]:
+    if loan.reported_lost:
+        return [(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number), "danger")]
     if loan.status is Status.DONE:
-        chips = [(s.CHIP_DONE, "done")]
-    elif loan.status is Status.FORFEITED:
-        chips = [(s.CHIP_FORFEITED, "danger")]
-    elif loan.has_open_job:
-        chips = [(s.CHIP_WITH_BOSS, "warning")]
-    else:
-        chips = [(s.CHIP_ACTIVE, "active")]
-    if loan.lost_receipt:
-        chips.append((s.CHIP_LOST, "danger"))
-    return chips
+        return [(s.CHIP_DONE_NO_RECEIPT if loan.redeemed_without_receipt else s.CHIP_DONE, "done")]
+    if loan.status is Status.FORFEITED:
+        return [(s.CHIP_FORFEITED, "danger")]
+    if loan.has_open_job:
+        return [(s.CHIP_WITH_BOSS, "warning")]
+    return [(s.CHIP_ACTIVE, "active")]
 
 
 def bold(text: str) -> str:
     return f"<b style='color:{TEXT}'>{escape(text)}</b>"
+
+
+class LostBlock(QFrame):
+    """The red box that takes Collect's place when the receipt was reported lost, or when
+    an old receipt shows up for a loan redeemed without it (counter.html: showLostBlock,
+    showOldReceipt). It links to the case."""
+
+    open_case = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("lostBlock")
+        self.case_id: int | None = None
+        row = QHBoxLayout(self)
+        row.setContentsMargins(24, 24, 24, 24)
+        row.setSpacing(16)
+        row.addWidget(icons.icon_label("alert", TONES["danger"], 30), 0, Qt.AlignmentFlag.AlignTop)
+        texts = QVBoxLayout()
+        texts.setSpacing(8)
+        self.title = label("", "lostTitle", wrap=True)
+        self.text = label("", "lostText", wrap=True)
+        self.instruction = label("", "lostDo", wrap=True)
+        for widget in (self.title, self.text, self.instruction):
+            texts.addWidget(widget)
+        self.button = button("", "dangerOutline")
+        texts.addSpacing(4)
+        texts.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeft)
+        row.addLayout(texts, 1)
+        self.button.clicked.connect(lambda: self.open_case.emit(self.case_id))
+        self.hide()
+
+    def set(self, title: str, text: str, instruction: str, case_id: int) -> None:
+        self.title.setText(title)
+        self.text.setText(text)
+        self.instruction.setText(instruction)
+        self.case_id = case_id
+        self.button.setText(s.OPEN_CASE.format(number=case_number(case_id)))
+        self.show()
 
 
 # ------------------------------------------------- "Receipts for the boss" strip
@@ -382,6 +420,8 @@ class JobStrip(QWidget):
 
 
 class CounterScreen(QWidget):
+    open_case = Signal(int)  # "Open case LR-12" on the red lost-receipt box
+
     def __init__(self, store: Store):
         super().__init__()
         self.store = store
@@ -607,6 +647,11 @@ class CounterScreen(QWidget):
         page.setSpacing(12)
         page.addWidget(self.loan_scroll, 1)
         page.addWidget(self._build_total())  # pinned: always in view
+        # In Total to collect's place, so it is in view too: a receipt reported lost,
+        # or an old receipt of a loan redeemed without it.
+        self.lost_block = LostBlock()
+        self.lost_block.open_case.connect(self.open_case)
+        page.addWidget(self.lost_block)
 
         self.result_card = Card()
         self.result_card.body.setSpacing(16)
@@ -711,8 +756,6 @@ class CounterScreen(QWidget):
         status.addStretch()
         top.addLayout(status)
         card.body.addLayout(top)
-        self.sum_lost = message("", "danger")
-        card.body.addWidget(self.sum_lost)
         tiles = QHBoxLayout()
         tiles.setSpacing(12)
         self.tile_original = Tile(s.TILE_ORIGINAL)
@@ -739,8 +782,6 @@ class CounterScreen(QWidget):
         else:
             self.sum_forfeit.setText(s.CLOSED.format(date=fd(closed_on)) if closed_on else "")
         self.sum_forfeit.setVisible(bool(self.sum_forfeit.text()))
-        note = s.LOST_RECEIPT.format(note=loan.lost_receipt_note or "") if loan.lost_receipt else ""
-        set_message(self.sum_lost, note, "danger")
 
         settings = self.store.repo.rate_settings()
         low = calc.rate_band(loan.current_amount, settings) is RateBand.LOW
@@ -1001,11 +1042,24 @@ class CounterScreen(QWidget):
         self.collect_message.hide()
         self.rate_warning_holder.hide()
         self.boss_note_holder.hide()
+        self.lost_block.hide()
 
+        if loan.reported_lost:  # no Redeem, Renew or Partial payment for it (spec 3.10)
+            self.collect_card.hide()
+            self.total_box.hide()
+            self.done_notice.hide()
+            case = self.store.repo.get_lost_case(loan.lost_case)
+            text = s.LOST_BLOCK_TEXT.format(date=s.stamp_day(case.opened_at), name=case.customer_name, number=case.number)
+            self.lost_block.set(s.LOST_BLOCK_TITLE, text, s.LOST_BLOCK_DO, case.id)
+            return
         if loan.status is not Status.ACTIVE:
             self.collect_card.hide()
             self.total_box.hide()
-            self.done_notice.set(self._closed_text(), "neutral", s.NOTHING_TO_COLLECT)
+            if loan.redeemed_without_receipt:  # this receipt is no longer valid
+                self.done_notice.hide()
+                self._show_old_receipt()
+            else:
+                self.done_notice.set(self._closed_text(), "neutral", s.NOTHING_TO_COLLECT)
             return
         self.done_notice.hide()
         self.collect_card.show()
@@ -1121,6 +1175,16 @@ class CounterScreen(QWidget):
         )
         self._action = (PARTIAL, paid)
 
+    def _show_old_receipt(self) -> None:
+        case = self.store.repo.get_lost_case(self.loan.lost_case)
+        proof = case.proof
+        text = s.OLD_RECEIPT_TEXT.format(
+            number=case.number, name=proof.id_name, id_number=proof.id_number, head=proof.village_head,
+            village=proof.village, date=fd(proof.letter_date),
+        )
+        title = s.OLD_RECEIPT_TITLE.format(date=fd(self._closed_on() or self.loan.done_date))
+        self.lost_block.set(title, text, s.OLD_RECEIPT_DO, case.id)
+
     def _closed_text(self) -> str:
         """Redeemed on 2 Oct 2026 · paid 468,500 Ks / Forfeited on 1 Nov 2027"""
         closed_on = self._closed_on()
@@ -1189,7 +1253,7 @@ class CounterScreen(QWidget):
             self._reload_loan()
             self.collect_message.set(s.QUOTE_CHANGED, "danger")
             return
-        except (ReceiptWithBoss, NotActive):
+        except (ReceiptWithBoss, NotActive, ReportedLost):
             self._reload_loan()  # the screen now shows why
             return
         except RepoError as error:

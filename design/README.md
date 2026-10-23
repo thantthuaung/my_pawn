@@ -9,6 +9,7 @@ The approved design mockups for the pawn shop app. They were made in a web desig
 | mockup/night_entry.html | Night entry |
 | mockup/reports.html | Reports |
 | mockup/admin.html | Admin |
+| mockup/lost_receipts.html | Lost receipts: the list of cases, a new case, one case (see README_LOST_RECEIPTS.md) |
 | screenshots/ | Pictures of the mockups (if added) |
 
 How to read the HTML:
@@ -23,3 +24,6 @@ Changes made after these mockups, which the app should keep:
 - Find the loan: date and amount side by side.
 - At 1280×800, "Total to collect" and the Collect button always stay visible.
 - Night entry, Reports and Admin share one password (added in Phase 6).
+- The History tab (not in the mockups) sits after Admin, and Lost receipts after it.
+- Six tabs at 1366 wide: the tabs are a little closer (14px padding, 4px apart), and below 1500 wide the Boss screen button shows only its icon.
+- Counter: the red lost-receipt boxes take the place of Total to collect, so they stay in view on a short screen.

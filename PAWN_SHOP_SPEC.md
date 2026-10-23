@@ -37,7 +37,8 @@ pawnshop/
   app.py              # entry point
   calc.py             # all business rules, pure functions, no Qt
   db.py               # connection, schema, migrations
-  repo.py             # read/write loans, transactions, write jobs, audit log
+  repo.py             # read/write loans, transactions, write jobs, audit log, lost-receipt cases
+  lost.py             # lost receipts: the possible matches (3.10)
   backup.py
   export.py           # Excel
   security.py         # password hashing
@@ -49,6 +50,7 @@ pawnshop/
     night_entry.py
     reports.py
     admin.py
+    lost_receipts.py  # the Lost receipts tab (6.7)
     widgets.py        # money input, status chips, cards, confirm panel
 tests/
   test_calc.py
@@ -172,6 +174,34 @@ From the start date on, the normal rules apply again.
   - **Redeem** shows the warning "This receipt is still with the boss — get it back from the tray first", then is allowed. Saving the redeem closes the loan's open jobs automatically, so they disappear from the boss's list and the Counter strip, and records why in `write_jobs.close_reason`. On the receipt check, that line shows as "Not written".
   - **Renew** and **Partial payment** are blocked, with the message "Receipt No. {n} is still with the boss. Press Given back first."
 
+### 3.10 Lost receipts
+
+A customer who lost the paper receipt can't be served at the Counter. Staff open a **case** for them, find the loan, and the loan is redeemed only after proof. The screen is in 6.7.
+
+- Case numbers run **LR-1, LR-2, …** and are never given twice or restarted.
+- **New case (staff, no password):**
+  - name and address (required), phone (optional)
+  - whatever the customer remembers, all optional: original date, original amount, renew date, new amount (after a partial payment)
+  - "Come back on": today + 7 days by default, can be changed, not before today
+- **Possible matches**, updated as staff type, from every loan (active, done or forfeited). A loan matches on each detail that fits:
+  - name: any word of it, except titles (U, Daw, Ko, Ma, Maung, ဦး, ဒေါ်, ကို, မောင်); address: any word of 3 letters or more, except words like Road, Street, No., လမ်း, အမှတ်
+  - amount: the original amount, or the new amount equal to the current amount or a later line's amount
+  - date: the original date within 31 days of the first line, or the renew date within 31 days of a later line (renewal or partial payment)
+  - Most matching details first (then active loans, then the newest), at most 5. Each shows which details matched.
+  - Staff press **This is the loan** (only an active loan that is not in another open case), or save without one ("Looking for the loan") and keep looking: the matches then show on the case.
+- **While a loan is linked to an open case**, its status chip is "Receipt reported lost (LR-12)" and the Counter takes no money for it. Instead of Collect it shows a red box: "This receipt was reported lost. Reported lost on {date} by {name} (case LR-12). The case is still open, so this receipt can't be used at the counter. **Don't collect money. Keep the receipt and call the boss.**" Redeem, Renew and Partial payment are refused, by the repository too. A loan is in one open case at most.
+- **Visits (staff):** each visit adds a dated note (required) and a new come-back date (today + 7 by default). A case is **due back** when it is open and its come-back date is today or earlier; the tab's badge counts them.
+- **Receipt found (staff):** closes the case and removes the block. Staff may do this, because no gold leaves the shop.
+- **Proof (password), once the loan is linked:**
+  - full name as on the ID card, full ID number, village head's name, village or ward, date of the village letter (not after today), and a tick for "The customer signed in the paper book" (required)
+  - the app compares the ID name with the loan's customer name (ignoring capitals and extra spaces). If they differ, it warns that normally only the named person may collect, and a written reason is required to continue.
+- **Redeem without receipt (password, only after the proof):** the normal redeem calculation (3.4) and screen. It is saved as a redeem linked to the case; the loan becomes Done and the case "Redeemed without receipt". Open receipt jobs for the boss are closed as with a normal redeem (3.9). Always a redeem: never a renewal or partial payment without the receipt. Afterwards the screen says "If the customer wants to keep the gold pawned, make a new pawn with today's date and a new receipt, and enter it at Night entry tonight."
+- **If the old receipt shows up later**, the Counter shows a red box instead of "Nothing to collect": "Redeemed without the receipt on {date}. Case LR-12 · ID: {name}, {ID number} · Village head letter from {village head}, {village}, dated {date} · Signed in the paper book. **This receipt is no longer valid. Keep it and tell the boss.**"
+- **Not found (password):** closes a case that has no linked loan.
+- **History:** every step (opened, loan linked, visit, proof recorded, redeemed, closed) is its own row, of the type "Lost receipt". The redeem's own row (with the money) says "Without the receipt · case LR-12".
+- **ID numbers are never in an Excel export.**
+- This replaces Admin's "Lost receipt" mark. Database migration 4 turns each loan marked lost into a closed case ("Marked lost in Admin") with its note and the time it was marked, and removes the two old columns. Nothing is blocked for those loans.
+
 ## 4. Test cases (must pass in `tests/test_calc.py`)
 
 Rates:
@@ -253,8 +283,6 @@ Exact interest can need more than two decimal places (e.g. 2,000,001 × 2.5% = 5
 | forfeit_from_date | the 1-year forfeit clock counts from here (see 10.1) |
 | status | `active` / `done` / `forfeited` |
 | done_date | |
-| lost_receipt | 0/1 |
-| lost_receipt_note | |
 | created_at, updated_at | |
 
 Indexes on `(pawn_date, original_amount)` and `item_code`.
@@ -307,6 +335,35 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | new_value | |
 | reason | |
 
+**lost_cases**: one row per lost-receipt case (3.10)
+
+| Column | Notes |
+|---|---|
+| id | the case number: LR-{id}; AUTOINCREMENT, so never given twice |
+| opened_at | |
+| customer_name, address, phone | as the customer gave them; phone optional |
+| told_original_date, told_original_amount, told_renew_date, told_new_amount | what they remember; each may be NULL |
+| come_back_on | |
+| loan_id | NULL until the loan is found |
+| status | `searching` / `found` / `proof` (open), `redeemed` / `receipt_found` / `not_found` / `marked` (closed) |
+| proof_id_name, proof_id_number, proof_village_head, proof_village, proof_letter_date, proof_signed, proof_name_reason | the proof; the reason only when the ID name is not the loan's |
+| transaction_id | the redeem without the receipt |
+| closed_at | |
+
+A unique index allows a loan in one open case (`found` or `proof`) only.
+
+**lost_case_steps**: every step of a case, never edited or deleted
+
+| Column | Notes |
+|---|---|
+| id | |
+| case_id | |
+| at | |
+| step | `opened` / `linked` / `visit` / `proof` / `redeemed` / `receipt_found` / `not_found` / `marked` |
+| note | a visit's note; the old Admin note for `marked` |
+| come_back_on | for `opened` and `visit` |
+| loan_id | the case's loan at that moment |
+
 **settings**: key/value
 
 `rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`.
@@ -315,10 +372,10 @@ Wrap every money action in a single database transaction. For example, a renewal
 
 ## 6. Screens
 
-One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒 | **Admin** 🔒, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong.
+One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒 | **Admin** 🔒 | **History** 🔒 | **Lost receipts**, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong.
 
 ### 6.1 Password
-- **One password** unlocks Night entry, Reports and Admin. Counter and the Boss screen need no password.
+- **One password** unlocks Night entry, Reports, Admin and History. Counter, Lost receipts and the Boss screen need no password; in Lost receipts, recording the proof, redeeming without the receipt and closing as not found ask for it in place (3.10).
 - On first run, ask the owner to set the password.
 - Store it hashed (`hashlib.pbkdf2_hmac` with a random salt), never in plain text.
 - A tab locks again when the user leaves it or presses **Lock**.
@@ -337,7 +394,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
    - Search button; Enter also searches.
    - Searches for an exact match on `pawn_date` + `original_amount`, any status.
 2. **Pick the customer**
-   - Matching loans as large clickable cards: name, address, description/weight, and a status chip (Active, Receipt with boss, Done, Forfeited, Receipt lost).
+   - Matching loans as large clickable cards: name, address, description/weight, and a status chip (Active, Receipt with boss, Done, Forfeited, "Receipt reported lost (LR-12)", "Done · no receipt").
    - Hint: "Ask the customer's name and address first, then choose."
    - No match: "No loan found for {date} and {amount}. Check the date and amount on the first line of the receipt."
 
@@ -370,6 +427,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
     - one sentence on what happens next
     - a main button such as "Collect 482,500 Ks and release item"
   - The main button opens an inline confirm: "Collect {total} Ks from {name}?" with **Go back** and **Yes, money collected**. No pop-up dialogs.
+- **Lost receipts (3.10):** for a loan in an open case, a red box takes Collect's place (and Total to collect's, so it stays in view), with **Open case LR-12**. For a loan redeemed without the receipt, a red box takes "Nothing to collect"'s place.
 - **After saving**
   - Redeem: "Fetch the item from box **B-14**" in very large text, plus a reminder to check the item against the description.
   - Renew / Partial payment: "Put the receipt in the boss's tray: **No. {n}** in the list", the line the boss will write, and "Don't write on the receipt."
@@ -424,7 +482,6 @@ A left menu with these sections:
   - Edit any field, including status. Changed fields are highlighted.
   - A reason is required to save. Undo my edits.
   - Every changed field becomes one audit-log row.
-- **Lost receipt:** find the loan, then write a required note on how the customer was checked against the paper book. Sets `lost_receipt` and logs it.
 - **Forfeit items:** loans past the 1-year date, with checkboxes. "Mark n items as forfeited" sets the status, adds a `forfeit` transaction and logs it.
 - **Rates:** the two rates and the threshold, plus a note: "New rates apply to new loans only." Shows the rounding rule as text. Logs changes.
 - **Password:** change it.
@@ -434,6 +491,15 @@ A left menu with these sections:
   - **Change folder**, e.g. a USB drive.
   - **Restore from backup** is styled as dangerous. It asks for confirmation and makes an automatic backup of the current database first.
 - **Change log:** read-only table, newest first: When, Loan, What changed, Before → after, Reason.
+
+### 6.7 Lost receipts (no password)
+
+The rules are in 3.10; the look follows `design/mockup/lost_receipts.html`.
+- The tab has a badge with the number of cases **due back today** (overdue ones too).
+- **The list:** "Due back today (n) | Open (n) | Closed (n)", a search by name, address or case number, and a card for each case: number, status chip, name, address, the loan (or "Loan not found yet"), when it was opened, and "Come back: today" / "Overdue since …" in red, or the come-back date.
+  - Status chips: Looking for the loan · Loan found · waiting for proof · Proof recorded · ready to redeem · Redeemed without receipt · Receipt found · Not found · Marked lost in Admin.
+- **New case:** the customer and what they remember on the left, the possible matches on the right, then **Save case LR-n**.
+- **One case:** on the left, what the customer told us, the loan (with the note that the Counter blocks its receipt) or the possible matches, and the visits. On the right, the next step: **Record proof** or **Redeem without receipt** (both with the password in place), **Record a visit**, and **Other** (Receipt found; Close as not found while no loan is linked). A closed case shows how it ended.
 
 ## 7. Design
 
@@ -499,3 +565,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
    - Counter: if the searched date is before it, show "This receipt is from before the app started on {go-live date}. Use the paper book."
    - Night entry: receipt dates before it are blocked, with the message "This receipt is from before the app started. Keep it in the paper book." Admin can't move a loan's pawn date before it either.
    - Reports (and its Excel file): a short note that the totals only include loans in the app.
+7. New (23 Oct 2026): lost receipts, a full process in their own tab (3.10, 6.7). It replaces Admin's "Lost receipt" mark.

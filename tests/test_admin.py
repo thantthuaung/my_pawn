@@ -335,24 +335,11 @@ def test_search_shows_several_matches_to_click(shop):
     assert search.cards == [] and search.hint.text() == s.NO_LOAN_MATCHES
 
 
-# ------------------------------------------------------------ lost receipt
-
-
-def test_lost_receipt_needs_a_note_and_is_logged(shop):
-    loan = shop.add_loan(date(2026, 10, 12), 300_000, code="B-11", name="U Win Htut")
-    lost = open_admin(shop, "lost").lost
-    lost.search.input.setText("Win Htut")
-    lost.search.search()
-    lost.mark_button.click()
-    assert lost.error.text() == "Write how you checked the customer first."
-    lost.note_input.setPlainText("Matched name, address and item in the book")
-    lost.mark_button.click()
-    assert lost.done.isVisible()
-    fresh = shop.repo.get_loan(loan.id)
-    assert fresh.lost_receipt and fresh.lost_receipt_note == "Matched name, address and item in the book"
-    assert shop.repo.audit_entries()[0].what == "lost_receipt"
-    lost.show_loan(fresh)  # chosen again: already marked
-    assert lost.already.isVisible() and not lost.mark_button.isVisible()
+def test_lost_receipt_is_no_longer_in_admin(shop):
+    """It is its own tab now (Lost receipts), without the password."""
+    admin = open_admin(shop, "edit")
+    assert "lost" not in admin.menu and "lost" not in admin.sections
+    assert "lost_receipt" not in [key for key, _, _ in admin.edit.fields]
 
 
 # ------------------------------------------------------------ forfeit
@@ -468,7 +455,11 @@ def test_change_the_password(shop):
 def test_change_log_reads_like_the_mockup(shop):
     loan = shop.add_loan(date(2026, 9, 10), 455_000, code="C-07", name="Daw Hnin Wai")
     shop.repo.update_loan(loan.id, {"current_amount": 400_000, "pawn_date": date(2026, 9, 11)}, "Typed wrong")
-    shop.repo.mark_lost_receipt(loan.id, "Matched the book")
+    shop.repo.conn.execute(  # the old Admin "Receipt lost" mark, still in the change log
+        "INSERT INTO audit_log (at, loan_id, what, old_value, new_value, reason)"
+        " VALUES ('2026-10-21 10:00:00', ?, 'lost_receipt', '0', '1', 'Matched the book')",
+        (loan.id,),
+    )
     log = open_admin(shop, "log").change_log
     shop.settle()
     rows = [log_cells(e) for e in shop.repo.audit_entries()]

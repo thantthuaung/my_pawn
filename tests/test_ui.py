@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from helpers import TODAY, fully_visible, texts, visible_texts
 from pawnshop import app as app_module
-from pawnshop.repo import Status
+from pawnshop.repo import NewLostCase, Status, Told
 from pawnshop.ui.date_picker import parse_date
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.widgets import Chip, MoneyInput
@@ -600,13 +600,20 @@ def test_the_receipts_bar_is_in_the_header_on_the_counter_only(shop):
 
 @pytest.mark.parametrize("sample, receipts", [(True, 3), (True, 0), (False, 0), (False, 12)])
 def test_the_header_fits_at_the_minimum_width(shop, sample, receipts):
-    """Five tabs, the receipts bar (an empty tray, or a two-digit count), the date and the sample label."""
+    """Six tabs (Lost receipts with a two-digit count), the receipts bar (an empty tray, or a
+    two-digit count), the date and the sample label. The Boss screen button is only its icon."""
     add_receipts(shop, receipts)
+    for _ in range(12):
+        shop.repo.open_lost_case(NewLostCase("U Mya", "Pyay Road", None, Told(), TODAY), today=TODAY)
     window = MainWindow(shop.store, shop.boss, lambda: None, is_sample=sample, night_draft=shop.draft_path)
     window.resize(MIN_WIDTH, MIN_HEIGHT)
     window.show()
     shop.settle()
-    assert window.tab_bar.count() == 5
+    assert window.tab_bar.count() == 6
+    badge, last_tab = window.lost_badge, window.tab_bar.tabRect(5)
+    assert badge.text() == "12" and badge.isVisible()
+    assert last_tab.contains(badge.geometry().adjusted(-8, 0, 8, 0))  # inside its tab, clear of the edge
+    assert window.boss_button.text() == "" and window.boss_button.toolTip() == "Boss screen"
     row = [window.tab_bar, window.counter.strip.bar, window.today_label, window.boss_button]
     for widget in row:
         assert fully_visible(window, widget)
