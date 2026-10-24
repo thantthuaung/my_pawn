@@ -33,7 +33,6 @@ from pawnshop import calc
 from pawnshop.lost import Candidate, Match, candidates, possible_matches
 from pawnshop.repo import (
     CaseStatus,
-    CaseStep,
     Loan,
     LostCase,
     NewLostCase,
@@ -57,6 +56,7 @@ from pawnshop.ui.widgets import (
     ACCENT,
     SECONDARY,
     TONES,
+    Batches,
     ButtonRow,
     Card,
     Chip,
@@ -365,6 +365,8 @@ class LostReceiptsScreen(QWidget):
 
         self.pages = QStackedWidget()
         self.list_scroll = page_scroll(self._build_list())
+        self.case_batches = Batches(self.list_scroll, self._case_card, self._place_card)
+        self.case_batches.added.connect(lambda: tab_after(self.search_input, self.cards))
         self.new_scroll = page_scroll(self._build_new())
         self.case_scroll = page_scroll(self._build_case())
         for page in (self.list_scroll, self.new_scroll, self.case_scroll):
@@ -467,19 +469,25 @@ class LostReceiptsScreen(QWidget):
             if not text or text in _folded(f"{case.number} {case.customer_name} {case.address}")
         ]
         clear_layout(self.grid)
-        repo = self.store.repo
-        self.cards = [CaseCard(case, repo.get_loan(case.loan_id) if case.loan_id else None, today) for case in shown]
-        for card in self.cards:
-            card.clicked.connect(lambda case_id=card.case_id: self.open_case(case_id))
+        self.cards = []
         self._columns = 0
         self._place_cards()
-        tab_after(self.search_input, self.cards)
+        self.case_batches.reset(shown)  # a batch of cards now, more as the page is scrolled
         if text:
             empty = s.NO_CASES_MATCH.format(text=self.search_input.text().strip())
         else:
             empty = s.NO_CASES_DUE if self.list_key == "due" else s.NO_CASES
         self.list_empty.setText(empty)
         self.list_empty.setVisible(not shown)
+
+    def _case_card(self, case: LostCase) -> CaseCard:
+        card = CaseCard(case, self.store.repo.get_loan(case.loan_id) if case.loan_id else None, self.store.today())
+        card.clicked.connect(lambda case_id=card.case_id: self.open_case(case_id))
+        self.cards.append(card)
+        return card
+
+    def _place_card(self, card: CaseCard, index: int) -> None:
+        self.grid.addWidget(card, index // self._columns, index % self._columns)
 
     def _column_count(self) -> int:
         width = self.list_scroll.viewport().width() - 64 - 48  # the page's and the card's padding
@@ -1347,7 +1355,10 @@ class LostReceiptsScreen(QWidget):
     # ------------------------------------------------------------ keeping up to date
 
     def _data_changed(self) -> None:
-        """Saved elsewhere, or midnight: the page on screen again, keeping what is typed."""
+        """Saved elsewhere, or midnight: the page on screen again, keeping what is typed.
+        Not on screen, nothing now: the tab reads everything again when it is opened."""
+        if not self.isVisible():
+            return
         page = self.pages.currentIndex()
         if page == LIST:
             self._fill_list()

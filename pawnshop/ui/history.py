@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QShowEvent
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
 from pawnshop import calc, export
 from pawnshop.history import (
@@ -33,24 +33,11 @@ from pawnshop.repo import NotFound, Status
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import loan_chips
 from pawnshop.ui.date_picker import CalendarPopup
+from pawnshop.ui.fast_table import ChipCell, FastTable, Lines, Rich, Row, Text
 from pawnshop.ui.records import RecordsView
 from pawnshop.ui.reports import LINK_STYLE, default_export_folder
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import (
-    ButtonRow,
-    Card,
-    Chip,
-    Notice,
-    Table,
-    button,
-    clear_layout,
-    fill,
-    keyboard_links,
-    label,
-    page_scroll,
-    rich,
-    set_prop,
-)
+from pawnshop.ui.widgets import ButtonRow, Card, Chip, Notice, button, clear_layout, keyboard_links, label, page_scroll, set_prop
 
 # (width without the cell padding, stretch), like Reports' table.
 DAY_WIDTHS = [(70, 0), (140, 0), (250, 10), (320, 14), (100, 0)]
@@ -212,11 +199,14 @@ class HistoryScreen(QWidget):
         filters.addStretch()
         card.body.addLayout(filters)
         card.body.addWidget(label(s.HISTORY_AS_THEN, "secondary", wrap=True))
-        self.table = Table(_columns(s.HISTORY_DAY_COLUMNS, DAY_WIDTHS), right=[COLLECTED_COLUMN])
+        self.table = FastTable(_columns(s.HISTORY_DAY_COLUMNS, DAY_WIDTHS), right=[COLLECTED_COLUMN])
         card.body.addWidget(self.table)
         # All days: the same rows, with the date as well as the time.
-        self.search_table = Table(_columns(s.HISTORY_LOAN_COLUMNS, LOAN_WIDTHS), right=[COLLECTED_COLUMN])
+        self.search_table = FastTable(_columns(s.HISTORY_LOAN_COLUMNS, LOAN_WIDTHS), right=[COLLECTED_COLUMN])
         card.body.addWidget(self.search_table)
+        for table in (self.table, self.search_table):
+            table.clicked.connect(lambda index, table=table: self._row_clicked(table, index))
+            table.link.connect(lambda href: self.open_loan(int(href)))
         self.more_note = label("", "secondary", wrap=True)
         card.body.addWidget(self.more_note)
         self.empty = label("", "listEmpty")
@@ -250,7 +240,7 @@ class HistoryScreen(QWidget):
         header.addLayout(self.loan_chips)
         page.addLayout(header)
         card = Card(s.HISTORY_TITLE, f"{s.LOAN_HISTORY_HINT} {s.HISTORY_NAMES_AS_THEN}")
-        self.loan_table = Table(_columns(s.HISTORY_LOAN_COLUMNS, LOAN_WIDTHS), right=[COLLECTED_COLUMN])
+        self.loan_table = FastTable(_columns(s.HISTORY_LOAN_COLUMNS, LOAN_WIDTHS), right=[COLLECTED_COLUMN])
         card.body.addWidget(self.loan_table)
         page.addWidget(card)
         page.addStretch()
@@ -289,15 +279,13 @@ class HistoryScreen(QWidget):
         """The events after the type buttons and the search: one day's, or every day's newest first."""
         text = self.search_input.text()
         table, other = (self.search_table, self.table) if self.all_days else (self.table, self.search_table)
-        table.clear()
         other.clear()
         other.hide()
         self.shown = filter_events(self.events, self.kind, text)
-        for event in self.shown:
-            if self.all_days:
-                self._add_row(table, event, s.moment_text(event.at), None)
-            else:
-                self._add_row(table, event, s.clock_time(event.at), self.day)
+        if self.all_days:
+            table.set_rows([self._row(event, s.moment_text(event.at), None) for event in self.shown])
+        else:
+            table.set_rows([self._row(event, s.clock_time(event.at), self.day) for event in self.shown])
         if self.all_days:
             self.empty.setText(s.NOTHING_FOUND if text.strip() else s.SEARCH_ALL_EMPTY)
         else:
@@ -313,57 +301,48 @@ class HistoryScreen(QWidget):
         else:
             self._show_events()
 
-    def _add_row(self, table: Table, event: Event, when: str, day: date | None) -> None:
-        opens_loan = event.loan_id is not None and table is not self.loan_table
+    @classmethod
+    def _row(cls, event: Event, when: str, day: date | None, opens_loan: bool = True) -> Row:
+        """One event's row: when, the type, the customer, what happened, and the money."""
         collected = event.transaction.total_paid if event.kind in MONEY_KINDS else None
-        row = table.add_row(
+        return Row(
             [
-                (when, "cellSoft"),
-                Chip(s.EVENT_NAMES[event.kind], KIND_CHIPS[event.kind]),
-                fill(self._customer_cell(event)),
-                fill(self._what_cell(event, day)),
-                (calc.format_ks(collected) if collected is not None else "–", "cellStrong" if collected else "cellNone"),
+                Text(when, "cellSoft"),
+                ChipCell(s.EVENT_NAMES[event.kind], KIND_CHIPS[event.kind]),
+                cls._customer_cell(event),
+                cls._what_cell(event, day),
+                Text(calc.format_ks(collected) if collected is not None else "–", "cellStrong" if collected else "cellNone"),
             ],
-            clickable=opens_loan,
+            data=event,
+            clickable=opens_loan and event.loan_id is not None,
         )
-        row.event = event
-        if opens_loan:
-            row.clicked.connect(lambda loan_id=event.loan_id: self.open_loan(loan_id))
 
     @staticmethod
-    def _customer_cell(event: Event) -> QWidget:
+    def _customer_cell(event: Event) -> Lines:
         """The name, then the item code and first line, as they were then."""
-        cell = QWidget()
-        layout = QVBoxLayout(cell)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        layout.addStretch()  # the lines stay together, in the middle of a tall row
         if event.kind is EventKind.NIGHT_ENTRY:
-            layout.addWidget(label(s.loans_count(len(event.loans)), "cellName", wrap=True))
-        elif event.kind is EventKind.LOST and event.snapshot is None:  # no loan yet: who reported it
-            layout.addWidget(label(event.case.customer_name, "cellName", wrap=True))
-            layout.addWidget(label(s.HISTORY_CASE_NO_LOAN.format(number=event.case.number), "small", wrap=True))
-        elif event.snapshot is None:
-            layout.addWidget(label(s.HISTORY_SETTINGS, "cellSoft", wrap=True))
-        else:
-            layout.addWidget(label(event.snapshot.customer_name, "cellName", wrap=True))
-            layout.addWidget(label(s.first_line_text(event.snapshot), "small", wrap=True))
-        layout.addStretch()
-        return cell
+            return Lines((Text(s.loans_count(len(event.loans)), "cellName"),))
+        if event.kind is EventKind.LOST and event.snapshot is None:  # no loan yet: who reported it
+            return Lines((Text(event.case.customer_name, "cellName"),
+                          Text(s.HISTORY_CASE_NO_LOAN.format(number=event.case.number), "small")))
+        if event.snapshot is None:
+            return Lines((Text(s.HISTORY_SETTINGS, "cellSoft"),))
+        return Lines((Text(event.snapshot.customer_name, "cellName"), Text(s.first_line_text(event.snapshot), "small")))
 
-    def _what_cell(self, event: Event, day: date | None) -> QLabel:
-        """What happened. A Night entry save lists its loans, each a link to its history."""
-        lines = [escape(line) for line in event_lines(event, day)]
-        if event.kind is EventKind.NIGHT_ENTRY:
-            for loan in event.loans:
-                name = escape(s.NAME_AND_BOX.format(name=loan.snapshot.customer_name, code=loan.snapshot.item_code))
-                link = f'<a href="{loan.loan_id}" style="{LINK_STYLE}">{name}</a>'
-                lines.append(f"{link} · {calc.format_ks(loan.lent)}")
-        cell = rich("<br>".join(lines), "cell", wrap=True)
-        if event.kind is EventKind.NIGHT_ENTRY:
-            keyboard_links(cell)
-            cell.linkActivated.connect(lambda href: self.open_loan(int(href)))
-        return cell
+    @staticmethod
+    def _what_cell(event: Event, day: date | None) -> Text | Rich:
+        """What happened, a line each. A Night entry save lists its loans, each a link to its history."""
+        lines = event_lines(event, day)
+        if event.kind is not EventKind.NIGHT_ENTRY:
+            return Text("\n".join(lines))
+        html = [escape(line) for line in lines]
+        for loan in event.loans:
+            name = escape(s.NAME_AND_BOX.format(name=loan.snapshot.customer_name, code=loan.snapshot.item_code))
+            html.append(f'<a href="{loan.loan_id}" style="{LINK_STYLE}">{name}</a> · {calc.format_ks(loan.lent)}')
+        return Rich("<br>".join(html))
+
+    def _row_clicked(self, table: FastTable, index: int) -> None:
+        self.open_loan(table.rows[index].data.loan_id)
 
     # ------------------------------------------------------------ one loan
 
@@ -392,9 +371,9 @@ class HistoryScreen(QWidget):
         clear_layout(self.loan_chips)
         for text, kind in loan_chips(loan):
             self.loan_chips.addWidget(Chip(text, kind, "medium"), 0, Qt.AlignmentFlag.AlignTop)
-        self.loan_table.clear()
-        for event in loan_events(self.store.repo, self.loan_id):
-            self._add_row(self.loan_table, event, s.moment_text(event.at), None)
+        self.loan_table.set_rows(
+            [self._row(event, s.moment_text(event.at), None, opens_loan=False) for event in loan_events(self.store.repo, self.loan_id)]
+        )
 
     def back_to_day(self) -> None:
         """Back from a loan's history: to the diary, or to the table as it was."""

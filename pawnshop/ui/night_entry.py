@@ -24,18 +24,16 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, 
 from pawnshop import calc, night_draft
 from pawnshop.calc import RateBand
 from pawnshop.repo import BeforeGoLive, ItemCodeInUse, NewLoan, RepoError
-from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
+from pawnshop.ui.fast_table import FastTable, Row, Text
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
-    TEXT_2,
     Card,
     Chip,
     MoneyInput,
     Notice,
     SuffixField,
-    Table,
     button,
     field,
     label,
@@ -285,8 +283,8 @@ class NightEntryScreen(QWidget):
         card.body.addWidget(self.list_error)
 
         columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.COLUMNS, COLUMNS)]
-        self.table = Table(columns, right=[AMOUNT_COLUMN], end_width=REMOVE_WIDTH)
-        self.rows = self.table.rows
+        self.table = FastTable(columns, right=[AMOUNT_COLUMN], end_width=REMOVE_WIDTH)
+        self.table.end_clicked.connect(self.remove)  # the row's ×
         card.body.addWidget(self.table)
         self.list_empty = label(s.TONIGHT_EMPTY, "listEmpty")
         self.list_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -295,26 +293,24 @@ class NightEntryScreen(QWidget):
         return card
 
     def _refresh_list(self) -> None:
-        self.table.clear()
         settings = self.store.repo.rate_settings()
-        for number, entry in enumerate(self.entries, 1):
-            remove = button("", "iconButton")
-            remove.setIcon(icons.icon("x", TEXT_2, 18))
-            name = s.REMOVE_ENTRY.format(code=entry.item_code, name=entry.customer_name)
-            remove.setToolTip(name)
-            remove.setAccessibleName(name)
-            remove.clicked.connect(lambda _=False, index=number - 1: self.remove(index))
-            cells = [
-                (str(number), "cellMuted"),
-                (calc.format_date(entry.pawn_date), "cell"),
-                (entry.item_code, "cellCode"),
-                (entry.customer_name, "cellName"),
-                (entry.address, "cellSoft"),
-                (calc.format_ks(entry.original_amount), "cellAmount"),
-                (calc.format_rate(calc.pick_rate(entry.original_amount, settings)), "cell"),
-                (entry.description, "cellSoft"),
-            ]
-            self.table.add_row(cells, end=remove)
+        self.table.set_rows([
+            Row(
+                [
+                    Text(str(number), "cellMuted"),
+                    Text(calc.format_date(entry.pawn_date)),
+                    Text(entry.item_code, "cellCode"),
+                    Text(entry.customer_name, "cellName"),
+                    Text(entry.address, "cellSoft"),
+                    Text(calc.format_ks(entry.original_amount), "cellAmount"),
+                    Text(calc.format_rate(calc.pick_rate(entry.original_amount, settings))),
+                    Text(entry.description, "cellSoft"),
+                ],
+                data=entry,
+                end_tip=s.REMOVE_ENTRY.format(code=entry.item_code, name=entry.customer_name),  # the × button's name
+            )
+            for number, entry in enumerate(self.entries, 1)
+        ])
         count, total = len(self.entries), sum(entry.original_amount for entry in self.entries)
         self.count_text.setText(s.tonight_count(count, total))
         self.save_button.setText(s.save_label(count))

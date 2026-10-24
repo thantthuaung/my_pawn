@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QPlainTextEdit,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -35,11 +36,13 @@ from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import loan_chips
 from pawnshop.ui.date_picker import DateInput
+from pawnshop.ui.fast_table import FastTable, Row, Text
 from pawnshop.ui.lock import new_password_problem, password_box
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
     ACCENT,
     SECONDARY,
+    Batches,
     ButtonRow,
     Card,
     Chip,
@@ -48,7 +51,6 @@ from pawnshop.ui.widgets import (
     MoneyInput,
     RichButton,
     SuffixField,
-    Table,
     Tile,
     button,
     clear_layout,
@@ -140,7 +142,7 @@ def log_value(what: str, value: str | None) -> str:
     return breakable(text) if what == "backup_folder" else text
 
 
-def log_cells(entry: AuditEntry) -> list[tuple[str, str]]:
+def log_cells(entry: AuditEntry) -> list[Text]:
     if entry.loan_id is not None:
         loan = s.loan_label(entry.item_code, entry.customer_name)
     elif entry.what in RATE_FIELDS | AMOUNT_FIELDS:
@@ -152,11 +154,11 @@ def log_cells(entry: AuditEntry) -> list[tuple[str, str]]:
     else:
         change = f"{log_value(entry.what, entry.old_value)} → {log_value(entry.what, entry.new_value)}"
     return [
-        (s.log_time(entry.at), "cellSoft"),
-        (loan, "cellName"),
-        (s.LOG_WHAT.get(entry.what, entry.what), "cell"),
-        (change, "cell"),
-        (entry.reason or "–", "cellSoft"),
+        Text(s.log_time(entry.at), "cellSoft"),
+        Text(loan, "cellName"),
+        Text(s.LOG_WHAT.get(entry.what, entry.what)),
+        Text(change),
+        Text(entry.reason or "–", "cellSoft"),
     ]
 
 
@@ -582,6 +584,7 @@ class ForfeitSection(QWidget):
         self.rows_layout.setSpacing(10)
         card.body.addLayout(self.rows_layout)
         self.rows: list[CheckRow] = []
+        self.batches: Batches | None = None  # the rows, a batch at a time (use_scroll)
         self.empty = label(s.NOTHING_TO_FORFEIT, "listEmpty", wrap=True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card.body.addWidget(self.empty)
@@ -602,27 +605,40 @@ class ForfeitSection(QWidget):
         self.confirm.confirmed.connect(self.forfeit)
         self.confirm.cancelled.connect(lambda: self.forfeit_button.setFocus())
 
+    def use_scroll(self, area: QScrollArea) -> None:
+        """The page's scroll area: a long list makes its rows a batch at a time as it is scrolled."""
+        self.batches = Batches(area, self._row, lambda row, _: self.rows_layout.addWidget(row))
+        self.batches.added.connect(self._tab_order)
+
     def refresh(self) -> None:
         clear_layout(self.rows_layout)
-        today = self.store.today()
-        loans = self.store.repo.loans_past_forfeit(today)
+        loans = self.store.repo.loans_past_forfeit(self.store.today())
         self.rows = []
-        for loan in loans:
-            days = (today - loan.forfeit_date).days  # at least 1: forfeiting starts the day after
-            detail = s.FORFEIT_DETAIL.format(
-                amount=calc.format_ks(loan.current_amount), date=calc.format_date(loan.forfeit_date),
-                ago=f"{days} {'day' if days == 1 else 'days'} ago",
-            )
-            row = CheckRow(loan, detail)  # unticked: the boss ticks each item to forfeit
-            row.toggled.connect(self._ticked)
-            self.rows.append(row)
-            self.rows_layout.addWidget(row)
+        if self.batches is None:
+            for loan in loans:
+                self.rows_layout.addWidget(self._row(loan))
+        else:
+            self.batches.reset(loans)
         self.empty.setVisible(not loans)
-        if self.tab_anchor is not None:
-            tab_after(self.tab_anchor, [*self.rows, self.forfeit_button, self.confirm.no_button, self.confirm.yes_button])
+        self._tab_order()
         self.confirm.hide()
         self._ticked()
         self.count_changed.emit(len(loans))
+
+    def _row(self, loan: Loan) -> CheckRow:
+        days = (self.store.today() - loan.forfeit_date).days  # at least 1: forfeiting starts the day after
+        detail = s.FORFEIT_DETAIL.format(
+            amount=calc.format_ks(loan.current_amount), date=calc.format_date(loan.forfeit_date),
+            ago=f"{days} {'day' if days == 1 else 'days'} ago",
+        )
+        row = CheckRow(loan, detail)  # unticked: the boss ticks each item to forfeit
+        row.toggled.connect(self._ticked)
+        self.rows.append(row)
+        return row
+
+    def _tab_order(self) -> None:
+        if self.tab_anchor is not None:
+            tab_after(self.tab_anchor, [*self.rows, self.forfeit_button, self.confirm.no_button, self.confirm.yes_button])
 
     def ticked(self) -> list[int]:
         return [row.loan_id for row in self.rows if row.isChecked()]
@@ -1050,7 +1066,7 @@ class LogSection(QWidget):
         card = Card(s.LOG_TITLE, s.LOG_HINT)
         card.body.setSpacing(16)
         columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.LOG_COLUMNS, LOG_COLUMNS)]
-        self.table = Table(columns)
+        self.table = FastTable(columns)
         card.body.addWidget(self.table)
         self.empty = label(s.LOG_EMPTY, "listEmpty")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1066,9 +1082,7 @@ class LogSection(QWidget):
 
     def refresh(self) -> None:
         entries = self.store.repo.audit_entries()
-        self.table.clear()
-        for entry in entries[: self.shown]:
-            self.table.add_row(log_cells(entry))
+        self.table.set_rows([Row(log_cells(entry), data=entry) for entry in entries[: self.shown]])
         self.table.setVisible(bool(entries))
         self.empty.setVisible(not entries)
         more = len(entries) > self.shown
@@ -1145,6 +1159,7 @@ class AdminScreen(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         self.scroll = page_scroll(content)
         outer.addWidget(self.scroll)
+        self.forfeit.use_scroll(self.scroll)
 
         self.forfeit.tab_anchor = list(self.menu.values())[-1]
         self.forfeit.count_changed.connect(self.menu["forfeit"].set_badge)
@@ -1171,8 +1186,8 @@ class AdminScreen(QWidget):
     def _data_changed(self) -> None:
         if self.isVisible():
             self.refresh()
-        else:
-            self.forfeit.refresh()  # keep the menu count right
+        else:  # the menu's count, without making the rows until Admin is opened
+            self.forfeit.count_changed.emit(len(self.store.repo.loans_past_forfeit(self.store.today())))
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)

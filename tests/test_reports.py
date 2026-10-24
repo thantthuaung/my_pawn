@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 from openpyxl import load_workbook
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QFileDialog
 
 from helpers import TODAY, Shop, visible_texts
 from pawnshop import export
@@ -44,13 +44,7 @@ def open_reports(shop):
 
 def table_rows(reports):
     """Each row of the payments table as its texts (chips included)."""
-    QApplication.processEvents()  # rows added to a shown table appear on the next event loop pass
-    rows = []
-    for index in range(reports.table.rows.count()):
-        row = reports.table.rows.itemAt(index).widget()
-        if row.isVisible():
-            rows.append(visible_texts(row))
-    return rows
+    return [reports.table.texts(index) for index in range(len(reports.table.rows))]
 
 
 # ------------------------------------------------------------ the figures

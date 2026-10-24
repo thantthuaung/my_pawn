@@ -73,6 +73,10 @@ Everything can be done without the mouse:
 - Where only one choice can be picked (Redeem | Renew | Partial payment, the
   months to renew, the Admin menu, the Reports filters), Tab stops once and
   the **arrow keys** move between the choices.
+- In a table (History, Night entry's list), Tab stops once and the **Up/Down**
+  arrows choose a row (it turns light blue): **Enter** opens a History row, and
+  **Left/Right** choose between the loans of a Night entry save. In Night
+  entry's list, **Delete** (or Enter) removes the chosen row, like its ×.
 - **Ctrl+1** Counter, **Ctrl+2** Night entry, **Ctrl+3** Reports,
   **Ctrl+4** Admin, **Ctrl+5** History, **Ctrl+6** Lost receipts (Cmd instead
   of Ctrl on the Mac).
@@ -425,7 +429,7 @@ everything that happened, in time order with the time:
 Payments and forfeits are on the day they were collected for (as in Reports);
 Night entry saves, receipts given back and Admin changes on the day they were
 done. **Search** finds a name or item code on that day, and the buttons show
-one type. Click a row (or press Enter on it) to see that loan's whole history
+one type. Click a row (or choose it with the arrow keys and press Enter) to see that loan's whole history
 on every day; **Back** returns to the day.
 
 **All days** (next to **Change date**) makes the search look across every day:
@@ -462,7 +466,11 @@ and a table of all the records:
   million rows: if the table shows more than 1,000,000, it asks for a shorter
   date range instead. A long export shows its progress and can be cancelled.
 
-It stays quick however many records there are: it reads 200 rows at a time and
+The diary stays quick on a busy day too: a day with 300 events shows in about a
+tenth of a second, as does every other list in the app (long lists of cards,
+like the receipts for the boss, show 30 at once and the next 30 as you scroll).
+
+The table stays quick however many records there are: it reads 200 rows at a time and
 the next 200 as you scroll, and the database sorts and filters using indexes
 made for each column. Tried with 2 million loans and 3.6 million payments on the
 Mac: a page took under half a second in every order and filter, most of them a

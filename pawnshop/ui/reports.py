@@ -23,13 +23,14 @@ from pawnshop.repo import Loan, Payment, Repo, TxType
 from pawnshop.reports import PAYMENT_TYPES, DayReport, day_report, totals
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import CalendarPopup
+from pawnshop.ui.fast_table import ChipCell, FastTable, Row, Text
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
+    Batches,
     ButtonRow,
     Card,
     Chip,
     Notice,
-    Table,
     button,
     clear_layout,
     keyboard_links,
@@ -133,7 +134,13 @@ class ReportsScreen(QWidget):
         page.addStretch()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(page_scroll(content))
+        scroll = page_scroll(content)
+        outer.addWidget(scroll)
+        # The two lists make their loans a batch at a time as the page is scrolled.
+        self.soon_batches = Batches(scroll, lambda loan: self._loan_item(loan, soon=True),
+                                    lambda item, _: self.soon_list.addWidget(item))
+        self.past_batches = Batches(scroll, lambda loan: self._loan_item(loan, soon=False),
+                                    lambda item, _: self.past_list.addWidget(item))
 
         self.calendar = CalendarPopup(self)
         self.calendar.chosen.connect(self.set_day)
@@ -187,7 +194,7 @@ class ReportsScreen(QWidget):
         header.addWidget(self.filters)
         card.body.addLayout(header)
         columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.PAYMENT_COLUMNS, PAYMENT_WIDTHS)]
-        self.table = Table(columns, right=MONEY_COLUMNS)
+        self.table = FastTable(columns, right=MONEY_COLUMNS)
         card.body.addWidget(self.table)
         self.payments_empty = label("", "listEmpty")
         self.payments_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -228,25 +235,21 @@ class ReportsScreen(QWidget):
         self._show_payments()
         self.forfeit_note.setText(s.FORFEIT_FROM_TODAY.format(today=calc.format_date(today)))
         self.forfeit_note.setVisible(self.day != today)
-        self._show_loans(self.soon_list, report.forfeit_soon, s.NO_FORFEIT_SOON, soon=True)
-        self._show_loans(self.past_list, report.past_forfeit, s.NO_PAST_FORFEIT, soon=False)
+        self._show_loans(self.soon_list, self.soon_batches, report.forfeit_soon, s.NO_FORFEIT_SOON)
+        self._show_loans(self.past_list, self.past_batches, report.past_forfeit, s.NO_PAST_FORFEIT)
 
     def _show_payments(self) -> None:
-        self.table.clear()
         shown = self.report.of_type(self.filter)
-        for payment in shown:
-            self.table.add_row(self._payment_cells(payment))
+        rows = [Row(self._payment_cells(payment), data=payment) for payment in shown]
         if shown:
             sums = totals(shown)
-            self.table.add_row(
-                [
-                    (s.payments_count(sums.count), "cellTotal"), ("", "cellTotal"), ("", "cellTotal"),
-                    (calc.format_ks(sums.interest), "cellTotal"), (s.signed_ks(sums.rounding), "cellTotal"),
-                    (calc.format_ks(sums.loan_paid), "cellTotal"), (calc.format_ks(sums.total), "cellTotal"),
-                ],
-                name="tableFoot",
-            )
-        elif self.filter is None:
+            totals_row = [
+                s.payments_count(sums.count), "", "", calc.format_ks(sums.interest), s.signed_ks(sums.rounding),
+                calc.format_ks(sums.loan_paid), calc.format_ks(sums.total),
+            ]
+            rows.append(Row([Text(text, "cellTotal") for text in totals_row], foot=True))
+        self.table.set_rows(rows)
+        if self.filter is None:
             self.payments_empty.setText(s.NO_PAYMENTS)
         else:
             self.payments_empty.setText(s.NO_PAYMENTS_OF_TYPE.format(type=s.TYPE_NAMES[self.filter].lower()))
@@ -259,41 +262,45 @@ class ReportsScreen(QWidget):
         rounding = t.rounding_diff or 0
         direction = "cellUp" if rounding > 0 else "cellDown" if rounding < 0 else "cellNone"
         return [
-            Chip(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type]),
-            (payment.customer_name, "cellName"),
-            (payment.item_code, "cellCode"),
-            (calc.format_ks(t.interest_collected or 0), "cell"),
-            (s.signed_ks(rounding), direction),
-            (calc.format_ks(t.principal_paid) if t.principal_paid else "–", "cell"),
-            (calc.format_ks(t.total_paid or 0), "cellStrong"),
+            ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type]),
+            Text(payment.customer_name, "cellName"),
+            Text(payment.item_code, "cellCode"),
+            Text(calc.format_ks(t.interest_collected or 0)),
+            Text(s.signed_ks(rounding), direction),
+            Text(calc.format_ks(t.principal_paid) if t.principal_paid else "–"),
+            Text(calc.format_ks(t.total_paid or 0), "cellStrong"),
         ]
 
-    def _show_loans(self, items: QVBoxLayout, loans: list[Loan], empty: str, soon: bool) -> None:
+    @staticmethod
+    def _show_loans(items: QVBoxLayout, batches: Batches, loans: list[Loan], empty: str) -> None:
         clear_layout(items)
-        today = self.report.today
-        for loan in loans:
-            row = QFrame()
-            row.setObjectName("listItem")
-            layout = QHBoxLayout(row)
-            layout.setContentsMargins(16, 14, 16, 14)
-            layout.setSpacing(16)
-            texts = QVBoxLayout()
-            texts.setSpacing(2)
-            texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
-            if soon:
-                detail = s.forfeit_soon_detail(loan.current_amount, loan.forfeit_date, loan.forfeitable_from)
-                chip = Chip(s.days_until((loan.forfeitable_from - today).days), "warning", "medium")
-            else:
-                detail = s.past_forfeit_detail(loan.current_amount, loan.forfeit_date)
-                chip = Chip(s.days_past((today - loan.forfeit_date).days), "danger", "medium")
-            texts.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
-            layout.addLayout(texts, 1)
-            layout.addWidget(chip, 0, Qt.AlignmentFlag.AlignVCenter)
-            items.addWidget(row)
+        batches.reset(loans)  # a batch now, more as the page is scrolled
         if not loans:
             nothing = label(empty, "listEmpty", wrap=True)
             nothing.setAlignment(Qt.AlignmentFlag.AlignCenter)
             items.addWidget(nothing)
+
+    def _loan_item(self, loan: Loan, soon: bool) -> QFrame:
+        """A loan in one of the two forfeit lists."""
+        today = self.report.today
+        row = QFrame()
+        row.setObjectName("listItem")
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(16)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
+        if soon:
+            detail = s.forfeit_soon_detail(loan.current_amount, loan.forfeit_date, loan.forfeitable_from)
+            chip = Chip(s.days_until((loan.forfeitable_from - today).days), "warning", "medium")
+        else:
+            detail = s.past_forfeit_detail(loan.current_amount, loan.forfeit_date)
+            chip = Chip(s.days_past((today - loan.forfeit_date).days), "danger", "medium")
+        texts.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
+        layout.addLayout(texts, 1)
+        layout.addWidget(chip, 0, Qt.AlignmentFlag.AlignVCenter)
+        return row
 
     # ----------------------------------------------------------------- actions
 

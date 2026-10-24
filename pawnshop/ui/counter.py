@@ -53,6 +53,7 @@ from pawnshop.ui.widgets import (
     SECONDARY,
     TEXT,
     TONES,
+    Batches,
     ButtonRow,
     Card,
     Chip,
@@ -71,7 +72,6 @@ from pawnshop.ui.widgets import (
     message,
     rich,
     scroll_area,
-    set_message,
     set_prop,
     tab_after,
     tabular,
@@ -276,6 +276,12 @@ class JobStrip(QWidget):
         self.row.setSpacing(12)
         self.scroll = scroll_area(self.row_widget, horizontal=True)
         layout.addWidget(self.scroll)
+        # Cards a batch at a time as the row is scrolled sideways, before the stretch at the end.
+        self.batches = Batches(
+            self.scroll, self._job_card, lambda card, _: self.row.insertWidget(self.row.count() - 1, card, 0, Qt.AlignmentFlag.AlignTop),
+            horizontal=True,
+        )
+        self.batches.added.connect(self._cards_added)
         bar = self.scroll.horizontalScrollBar()
         bar.valueChanged.connect(self.update_more)
         bar.rangeChanged.connect(self.update_more)
@@ -357,11 +363,9 @@ class JobStrip(QWidget):
         self.count.setText(str(len(jobs)))
         set_prop(self.count, "empty", not jobs)
         clear_layout(self.row)
-        self.cards = [JobCard(job, self.store, self._fit, job.id == self._fresh) for job in jobs]
-        for card in self.cards:
-            self.row.addWidget(card, 0, Qt.AlignmentFlag.AlignTop)
         self.row.addStretch()
-        tab_after(self.hide_button, [widget for card in self.cards for widget in card.tab_widgets()])
+        self.cards = []
+        self.batches.reset(jobs)
         self.empty.setVisible(not jobs)
         self.scroll.setVisible(bool(jobs))
 
@@ -399,11 +403,22 @@ class JobStrip(QWidget):
         self.scroll.setFixedHeight(height + bar)
         QTimer.singleShot(0, self.update_more)
 
+    def _job_card(self, job: WriteJob) -> JobCard:
+        card = JobCard(job, self.store, self._fit, job.id == self._fresh)
+        self.cards.append(card)
+        return card
+
+    def _cards_added(self) -> None:
+        tab_after(self.hide_button, [widget for card in self.cards for widget in card.tab_widgets()])
+        if self.is_full():
+            self._fit()
+
     def hidden_cards(self) -> int:
-        """How many cards are not fully in view."""
+        """How many cards are not fully in view (those not made yet too)."""
         left = self.scroll.horizontalScrollBar().value()
         right = left + self.scroll.viewport().width()
-        return sum(1 for card in self.cards if card.x() < left or card.x() + card.width() > right)
+        made = sum(1 for card in self.cards if card.x() < left or card.x() + card.width() > right)
+        return made + self.batches.left()
 
     def update_more(self) -> None:
         hidden = self.hidden_cards() if self.cards else 0
@@ -531,8 +546,14 @@ class CounterScreen(QWidget):
         self.cards_layout.setContentsMargins(0, 0, 0, 0)
         self.cards_layout.setSpacing(10)
         self.cards_layout.addStretch()
-        pick.body.addWidget(scroll_area(cards), 1)
+        results = scroll_area(cards)
+        pick.body.addWidget(results, 1)
         layout.addWidget(pick, 1)
+        # Cards a batch at a time (a first line many loans share), before the stretch at the end.
+        self.result_batches = Batches(
+            results, self._loan_card, lambda card, _: self.cards_layout.insertWidget(self.cards_layout.count() - 1, card)
+        )
+        self.result_batches.added.connect(self._results_added)
 
         self.search_button.clicked.connect(self.search)
         self.date_input.submitted.connect(self.search)
@@ -564,11 +585,9 @@ class CounterScreen(QWidget):
         day, amount = self._last_search
         loans = self.store.repo.find_loans(day, amount)
         clear_layout(self.cards_layout)
-        self.result_cards = [self._loan_card(loan) for loan in loans]
-        for card in self.result_cards:
-            self.cards_layout.addWidget(card)
         self.cards_layout.addStretch()
-        tab_after(self.search_button, self.result_cards)
+        self.result_cards = []
+        self.result_batches.reset(loans)
         self.pick_prompt.hide()
         if loans:
             self.no_match.hide()
@@ -600,7 +619,12 @@ class CounterScreen(QWidget):
         layout.addWidget(label(loan.address, "address", wrap=True))
         layout.addWidget(label(loan.description, "small", wrap=True))
         card.clicked.connect(lambda loan_id=loan.id: self.pick(loan_id))
+        self.result_cards.append(card)
         return card
+
+    def _results_added(self) -> None:
+        tab_after(self.search_button, self.result_cards)
+        self._mark_selected()
 
     def _mark_selected(self) -> None:
         for card in self.result_cards:

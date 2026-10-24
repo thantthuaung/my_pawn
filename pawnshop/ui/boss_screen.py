@@ -19,7 +19,7 @@ from pawnshop.repo import TxType, WriteJob
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import Chip, clear_layout, label, scroll_area, set_prop, tabular
+from pawnshop.ui.widgets import Batches, Chip, clear_layout, label, scroll_area, set_prop, tabular
 
 TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
 
@@ -135,6 +135,10 @@ class BossScreen(QWidget):
         layout.addWidget(self.scroll, 1)
         self.cards: list[BossCard] = []
         self._columns = 0
+        self._newest: int | None = None
+        # Cards a batch at a time as the screen is scrolled (a busy day has hundreds).
+        self.batches = Batches(self.scroll, self._card, self._place_card)
+        self.batches.added.connect(self._stretch_below)
 
         QShortcut(QKeySequence(Qt.Key.Key_F11), self, self.toggle_full_screen)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, self.showNormal)
@@ -148,9 +152,11 @@ class BossScreen(QWidget):
         today = self.store.today()
         self.today_label.setText(s.today_header(today))
         clear_layout(self.grid)
-        self.cards = [BossCard(job, today, job.id == newest) for job in jobs]
+        self.cards = []
+        self._newest = newest
         self._columns = 0
         self._place_cards()
+        self.batches.reset(jobs)
         self.pill.setText(s.BOSS_WAITING.format(n=len(jobs)) if jobs else s.BOSS_ALL_DONE)
         set_prop(self.pill, "done", not jobs)
         self.empty.setVisible(not jobs)
@@ -165,12 +171,25 @@ class BossScreen(QWidget):
         self._columns = columns
         for card in self.cards:
             self.grid.removeWidget(card)
-        for index in range(self.grid.rowCount()):
-            self.grid.setRowStretch(index, 0)
         for index in range(max(columns, self.grid.columnCount())):
             self.grid.setColumnStretch(index, 1 if index < columns else 0)
         for index, card in enumerate(self.cards):
             self.grid.addWidget(card, index // columns, index % columns)
+        self._stretch_below()
+
+    def _card(self, job: WriteJob) -> BossCard:
+        card = BossCard(job, self.store.today(), job.id == self._newest)
+        self.cards.append(card)
+        return card
+
+    def _place_card(self, card: BossCard, index: int) -> None:
+        self.grid.addWidget(card, index // self._columns, index % self._columns)
+
+    def _stretch_below(self) -> None:
+        """The spare height goes under the last row of cards."""
+        for index in range(self.grid.rowCount()):
+            self.grid.setRowStretch(index, 0)
+        columns = max(self._columns, 1)
         self.grid.setRowStretch((len(self.cards) + columns - 1) // columns, 1)
 
     def resizeEvent(self, event: QResizeEvent) -> None:

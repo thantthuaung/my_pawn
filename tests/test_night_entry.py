@@ -156,9 +156,10 @@ def test_remove_a_row(shop):
     type_loan(night, code="B-16")
     type_loan(night, code="B-17", name="U Hla", amount="2400000")
     assert night.count_text.text() == "2 waiting to save · 2,900,000 Ks lent"
-    remove = night.rows.itemAt(0).widget().findChildren(type(night.save_button))[0]
-    assert remove.accessibleName() == "Remove B-16 Daw Su Su"
-    remove.click()
+    table = night.table
+    assert table.rows[0].end_tip == "Remove B-16 Daw Su Su"  # the × button's name
+    x = table._end_rect(table.row_rect(0)).center()
+    QTest.mouseClick(table, Qt.MouseButton.LeftButton, pos=x)
     assert [e.item_code for e in night.entries] == ["B-17"]
     assert night.count_text.text() == "1 waiting to save · 2,400,000 Ks lent"
 

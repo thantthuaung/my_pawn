@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QLabel
 from pawnshop import db, security
 from pawnshop.repo import NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
+from pawnshop.ui.fast_table import FastTable
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.store import Store
 
@@ -111,5 +112,12 @@ def texts(widget):
 
 
 def visible_texts(widget):
-    """Labels on screen now (replaced ones are hidden straight away, deleted later)."""
-    return [child.text() for child in widget.findChildren(QLabel) if child.isVisible()]
+    """Labels on screen now (replaced ones are hidden straight away, deleted later), and
+    the text in the tables on screen (drawn, so not labels), a line each."""
+    labels = [child.text() for child in widget.findChildren(QLabel) if child.isVisible()]
+    tables = [widget] if isinstance(widget, FastTable) else widget.findChildren(FastTable)
+    cells = [
+        line for table in tables if table.isVisible()
+        for index in range(len(table.rows)) for text in table.texts(index) for line in text.split("\n")
+    ]
+    return labels + cells

@@ -1081,71 +1081,8 @@ QPushButton[kind="primary"][variant="tall"] {
     padding: 0 21px;
 }
 
-QFrame#table {
-    border: 1px solid #EEF0F3;
-    border-radius: 12px;
-}
-
-QFrame#tableHead {
-    background: #F6F7F9;
-    border-top-left-radius: 11px;
-    border-top-right-radius: 11px;
-}
-
-QFrame#tableRow {
-    border: none;
-    border-top: 1px solid #EEF0F3;
-}
-
-/* History: a row that opens the loan's whole history */
-QFrame#tableRow[clickable="true"]:hover {
-    background: #F6F7F9;
-}
-
-QFrame#tableRow[clickable="true"]:focus {
-    background: #EEF3FD;
-}
-
-/* The totals row at the bottom (Reports) */
-QFrame#tableFoot {
-    background: #F6F7F9;
-    border: none;
-    border-top: 2px solid #DDE2E8;
-    border-bottom-left-radius: 11px;
-    border-bottom-right-radius: 11px;
-}
-
-QLabel[role="colHead"] {
-    font-size: 13px;
-    font-weight: 600;
-    color: #566070;
-}
-
-QLabel[role="cell"],
-QLabel[role="cellMuted"],
-QLabel[role="cellCode"],
-QLabel[role="cellName"],
-QLabel[role="cellSoft"],
-QLabel[role="cellAmount"] {
-    font-size: 15px;
-}
-
-QLabel[role="cellMuted"] {
-    color: #566070;
-}
-
-QLabel[role="cellCode"] {
-    font-weight: 700;
-}
-
-QLabel[role="cellName"],
-QLabel[role="cellAmount"] {
-    font-weight: 600;
-}
-
-QLabel[role="cellSoft"] {
-    color: #3B4453;
-}
+/* The tables (History, Reports, Night entry, the change log) are drawn by fast_table.py,
+   with these same colours and sizes. */
 
 QLabel[role="listEmpty"] {
     padding: 28px;
@@ -1203,35 +1140,6 @@ QPushButton[kind="segment"][variant="small"]:focus {
     max-height: 34px;
     padding: 0 11px;
     font-size: 15px;
-}
-
-QLabel[role="cellStrong"],
-QLabel[role="cellTotal"],
-QLabel[role="cellUp"],
-QLabel[role="cellDown"],
-QLabel[role="cellNone"] {
-    font-size: 15px;
-}
-
-QLabel[role="cellStrong"],
-QLabel[role="cellTotal"] {
-    font-weight: 700;
-}
-
-/* Rounding: +200 (up, orange), −150 (down, blue), – (none) */
-QLabel[role="cellUp"] {
-    font-weight: 600;
-    color: #7A3A05;
-}
-
-QLabel[role="cellDown"] {
-    font-weight: 600;
-    color: #1B4AA8;
-}
-
-QLabel[role="cellNone"] {
-    font-weight: 600;
-    color: #566070;
 }
 
 /* A loan in the forfeit lists */

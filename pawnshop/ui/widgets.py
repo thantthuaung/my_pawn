@@ -3,7 +3,7 @@
 """Small building blocks shared by the screens: inputs, chips, cards, rows."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QRegularExpression, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -18,6 +18,7 @@ from PySide6.QtGui import (
     QResizeEvent,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
@@ -204,6 +205,85 @@ class FitScrollArea(QScrollArea):
 def page_scroll(content: QWidget) -> FitScrollArea:
     """The scroll area for a whole screen (Night entry, Reports, Admin)."""
     return FitScrollArea(content, squeeze=False)
+
+
+class Batches(QObject):
+    """A long list of cards, made a batch at a time (the Counter's receipts and search
+    results, the Boss screen, Lost receipts, Admin's Forfeit items, Reports' 1-year
+    lists): the first BATCH at once, then the next whenever the cards made so far end
+    less than a screen below what is in view, or Tab reaches the last one. A widget
+    for each of 300 cards took seconds; a batch takes a few hundredths.
+
+    `make(item)` makes an item's card and `place(card, index)` puts it in the layout."""
+
+    BATCH = 30
+    added = Signal()  # more cards were made (e.g. for the Tab order)
+
+    def __init__(
+        self,
+        area: QScrollArea,
+        make: Callable[[object], QWidget],
+        place: Callable[[QWidget, int], None],
+        horizontal: bool = False,
+        batch: int = BATCH,
+    ):
+        super().__init__(area)
+        self.area, self.make, self.place, self.horizontal, self.batch = area, make, place, horizontal, batch
+        self.items: list[object] = []
+        self.widgets: list[QWidget] = []
+        self._checking = False
+        bar = area.horizontalScrollBar() if horizontal else area.verticalScrollBar()
+        bar.valueChanged.connect(self._check)
+        bar.rangeChanged.connect(self._check)
+        app = QApplication.instance()
+        if app is not None:
+            app.focusChanged.connect(self._focus_changed)
+
+    def reset(self, items: Sequence[object]) -> None:
+        """A new list: its first batch now (the old cards are already gone)."""
+        self.items, self.widgets = list(items), []
+        self.add_batch()
+
+    def left(self) -> int:
+        """Items without a card yet."""
+        return len(self.items) - len(self.widgets)
+
+    def add_batch(self) -> None:
+        start = len(self.widgets)
+        for index in range(start, min(start + self.batch, len(self.items))):
+            widget = self.make(self.items[index])
+            self.widgets.append(widget)
+            self.place(widget, index)
+        if len(self.widgets) > start:
+            self.added.emit()
+
+    def everything(self) -> None:
+        while self.left():
+            self.add_batch()
+
+    def _check(self, *_: object) -> None:
+        """Scrolled, or laid out again: look once the layout has settled."""
+        if self.left() and not self._checking:
+            self._checking = True
+            QTimer.singleShot(0, self._check_now)
+
+    def _check_now(self) -> None:
+        self._checking = False
+        if not self.left() or not self.widgets or not self.area.isVisible():
+            return
+        last, viewport = self.widgets[-1], self.area.viewport()
+        if last.height() <= 1 or not last.isVisible():  # not laid out yet: another check follows
+            return
+        end = last.mapTo(viewport, QPoint(last.width(), last.height()))
+        to_go = end.x() - viewport.width() if self.horizontal else end.y() - viewport.height()
+        if to_go < (viewport.width() if self.horizontal else viewport.height()):
+            self.add_batch()
+
+    def _focus_changed(self, _old: QWidget | None, now: QWidget | None) -> None:
+        if now is not None and self.widgets and self.left():
+            last = self.widgets[-1]
+            if now is last or last.isAncestorOf(now):
+                self.add_batch()
 
 
 class FlowLayout(QLayout):
@@ -682,93 +762,6 @@ class Row(QFrame):
             self.chip.set(*chip)
         else:
             self.chip.hide()
-
-
-class Table(QFrame):
-    """Cells that line up in columns under a grey heading row (Night entry, Reports).
-
-    `columns`: (heading, width, stretch) for each column, like the mockups' grids.
-    A column with stretch gets at least `width` (without the cell padding) and a
-    share of the spare room; the others are exactly `width`. `right`: the columns
-    whose text is right-aligned (amounts). `end_width`: room at the end of every
-    row for a button, e.g. Remove.
-    """
-
-    CELL_GAP = 28  # 14px padding either side of a cell
-
-    def __init__(self, columns: Sequence[tuple[str, int, int]], right: Sequence[int] = (), end_width: int = 0):
-        super().__init__()
-        self.setObjectName("table")
-        self.columns, self.right, self.end_width = list(columns), set(right), end_width
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self.row([(heading, "colHead") for heading, _, _ in self.columns], "tableHead"))
-        self.rows = QVBoxLayout()
-        self.rows.setSpacing(0)
-        layout.addLayout(self.rows)
-
-    def row(
-        self,
-        cells: Sequence[tuple[str, str] | QWidget],
-        name: str = "tableRow",
-        end: QWidget | None = None,
-        clickable: bool = False,
-    ) -> QFrame:
-        """One row: (text, role) cells become labels; widgets (e.g. a chip) keep their own
-        width, except those marked with fill(). A clickable row is a ClickableCard."""
-        row = ClickableCard(name) if clickable else QFrame()
-        row.setObjectName(name)
-        row.setProperty("clickable", clickable)
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 0 if end else 12, 8 if self.end_width else 14, 0 if end else 12)
-        layout.setSpacing(self.CELL_GAP)
-        for index, (cell, (_, width, stretch)) in enumerate(zip(cells, self.columns)):
-            if isinstance(cell, tuple):
-                text, role = cell
-                cell = tabular(label(text, role, wrap=stretch > 0))
-                if index in self.right:
-                    cell.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            elif not cell.property("fill"):
-                box = QWidget()
-                inside = QHBoxLayout(box)
-                inside.setContentsMargins(0, 0, 0, 0)
-                inside.addWidget(cell)
-                inside.addStretch()
-                cell = box
-            if stretch:
-                cell.setMinimumWidth(width)
-                cell.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            else:
-                cell.setFixedWidth(width)
-            layout.addWidget(cell, stretch)
-        if self.end_width:
-            spot = end or QWidget()
-            spot.setFixedWidth(self.end_width)
-            layout.addWidget(spot)
-        if end:
-            row.setMinimumHeight(52)
-        return row
-
-    def add_row(
-        self,
-        cells: Sequence[tuple[str, str] | QWidget],
-        name: str = "tableRow",
-        end: QWidget | None = None,
-        clickable: bool = False,
-    ) -> QFrame:
-        row = self.row(cells, name, end, clickable)
-        self.rows.addWidget(row)
-        return row
-
-    def clear(self) -> None:
-        clear_layout(self.rows)
-
-
-def fill(widget: QWidget) -> QWidget:
-    """A Table cell widget that takes its column's whole width, e.g. text that wraps."""
-    widget.setProperty("fill", True)
-    return widget
 
 
 class ClickableCard(QFrame):

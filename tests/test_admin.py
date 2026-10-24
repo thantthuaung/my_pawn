@@ -465,7 +465,7 @@ def test_change_log_reads_like_the_mockup(shop):
     log = open_admin(shop, "log").change_log
     shop.settle()
     rows = [log_cells(e) for e in shop.repo.audit_entries()]
-    texts = [[text for text, _ in row] for row in rows]
+    texts = [[cell.text for cell in row] for row in rows]
     assert ["21 Oct 2026 · 10:00 AM", "C-07 · Daw Hnin Wai", "Receipt lost", "No → Yes", "Matched the book"] in texts
     assert ["21 Oct 2026 · 10:00 AM", "C-07 · Daw Hnin Wai", "Current amount", "455,000 → 400,000", "Typed wrong"] in texts
     assert ["21 Oct 2026 · 10:00 AM", "C-07 · Daw Hnin Wai", "Original date (on the receipt)",
@@ -478,10 +478,10 @@ def test_change_log_shows_a_page_at_a_time(shop):
     for n in range(120):
         shop.repo.set_setting("backup_folder", f"E:\\Backup{n}", "Testing")
     log = open_admin(shop, "log").change_log
-    assert log.table.rows.count() == 100
+    assert len(log.table.rows) == 100
     assert log.count_text.text() == "Showing the newest 100 of 121 changes."
     log.more_button.click()
-    assert log.table.rows.count() == 121 and not log.more_button.isVisible()
+    assert len(log.table.rows) == 121 and not log.more_button.isVisible()
 
 
 # ------------------------------------------------------------ backups

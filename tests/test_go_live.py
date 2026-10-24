@@ -41,7 +41,7 @@ def test_the_go_live_date_is_set_once_and_logged(repo):
     assert (entry.what, entry.old_value, entry.new_value, entry.reason) == (
         "go_live_date", None, "2026-10-01", "First day"
     )
-    assert [text for text, _ in log_cells(entry)][2:] == ["Go-live date", "– → 1 Oct 2026", "First day"]
+    assert [cell.text for cell in log_cells(entry)][2:] == ["Go-live date", "– → 1 Oct 2026", "First day"]
     assert repo.set_go_live_date(GO_LIVE, today=TODAY, reason="Again") is False  # no change, no log row
     assert len(repo.audit_entries()) == 1
 

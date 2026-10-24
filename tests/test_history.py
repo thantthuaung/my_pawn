@@ -10,7 +10,7 @@ import pytest
 from openpyxl import load_workbook
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QLineEdit, QPlainTextEdit
+from PySide6.QtWidgets import QFileDialog, QLineEdit, QPlainTextEdit
 
 from helpers import PASSWORD, TODAY
 from pawnshop import backup, db, export
@@ -303,8 +303,12 @@ def test_excel_has_the_whole_day(repo, clock, tmp_path):
 
 
 def table_rows(table):
-    QApplication.processEvents()
-    return [table.rows.itemAt(i).widget() for i in range(table.rows.count())]
+    """The rows of a History table (each row's event is its data)."""
+    return table.rows
+
+
+def click_row(table, index):
+    QTest.mouseClick(table, Qt.MouseButton.LeftButton, pos=table.row_rect(index).center())
 
 
 def open_history(shop):
@@ -351,22 +355,22 @@ def test_the_day_shows_every_event_and_a_row_opens_the_loans_history(shop):
     kyaw, zaw, _ = shop_day(shop)
     history = open_history(shop)
     rows = table_rows(history.table)
-    assert [row.event.kind for row in rows] == [EventKind.ADMIN, EventKind.RENEW, EventKind.REDEEM, EventKind.NIGHT_ENTRY]
+    assert [row.data.kind for row in rows] == [EventKind.ADMIN, EventKind.RENEW, EventKind.REDEEM, EventKind.NIGHT_ENTRY]
     assert history.day_title.text() == "Everything today"
     assert history.filters.buttons[None].text() == "All (4)"
-    assert "Password changed<br>Reason: Set for the test" in [label.text() for label in rows[0].findChildren(QLabel)]
-    assert not rows[0].property("clickable")  # not about a loan
-    renew_texts = [label.text() for label in rows[1].findChildren(QLabel)]
-    assert "10:30 AM" in renew_texts and "U Kyaw Min" in renew_texts
+    assert "Password changed\nReason: Set for the test" in history.table.texts(0)
+    assert not rows[0].clickable  # not about a loan
+    renew_texts = history.table.texts(1)
+    assert "10:30 AM" in renew_texts and "U Kyaw Min" in renew_texts and "Renew" in renew_texts
     assert "B-14 · first line 10 Sep 2026 · 455,000" in renew_texts
-    assert "1 month · interest 13,650 → 13,500 (rounding −150)<br>New date 10 Oct 2026 · receipt No. 1 to the boss" in renew_texts
+    assert "1 month · interest 13,650 → 13,500 (rounding −150)\nNew date 10 Oct 2026 · receipt No. 1 to the boss" in renew_texts
     assert "13,500" in renew_texts
 
-    QTest.mouseClick(rows[1], Qt.MouseButton.LeftButton)
+    click_row(history.table, 1)
     shop.settle()
     assert history.pages.currentIndex() == 1
     assert history.loan_title.text() == "U Kyaw Min · B-14"
-    assert [row.event.kind for row in table_rows(history.loan_table)] == [EventKind.PAWN, EventKind.RENEW]
+    assert [row.data.kind for row in table_rows(history.loan_table)] == [EventKind.PAWN, EventKind.RENEW]
     assert history.back_button.text() == "Back to 21 Oct 2026"
     history.back_button.click()
     assert history.pages.currentIndex() == 0
@@ -375,12 +379,13 @@ def test_the_day_shows_every_event_and_a_row_opens_the_loans_history(shop):
 def test_a_night_entry_save_links_to_each_loan(shop):
     shop_day(shop)
     history = open_history(shop)
-    night = table_rows(history.table)[-1]
-    assert not night.property("clickable")  # several loans: each has its own link
-    what = next(label for label in night.findChildren(QLabel) if "Saved 1 loan" in label.text())
-    assert "Ma Phyu Phyu · B-16" in what.text()
+    table = history.table
+    night = len(table.rows) - 1
+    assert not table.rows[night].clickable  # several loans: each has its own link
+    what = next(text for text in table.texts(night) if "Saved 1 loan" in text)
+    assert "Ma Phyu Phyu · B-16" in what
     [loan_id] = [l.id for l in shop.repo.all_loans() if l.item_code == "B-16"]
-    what.linkActivated.emit(str(loan_id))
+    QTest.mouseClick(table, Qt.MouseButton.LeftButton, pos=table.link_rect(night, str(loan_id)).center())
     shop.settle()
     assert history.loan_title.text() == "Ma Phyu Phyu · B-16"
 
@@ -389,10 +394,10 @@ def test_search_and_filter_on_the_screen(shop):
     shop_day(shop)
     history = open_history(shop)
     QTest.keyClicks(history.search_input, "zaw")
-    assert [row.event.kind for row in table_rows(history.table)] == [EventKind.REDEEM]
+    assert [row.data.kind for row in table_rows(history.table)] == [EventKind.REDEEM]
     history.search_input.clear()
     history.filters.buttons[EventKind.RENEW].click()
-    assert [row.event.kind for row in table_rows(history.table)] == [EventKind.RENEW]
+    assert [row.data.kind for row in table_rows(history.table)] == [EventKind.RENEW]
     QTest.keyClicks(history.search_input, "nobody")
     assert table_rows(history.table) == [] and history.empty.isVisible()
     assert history.empty.text() == "Nothing on this day matches."
@@ -403,11 +408,11 @@ def test_another_day_and_new_events_straight_away(shop):
     history = open_history(shop)
     history.set_day(date(2026, 9, 10))
     assert history.day_title.text() == "Everything on 10 Sep 2026"
-    assert [len(row.event.loans) for row in table_rows(history.table)] == [2]
+    assert [len(row.data.loans) for row in table_rows(history.table)] == [2]
     history.set_day(TODAY)
     clock.at(TODAY, 21)
     shop.store.give_back(shop.repo.open_write_jobs()[0].id)
-    assert table_rows(history.table)[-1].event.kind is EventKind.GIVEN_BACK
+    assert table_rows(history.table)[-1].data.kind is EventKind.GIVEN_BACK
 
 
 def test_nothing_on_the_history_screen_can_change_a_record(shop):
@@ -421,7 +426,7 @@ def test_nothing_on_the_history_screen_can_change_a_record(shop):
     for kind in [*history.filters.buttons, None]:
         history.filters.buttons[kind].click()
     QTest.keyClicks(history.search_input, "kyaw")
-    QTest.mouseClick(table_rows(history.table)[0], Qt.MouseButton.LeftButton)
+    click_row(history.table, 0)
     history.back_button.click()
     history.set_day(YESTERDAY)
     history.refresh()
@@ -462,13 +467,13 @@ def test_all_days_on_the_screen_has_dates_newest_first(shop):
     assert not history.export_button.isEnabled()
     search_every_day(history, "kyaw")
     rows = table_rows(history.search_table)
-    assert [row.event.kind for row in rows] == [EventKind.RENEW, EventKind.NIGHT_ENTRY]
-    assert "21 Oct 2026 · 10:30 AM" in [label.text() for label in rows[0].findChildren(QLabel)]
-    assert "10 Sep 2026 · 8:00 PM" in [label.text() for label in rows[1].findChildren(QLabel)]
+    assert [row.data.kind for row in rows] == [EventKind.RENEW, EventKind.NIGHT_ENTRY]
+    assert "21 Oct 2026 · 10:30 AM" in history.search_table.texts(0)
+    assert "10 Sep 2026 · 8:00 PM" in history.search_table.texts(1)
     assert history.search_table.isVisible() and not history.table.isVisible()
     assert history.filters.buttons[None].text() == "All (2)" and history.export_button.isEnabled()
 
-    QTest.mouseClick(rows[0], Qt.MouseButton.LeftButton)  # a row opens the loan, as on one day
+    click_row(history.search_table, 0)  # a row opens the loan, as on one day
     shop.settle()
     assert history.loan_title.text() == "U Kyaw Min · B-14"
     assert history.back_button.text() == "Back to the search"
@@ -523,17 +528,34 @@ def test_keyboard_opens_a_row(shop):
     QTest.keyClick(shop.window.focusWidget(), Qt.Key.Key_Return)
     shop.settle()
     history = shop.window.history
-    first = next(row for row in table_rows(history.table) if row.property("clickable"))  # the renewal
-    for _ in range(40):
-        if shop.window.focusWidget() is first:
+    table = history.table
+    for _ in range(40):  # Tab to the table
+        if shop.window.focusWidget() is table:
             break
         QTest.keyClick(shop.window.focusWidget(), Qt.Key.Key_Tab)
         shop.settle()
-    assert shop.window.focusWidget() is first
-    QTest.keyClick(first, Qt.Key.Key_Return)
+    assert shop.window.focusWidget() is table
+    assert table.current() == 1  # the first row that opens something: the renewal (not the password change)
+    QTest.keyClick(table, Qt.Key.Key_Down)  # the redeem
+    QTest.keyClick(table, Qt.Key.Key_Down)  # the Night entry save: its link
+    QTest.keyClick(table, Qt.Key.Key_Up)
+    QTest.keyClick(table, Qt.Key.Key_Up)
+    assert table.current() == 1
+    QTest.keyClick(table, Qt.Key.Key_Return)
     shop.settle()
-    assert history.pages.currentIndex() == 1
+    assert history.pages.currentIndex() == 1 and history.loan_title.text() == "U Kyaw Min · B-14"
     assert shop.window.focusWidget() is history.back_button
+    QTest.keyClick(history.back_button, Qt.Key.Key_Return)
+    shop.settle()
+    QTest.keyClick(shop.window.focusWidget(), Qt.Key.Key_Tab)  # from the search box, Tab goes on to the table
+    shop.settle()
+    while shop.window.focusWidget() is not table:
+        QTest.keyClick(shop.window.focusWidget(), Qt.Key.Key_Tab)
+        shop.settle()
+    table.set_current(len(table.rows) - 1)  # the Night entry save: Enter opens its loan
+    QTest.keyClick(table, Qt.Key.Key_Return)
+    shop.settle()
+    assert history.loan_title.text() == "Ma Phyu Phyu · B-16"
 
 
 def test_a_restore_without_the_open_loan_goes_back_to_the_day(shop, tmp_path):
