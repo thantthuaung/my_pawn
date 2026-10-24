@@ -76,7 +76,8 @@ Everything can be done without the mouse:
 - In a table (History, Night entry's list), Tab stops once and the **Up/Down**
   arrows choose a row (it turns light blue): **Enter** opens a History row, and
   **Left/Right** choose between the loans of a Night entry save. In Night
-  entry's list, **Delete** (or Enter) removes the chosen row, like its ×.
+  entry's list, only **Delete** removes the chosen row, like its × (Enter does
+  nothing there, so it can't remove an entry by mistake).
 - **Ctrl+1** Counter, **Ctrl+2** Night entry, **Ctrl+3** Reports,
   **Ctrl+4** Admin, **Ctrl+5** History, **Ctrl+6** Lost receipts (Cmd instead
   of Ctrl on the Mac).
@@ -119,6 +120,16 @@ With the real database: the same command without `--sample`.
 
 The screen tests draw the windows off screen, so no window opens. The tests
 never touch the real data: see [Where the data lives](#where-the-data-lives).
+
+How fast the lists are is not part of the tests (a slower PC must never stop a
+build). To see it, time every list with a busy day's numbers (300 events,
+receipts, loans or changes each); it takes about a minute and prints each list's
+time, marking any over 1 second as SLOW:
+
+- Mac: `venv/bin/python scripts/time_lists.py`
+- Windows: `venv\Scripts\python scripts\time_lists.py`
+
+It works in a temporary folder and never touches the shop's data.
 
 ## The code on GitHub
 

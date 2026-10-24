@@ -36,6 +36,16 @@ venv\Scripts\python scripts\seed_sample_data.py
 - PyInstaller ends with `Build complete!`.
 - The last line makes the **sample data** (password `1234`), for step 4.
 
+**Optional: how fast the lists are on this PC** (about a minute; it never stops the build):
+
+```
+venv\Scripts\python scripts\time_lists.py
+```
+
+- [ ] It prints one line for each list, with a busy day's 300 items. If any list
+  takes over 1 second (it says **SLOW**), take a photo of the screen and send it.
+  Carry on with step 4 either way.
+
 ## 4. Check with the sample data
 
 - [ ] **Display scaling first:** Settings → System → Display: resolution

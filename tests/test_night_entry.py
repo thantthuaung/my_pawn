@@ -164,6 +164,22 @@ def test_remove_a_row(shop):
     assert night.count_text.text() == "1 waiting to save · 2,400,000 Ks lent"
 
 
+def test_only_delete_removes_an_entry_with_the_keyboard(shop):
+    night = open_night_entry(shop)
+    type_loan(night, code="B-16")
+    type_loan(night, code="B-17", name="U Hla", amount="2400000")
+    table = night.table
+    table.setFocus()
+    shop.settle()
+    assert table.current() == 0  # the first entry is chosen
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+        QTest.keyClick(table, key)
+    assert [e.item_code for e in night.entries] == ["B-16", "B-17"]  # Enter does nothing on the list
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    QTest.keyClick(table, Qt.Key.Key_Delete)  # like the row's ×
+    assert [e.item_code for e in night.entries] == ["B-16"]
+
+
 def test_save_writes_every_loan_with_a_pawn_transaction(shop):
     night = open_night_entry(shop)
     type_loan(night, code="B-16")

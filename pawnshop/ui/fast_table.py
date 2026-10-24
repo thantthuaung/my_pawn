@@ -11,10 +11,11 @@ again; this takes a few hundredths.
 Rows that open something are clicked, or chosen with the arrow keys and opened with
 Enter. Links in a row (a Night entry save's loans) are clicked, or chosen with the
 left and right arrows. A row's end button (Night entry's ×) is clicked, or the row is
-chosen and Delete (or Enter) pressed.
+chosen and Delete pressed; Enter never presses it.
 """
 from __future__ import annotations
 
+import sys
 from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -41,6 +42,8 @@ from pawnshop.ui import icons
 from pawnshop.ui.widgets import TEXT_2, TONES, Chip
 
 CELL_GAP = 28  # 14px either side of a cell
+# The keys for a row's end button: Delete (on a Mac keyboard, the key marked "delete" is Backspace).
+DELETE_KEYS = (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) if sys.platform == "darwin" else (Qt.Key.Key_Delete,)
 PAD_X, PAD_Y = 14, 12
 END_ROW_HEIGHT = 52  # a row with an end button
 END_BUTTON = 40
@@ -605,13 +608,12 @@ class FastTable(QWidget):
             self._current_link = (self._current_link + (1 if key == Qt.Key.Key_Right else -1)) % len(links)
             self.update()
         elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            # Opens a row or a link; never the end button (Night entry's × removes an entry).
             if row.clickable:
                 self.clicked.emit(self._current)
             elif links:
                 self.link.emit(links[self._current_link % len(links)])
-            elif row.end_tip:
-                self.end_clicked.emit(self._current)
-        elif key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and row.end_tip:
+        elif key in DELETE_KEYS and row.end_tip:
             self.end_clicked.emit(self._current)
         else:
             super().keyPressEvent(event)
