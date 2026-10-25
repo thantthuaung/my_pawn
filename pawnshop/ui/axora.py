@@ -238,15 +238,18 @@ def blur(image: QImage, sigma: float, quality: int = 2) -> QImage:
         max(1, round(image.width() / factor)), max(1, round(image.height() / factor)),
         Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation,
     )
+    # Its own pixels from here on (scaled() kept the screen's ratio): the pass below moves
+    # copies by one of them, and draw_blurred() stretches it over the original's rectangle.
+    small.setDevicePixelRatio(1)
     if quality >= 2:
         small = _binomial(small)
-    small.setDevicePixelRatio(1)
     return small
 
 
 def _scaled_by(image: QImage, amount: float) -> QImage:
     """`image` × amount, exactly (Source mode; Plus with an opacity would clip first)."""
     out = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    out.setDevicePixelRatio(image.devicePixelRatio())  # drawn pixel for pixel, at any screen scale
     out.fill(Qt.GlobalColor.transparent)
     p = QPainter(out)
     p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)

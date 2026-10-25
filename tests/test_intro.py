@@ -214,6 +214,48 @@ def test_the_frames_match_the_reference(qapp, t):
     assert mean_difference(frame(t), reference) < 2
 
 
+WORD_AREA, LOGO_AREA = (470, 360, 900, 490), (430, 130, 940, 540)  # x0, y0, x1, y1 at 1366 × 690
+
+
+def frame_at_scale(t, ratio):
+    """The intro at t on a screen scaled by `ratio` (a Retina Mac: 2; Windows at 125% or
+    150%), brought back to 1366 × 690 to compare."""
+    image = QImage(round(1366 * ratio), round(690 * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(ratio)
+    p = QPainter(image)
+    Scene().paint(p, 1366, 690, t)
+    p.end()
+    image = image.scaled(1366, 690, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    image.setDevicePixelRatio(1)
+    return image
+
+
+def shape(image, area):
+    """The bright thing in `area`: its centre (x, y), how far it spreads and how much light
+    it gives, from how much brighter each pixel is than the area's edge."""
+    x0, y0, x1, y1 = area
+    points = [(x, y, sum(image.pixelColor(x, y).getRgb()[:3]) / 3) for y in range(y0, y1, 2) for x in range(x0, x1, 2)]
+    edge = sorted(v for x, y, v in points if x in (x0, x1 - 2) or y in (y0, y1 - 2))
+    background = edge[len(edge) // 2] + 6
+    weights = [(x, y, max(0.0, v - background)) for x, y, v in points]
+    light = sum(w for _, _, w in weights)
+    cx, cy = sum(x * w for x, _, w in weights) / light, sum(y * w for _, y, w in weights) / light
+    spread = (sum(((x - cx) ** 2 + (y - cy) ** 2) * w for x, y, w in weights) / light) ** .5
+    return cx, cy, spread, light
+
+
+@pytest.mark.parametrize("t, area", [(4.2, WORD_AREA), (4.95, WORD_AREA), (6.88, LOGO_AREA), (7.3, LOGO_AREA)])
+def test_the_word_and_logo_are_the_same_on_sharper_screens(qapp, t, area):
+    """AXORA blurred (4.2 s) and nearly sharp (4.95 s), and the logo starting to blur away
+    (6.88 s) and blurred (7.3 s): the same size, place and light at 125%, 150% and 200% as
+    at 100%. (They were once drawn at half size, up and to the left, on a sharper screen.)"""
+    x, y, spread, light = shape(frame_at_scale(t, 1), area)
+    for ratio in (1.25, 1.5, 2):
+        x2, y2, spread2, light2 = shape(frame_at_scale(t, ratio), area)
+        assert abs(x2 - x) < 1.5 and abs(y2 - y) < 1.5, ratio
+        assert abs(spread2 / spread - 1) < .03 and abs(light2 / light - 1) < .06, ratio
+
+
 def test_the_ending_shows_the_counter_over_the_navy(qapp):
     scene = Scene()
     counter = QImage(1366, 690, QImage.Format.Format_RGB32)
@@ -272,6 +314,33 @@ def test_the_blur_spreads_like_css(qapp, sigma):
 
     measured = (crossing(.1) - crossing(.9)) / 2.563
     assert abs(measured / sigma - 1) < .12
+
+
+@pytest.mark.parametrize("ratio", [1.25, 1.5, 2])
+@pytest.mark.parametrize("sigma", [.4, 3, 12])
+def test_the_blur_is_the_same_on_a_sharper_screen(qapp, ratio, sigma):
+    """The same blur in the same place whatever the screen's scale: the word, the logo and
+    the A's drop shadow (also in About) all use it. Measured in CSS px."""
+    width, height = 700, 200
+    edge = axora.new_image(width, height, ratio)
+    p = QPainter(edge)
+    p.fillRect(QRectF(100, 0, 307.3 - 100, height), QColor("white"))
+    p.end()
+    out = axora.new_image(width, height, ratio)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    axora.draw_blurred(p, QRectF(0, 0, width, height), axora.blur(edge, sigma))
+    p.end()
+    row = [out.pixelColor(x, out.height() // 2).alphaF() for x in range(out.width())]
+
+    def crossing(level):  # in CSS px, from the pixels' centres
+        x = next(x for x in range(round(200 * ratio), out.width() - 1) if row[x] >= level > row[x + 1])
+        return (x + .5 + (row[x] - level) / (row[x] - row[x + 1])) / ratio
+
+    assert row[round(150 * ratio)] > .98 and row[round(450 * ratio)] < .02  # all of it, full size
+    assert abs(crossing(.5) - 307.3) < .75
+    if sigma >= 2:
+        assert abs((crossing(.1) - crossing(.9)) / 2.563 / sigma - 1) < .12
 
 
 def test_the_about_box_has_the_crystal_a_above_the_name(shop):
