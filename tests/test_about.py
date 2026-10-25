@@ -1,7 +1,7 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""The authorship marks: About, the start-up screen, the .exe's file properties, the
-source file headers, LICENSE, the Excel credit line and the database's record."""
+"""The authorship marks: About, the .exe's file properties, the source file headers,
+LICENSE, the Excel credit line and the database's record. (The start-up intro: test_intro.py.)"""
 import re
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +13,6 @@ from pawnshop import about, export
 from pawnshop.history import day_events
 from pawnshop.reports import day_report
 from pawnshop.ui import strings as s
-from pawnshop.ui.about import StartScreen
 
 ROOT = Path(__file__).parent.parent
 HEADER = (
@@ -54,13 +53,6 @@ def test_about_from_the_header_and_the_shop_name_from_admin(shop):
     assert (entry.old_value, entry.new_value, entry.reason) == (None, "Shwe Tha Min", "Set in Admin")
     window.about_button.click()
     assert "Licensed to: Shwe Tha Min" in visible_texts(window.about)
-
-
-def test_the_start_up_screen_has_the_credit_line(qapp):
-    start = StartScreen()
-    texts = [label.text() for label in start.findChildren(type(start.credit))]
-    assert "Pawn Shop Counter" in texts and "Version 1.0" in texts
-    assert start.credit.text() == "Made by Thant Thu Aung (Teddy) · © 2026 Thant Thu Aung. All rights reserved."
 
 
 def test_the_windows_file_properties_match():

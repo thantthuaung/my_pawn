@@ -1,0 +1,295 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
+"""The start-up intro (spec 6.9): it plays while the app opens, a click or a key skips
+straight to the Counter, it holds on the logo while the database is still being
+brought up to date, and the Counter opens after it. Its frames match the reference
+(design/axora/frames); how fast it paints is for scripts/time_lists.py, not the tests."""
+import time
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from pawnshop import app as app_module
+from pawnshop import db, security
+from pawnshop.repo import Repo
+from pawnshop.ui import axora, intro
+from pawnshop.ui import strings as s
+from pawnshop.ui.intro import END, HOLD, Intro, Scene
+from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH
+
+FRAMES = Path(__file__).parent.parent / "design" / "axora" / "frames"
+
+
+class Clock:
+    """A clock the test moves on by hand."""
+
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+def play(startup_or_intro, seconds, step=.04):
+    """Move the intro on by `seconds` of its time, a frame at a time."""
+    intro_ = getattr(startup_or_intro, "intro", startup_or_intro)
+    clock = intro_._clock
+    intro_.tick()
+    for _ in range(round(seconds / step)):
+        clock.now += step
+        intro_.tick()
+
+
+def wait_for(qapp, done, seconds=10):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "timed out"
+        qapp.processEvents()
+        time.sleep(.005)
+
+
+@pytest.fixture
+def opening(qapp, tmp_path):
+    """The app opening with a new database: the intro over the main window, built."""
+    startups = []
+
+    def open_(db_path=None, wait=True):
+        if db_path is None:  # a shop with its password set, so the Counter opens first
+            db_path = tmp_path / "pawnshop.db"
+            conn = db.connect(db_path)
+            Repo(conn).set_password(*security.hash_password("1234"), "Set for the test")
+            conn.close()
+        startup = app_module.Startup(db_path, sample=False, clock=Clock())
+        startups.append(startup)
+        if wait:
+            wait_for(qapp, lambda: startup.window is not None or startup.failed)
+        return startup
+
+    yield open_
+    for startup in startups:
+        startup.intro.finish()
+        if startup.window:
+            startup.window.close()
+            startup.boss.close()
+        if startup.conn:
+            startup.conn.close()
+    qapp.processEvents()
+
+
+def test_the_intro_plays_and_then_the_counter_opens(qapp, opening):
+    startup = opening()
+    intro_, window = startup.intro, startup.window
+    assert intro_.running and not intro_.done
+    assert intro_.overlay.isVisible() and intro_.overlay.geometry() == window.rect()
+    assert window.isVisible() and window.pages.currentWidget() is window.counter  # waiting beneath
+    finished = []
+    intro_.finished.connect(lambda: finished.append(True))
+    play(startup, 3.0)
+    assert 2.9 < intro_.t < 3.1 and intro_.scene.counter is None
+    play(startup, HOLD - 3.0 + .1)
+    assert intro_.scene.counter is not None  # the picture of the Counter, taken while the logo stood still
+    assert intro_.held == 0  # it was ready: no waiting on the logo
+    play(startup, END - intro_.t + .1)
+    assert finished and intro_.done and intro_.overlay is None and intro_.alone is None
+    qapp.processEvents()
+    assert window.isVisible() and window.pages.currentWidget() is window.counter
+
+
+def test_a_click_skips_straight_to_the_counter(qapp, opening):
+    startup = opening()
+    play(startup, 1.0)
+    overlay = startup.intro.overlay
+    QTest.mouseClick(overlay, Qt.MouseButton.LeftButton)
+    assert startup.intro.done and startup.intro.overlay is None
+    assert startup.window.pages.currentWidget() is startup.window.counter
+
+
+def test_any_key_skips_and_reaches_nothing_beneath(qapp, opening):
+    startup = opening()
+    play(startup, 2.0)
+    box = startup.window.counter.date_input.edit
+    QTest.keyClick(box, Qt.Key.Key_1)  # a key meant to skip, not to type
+    assert startup.intro.done and startup.intro.overlay is None
+    assert box.text() == ""
+    QTest.keyClick(box, Qt.Key.Key_1)  # after the intro, keys type again
+    assert box.text() == "1"
+
+
+def test_a_shortcut_only_skips(qapp, opening):
+    startup = opening()
+    window = startup.window
+    QTest.keyPress(window, Qt.Key.Key_Control)  # Ctrl alone (or Alt, as in Alt+Tab) does not skip
+    assert not startup.intro.done
+    QTest.keyClick(window, Qt.Key.Key_2, Qt.KeyboardModifier.ControlModifier)  # Ctrl+2 would open Night entry
+    assert startup.intro.done and window.tab_bar.currentIndex() == 0
+    QTest.keyClick(window, Qt.Key.Key_2, Qt.KeyboardModifier.ControlModifier)  # now it does
+    assert window.tab_bar.currentIndex() == 1
+
+
+def test_a_click_before_the_window_is_built_shows_the_counter_as_soon_as_it_is(qapp, opening):
+    startup = opening(wait=False)
+    QTest.mouseClick(startup.intro.alone, Qt.MouseButton.LeftButton)
+    assert startup.intro.skipped and not startup.intro.done
+    wait_for(qapp, lambda: startup.intro.done)
+    assert startup.window.isVisible() and startup.intro.alone is None
+
+
+def test_it_holds_on_the_logo_until_the_app_is_ready(qapp, shop):
+    """A long database upgrade: the finished logo waits at 6.8 s, then the ending plays."""
+    clock = Clock()
+    waiting = Intro(clock)
+    waiting.show_alone(s.APP_TITLE, (MIN_WIDTH, MIN_HEIGHT))
+    waiting.start()
+    try:
+        play(waiting, 9.0)
+        assert waiting.t == HOLD and 2.1 < waiting.held < 2.3 and waiting.waiting and not waiting.done
+        waiting.over(shop.window)  # loaded: the main window is built
+        play(waiting, .2)
+        assert waiting.scene.counter is not None and waiting.t > HOLD
+        play(waiting, END - HOLD)
+        assert waiting.done and waiting.alone is None and waiting.overlay is None
+    finally:
+        waiting.finish()
+
+
+def test_the_window_cannot_be_closed_while_the_database_opens(qapp):
+    clock = Clock()
+    alone = Intro(clock)
+    view = alone.show_alone(s.APP_TITLE, (MIN_WIDTH, MIN_HEIGHT))
+    try:
+        assert view.isVisible() and view.windowTitle() == "Pawn Shop Counter"
+        view.close()
+        assert view.isVisible()
+    finally:
+        alone.finish()
+    assert not view.isVisible()
+
+
+def test_a_database_too_new_closes_the_intro_and_says_so(qapp, opening, tmp_path, monkeypatch):
+    path = tmp_path / "newer.db"
+    conn = db.connect(path)
+    conn.execute("UPDATE settings SET value = '99' WHERE key = 'schema_version'")
+    conn.close()
+    said = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda parent, title, text: said.append(text))
+    startup = opening(path)
+    assert startup.failed and startup.window is None and startup.intro.done
+    assert said == [s.DATABASE_TOO_NEW]
+
+
+def test_the_corner_shows_the_app_version():
+    assert s.INTRO_VERSION == "V1.0"
+
+
+# ------------------------------------------------------------ the picture
+
+def frame(t, scene=None, size=(1366, 690)):
+    image = QImage(*size, QImage.Format.Format_ARGB32_Premultiplied)
+    p = QPainter(image)
+    (scene or Scene()).paint(p, *size, t)
+    p.end()
+    return image
+
+
+def mean_difference(a, b):
+    """The average difference of two pictures, in colour levels (0–255)."""
+    diff = a.convertToFormat(QImage.Format.Format_RGB32)
+    p = QPainter(diff)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Difference)
+    p.drawImage(0, 0, b.convertToFormat(QImage.Format.Format_RGB32))
+    p.end()
+    one = diff.scaled(1, 1, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    c = one.pixelColor(0, 0)
+    return (c.red() + c.green() + c.blue()) / 3
+
+
+@pytest.mark.parametrize("t", [1.5, 3.3, 5.5])
+def test_the_frames_match_the_reference(qapp, t):
+    """design/axora/frames, rendered by a browser from axora-intro.html at 1366 × 690."""
+    reference = QImage(str(FRAMES / f"t{t:04.1f}.png"))
+    assert mean_difference(frame(t), reference) < 2
+
+
+def test_the_ending_shows_the_counter_over_the_navy(qapp):
+    scene = Scene()
+    counter = QImage(1366, 690, QImage.Format.Format_RGB32)
+    counter.fill(QColor("#F3F4F6"))
+    from PySide6.QtGui import QPixmap
+
+    scene.counter = QPixmap.fromImage(counter)
+    assert frame(0, scene).pixelColor(683, 345) == QColor("#0B1220")  # navy, nothing yet
+    assert frame(END, scene).pixelColor(683, 345) == QColor("#F3F4F6")  # the Counter, in full
+    halfway = frame(8.14, scene)
+    assert halfway.pixelColor(683, 5) != QColor("#F3F4F6")  # rising: the top is still the intro
+    assert QColor("#0B1220").lightness() < halfway.pixelColor(683, 345).lightness() < QColor("#F3F4F6").lightness()
+
+
+def test_the_dark_glow_is_dithered_and_the_bare_background_is_exact(qapp):
+    """Painted at 16 bits with a level of noise, so no rings; where nothing shines, exactly the navy."""
+    image = frame(5.5)
+    assert image.pixelColor(5, 5) == QColor("#0B1220") and image.pixelColor(5, 400) == QColor("#0B1220")
+    row = {image.pixelColor(x, 300).blue() for x in range(400, 440)}
+    assert len(row) >= 2  # grain, not one flat band
+
+
+def test_a_slow_pc_gets_a_simpler_blur_before_frames_drop(qapp):
+    clock = Clock()
+    slow = Intro(clock)
+    slow.running = True
+    for _ in range(intro.Pace.FRAMES):
+        slow.painted(.040)
+    assert slow.scene.quality == 1
+    for _ in range(intro.Pace.FRAMES):
+        slow.painted(.040)
+    assert slow.scene.quality == 0
+    assert mean_difference(frame(4.2, slow.scene), QImage(str(FRAMES / "t04.2.png"))) < 6  # no blur, still the intro
+
+
+@pytest.mark.parametrize("sigma", [2, 5, 8, 12, 15])
+def test_the_blur_spreads_like_css(qapp, sigma):
+    """A sharp edge blurred: from 10% to 90% takes 2.56 sigma, as a Gaussian's would."""
+    width, height = 700, 300
+    edge = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+    edge.fill(Qt.GlobalColor.transparent)
+    p = QPainter(edge)
+    p.fillRect(QRectF(100, 0, 307.3 - 100, height), QColor("white"))
+    p.end()
+    out = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    axora.draw_blurred(p, QRectF(0, 0, width, height), axora.blur(edge, sigma))
+    p.end()
+    row = [out.pixelColor(x, height // 2).alphaF() for x in range(width)]
+
+    def crossing(level):
+        x = next(x for x in range(200, width - 1) if row[x] >= level > row[x + 1])
+        return x + (row[x] - level) / (row[x] - row[x + 1])
+
+    measured = (crossing(.1) - crossing(.9)) / 2.563
+    assert abs(measured / sigma - 1) < .12
+
+
+def test_the_about_box_has_the_crystal_a_above_the_name(shop):
+    shop.window.about_button.click()
+    shop.settle()
+    dialog = shop.window.about
+    crystal, room = dialog.crystal, dialog.crystal_room
+    assert not crystal.pixmap().isNull() and crystal.isVisible()
+    names = [label for label in dialog.findChildren(type(crystal)) if label.text() == "Pawn Shop Counter"]
+    assert room.geometry().bottom() < names[0].geometry().top()
+    assert room.geometry().center().x() - 30 < crystal.geometry().center().x() < room.geometry().center().x() + 30
+    dialog.close()
+
+
+
+def test_the_timing_command_times_the_intro(qapp):
+    """scripts/time_lists.py's last line, with a few frames so it is quick."""
+    from scripts.time_lists import time_intro
+
+    fps, at = time_intro(frames_per_second=5)
+    assert fps > 0 and 0 <= at <= END

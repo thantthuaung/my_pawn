@@ -521,8 +521,13 @@ Read-only: nothing here can change or delete a record. **Diary | Table** next to
 ### 6.9 About and authorship
 
 Author: **Thant Thu Aung (Teddy)**. The app is proprietary.
-- **About** (an ⓘ button in the header): the app's name (Pawn Shop Counter), "Version 1.0", "Made by Thant Thu Aung (Teddy)", "© 2026 Thant Thu Aung. All rights reserved.", and "Licensed to: {shop name}" (Admin → Shop name; "not set yet" until then).
-- **Start-up screen:** the name, the version and a one-line credit while the app opens (at least 1.5 seconds).
+- **About** (an ⓘ button in the header): the small crystal A, then the app's name (Pawn Shop Counter), "Version 1.0", "Made by Thant Thu Aung (Teddy)", "© 2026 Thant Thu Aung. All rights reserved.", and "Licensed to: {shop name}" (Admin → Shop name; "not set yet" until then).
+- **Start-up intro** (replaces the start-up screen; 25 Oct 2026): the Axora brand animation (Navy), as in `design/axora/` (`axora-intro.html` is the reference, with its README and target frames).
+  - Drawn with QPainter (no web engine, no video, no new packages), using the reference's own colours (`THEME`, `:root`), keyframes, paths and timing: 8.8 s in four phases, Gather 0–2 s (220 particles, three orbit rings), Form 2–3.8 s (the crystal A turns in, a beam and a flash), Emerge 3.8–6.8 s (AXORA un-blurs, the tagline "Beyond the ordinary."), Arrive 6.8–8.8 s (the logo blurs away and the Counter itself fades up over the navy; no card in between).
+  - It fills the main window, also on a 1366 × 768 screen. The corners carry the reference's labels; the bottom-right one is the app's version (V1.0).
+  - A click or any key skips straight to the Counter (a modifier key on its own does not). Keys and clicks during the intro do nothing else.
+  - It never delays the app: the database is opened (and upgraded, with its indexes) in a thread while the intro plays. The main window is built while the picture is still (before the intro starts moving, or on a skip). If loading isn't finished at 6.8 s, the finished logo holds until it is, then the ending plays.
+  - At least 30 frames a second on an ordinary office PC. If it can't keep up, the blur gets simpler (then goes) before frames are dropped. `scripts/time_lists.py` prints the intro's frame rate.
 - **Windows .exe file properties** from a PyInstaller version file (`version_info.txt`): ProductName, CompanyName, LegalCopyright, FileVersion (and FileDescription, ProductVersion).
 - A copyright header at the top of every source file, and a `LICENSE` file: proprietary, all rights reserved, no copying, changing or selling without written permission.
 - The credit line at the bottom of every Excel export (6.5).
@@ -595,3 +600,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 7. New (23 Oct 2026): lost receipts, a full process in their own tab (3.10, 6.7). It replaces Admin's "Lost receipt" mark.
 8. New (24 Oct 2026): History's Table view of every loan and payment (6.8), and the authorship marks (6.9).
 9. New (24 Oct 2026): every list stays quick on a busy day. With 300 events, receipts, loans or changes, each list shows in under half a second (History's diary, the Counter's receipts and search results, the Boss screen, Night entry, Reports, Admin's Forfeit items and change log, Lost receipts). Tables are drawn as one widget rather than a widget for each cell; long lists of cards make 30 cards at once, and the next 30 as they are scrolled. `scripts/time_lists.py` prints each list's time; it is not part of the tests, so a slower PC never stops a build.
+10. New (25 Oct 2026): the start-up intro, the Axora brand animation, replaces the start-up screen; About shows the crystal A (6.9).

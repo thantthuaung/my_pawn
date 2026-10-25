@@ -945,7 +945,6 @@ MADE_BY = "Made by {author}"
 LICENSED_TO = "Licensed to: {shop}"
 NO_SHOP_NAME = "not set yet (Admin → Shop name)"
 CLOSE = "Close"
-STARTING = "Starting…"
 XL_CREDIT = f"Made with {about.APP_NAME} {about.VERSION} by {about.AUTHOR} · {about.COPYRIGHT}"
 SHOP_TITLE = "Shop name"
 SHOP_HINT = "The shop this copy of the app is licensed to. About shows it as “Licensed to”."
@@ -954,6 +953,15 @@ SAVE_SHOP = "Save shop name"
 SHOP_EMPTY = "Type the shop's name."
 SHOP_SAVED = "Saved. It is in the change log."
 SHOP_REASON = "Set in Admin"
+
+# The start-up intro (the Axora brand, design/axora/): kept in English, as designed.
+INTRO_WORD = "AXORA"
+INTRO_TAGLINE = "Beyond the ordinary."  # shown in capitals
+INTRO_TOP_LEFT = "AXORA — EMERGENCE"
+INTRO_TOP_RIGHT = "A MOMENT OF POSSIBILITY."
+INTRO_BOTTOM_LEFT = "INDEPENDENTLY IMAGINED."
+INTRO_VERSION = f"V{about.VERSION}"
+INTRO_NAME = "Axora intro: click or press any key to skip"
 
 # ------------------------------------------------------------ boss screen
 

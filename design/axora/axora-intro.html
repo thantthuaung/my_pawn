@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axora Intro</title>
+<!--
+  Axora "Emergence" intro, reference for the Pawn Shop Counter start-up screen.
+  © 2026 Thant Thu Aung (Teddy). Axora brand. All rights reserved.
+
+  Same timing, shapes, particles and motion as the original Axora Emergence concept,
+  in Navy: a blackish-navy background with a silver-blue crystal, using the app's blues
+  (navy #16233F / #24365E, blue #1B4AA8, light blue #9DB6F0). No purple.
+  Total length 8.8 s. Phases: 01 GATHER 0–2 s · 02 FORM 2–3.8 s · 03 EMERGE 3.8–6.8 s · 04 ARRIVE 6.8–8.8 s.
+  At the end the logo blurs away and the Counter fades up (counter.png is a stand-in for the real window).
+  Everything is driven by one number t (seconds). CSS keyframes are percentages of 8.8 s.
+-->
+<style>
+:root{
+  --page:#0B1220; --stage:#0B1220; --ink:#F3F6FB;
+  --neb1:#24365E66; --neb2:#1B4AA82e; --floor:#9DB6F026; --floorline:#9DB6F024;
+  --corner:#6F7C93; --dot:#9DB6F0; --dotglow:#9DB6F0;
+  --word:#F3F6FB; --tag:#8A97AE;
+  --flash:#9DB6F05c; --beam:#E3ECFB; --beamglow:#9DB6F066;
+  --shadow:#1B4AA838;
+  --bar:#0B1220; --barline:#24365E; --barink:#9AA3B2;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--page);color:var(--ink);font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+button,input{font:inherit}
+
+.stage{position:relative;height:calc(100vh - 56px);min-height:440px;overflow:hidden;background:var(--stage);isolation:isolate;cursor:pointer}
+.nebula{position:absolute;inset:-30%;background:radial-gradient(ellipse at 50% 44%,var(--neb1),transparent 36%),radial-gradient(ellipse at 65% 60%,var(--neb2),transparent 35%);opacity:0}
+.floor{position:absolute;width:60%;height:18%;bottom:11%;left:20%;background:radial-gradient(ellipse,var(--floor),transparent 65%);filter:blur(16px);opacity:0}
+.floorline{position:absolute;left:0;right:0;bottom:20%;height:1px;background:linear-gradient(90deg,transparent,var(--floorline),transparent);opacity:0}
+.corners{position:absolute;inset:0;z-index:3;pointer-events:none}
+.corner{position:absolute;font:9px monospace;color:var(--corner);letter-spacing:2px}
+.tl{top:26px;left:28px}.tr{top:26px;right:28px}.bl{bottom:25px;left:28px}.br{bottom:25px;right:28px}
+.dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--dot);margin-right:9px;box-shadow:0 0 10px var(--dotglow)}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.identity{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:14px;perspective:800px}
+.sculpture{width:178px;height:178px;overflow:visible;filter:drop-shadow(0 18px 24px var(--shadow));opacity:0}
+.facet{transform-box:fill-box;transform-origin:center}
+.word{font-size:clamp(43px,5.5vw,72px);letter-spacing:13px;padding-left:13px;font-weight:400;margin-top:25px;line-height:1.2;opacity:0;color:var(--word)}
+.tagline{font-size:8px;letter-spacing:4px;text-transform:uppercase;color:var(--tag);margin-top:18px;opacity:0}
+.flash{position:absolute;inset:0;background:radial-gradient(ellipse,var(--flash),transparent 65%);opacity:0;pointer-events:none}
+.beam{position:absolute;width:1px;height:110%;top:-5%;left:50%;background:linear-gradient(transparent,var(--beam),transparent);box-shadow:0 0 24px 5px var(--beamglow);opacity:0}
+/* The Counter (stand-in image). In the app this is the real main window fading up. */
+.counter{position:absolute;inset:0;z-index:4;opacity:0;pointer-events:none;background:#F3F4F6}
+.counter img{width:100%;height:100%;object-fit:cover;object-position:top left;display:block}
+
+/* Timeline: every animation is paused and positioned by --t (seconds) */
+.anim{animation-duration:8.8s;animation-delay:calc(-1s * var(--t,0));animation-fill-mode:both;animation-play-state:paused;animation-timing-function:linear}
+.nebula{animation-name:nebula}.floor,.floorline{animation-name:ground}.sculpture{animation-name:sculpt}
+.leftwing{animation-name:left}.rightwing{animation-name:right}.bridge{animation-name:bridge}
+.word{animation-name:word}.tagline{animation-name:tag}.flash{animation-name:flash}.beam{animation-name:beam}
+.identity{animation-name:identity}.corners{animation-name:corners}.counter{animation-name:counter}
+@keyframes nebula{0%{opacity:0;transform:scale(.7)}25%{opacity:1}100%{opacity:1;transform:scale(1.2)}}
+@keyframes ground{0%,20%{opacity:0}42%,100%{opacity:1}}
+@keyframes sculpt{0%,17%{opacity:0;transform:rotateY(-60deg) rotateX(18deg) scale(.65)}27%{opacity:.75}44%{opacity:1;transform:rotateY(8deg) rotateX(-4deg) scale(1.04)}55%,100%{opacity:1;transform:none}}
+@keyframes left{0%,16%{transform:translate(-65px,30px) rotate(-30deg)}43%,100%{transform:none}}
+@keyframes right{0%,16%{transform:translate(65px,-30px) rotate(30deg)}43%,100%{transform:none}}
+@keyframes bridge{0%,22%{opacity:0;transform:translateY(50px)}43%,100%{opacity:1;transform:none}}
+@keyframes word{0%,40%{opacity:0;filter:blur(15px);transform:translateY(22px);letter-spacing:25px}57%,100%{opacity:1;filter:blur(0);transform:none;letter-spacing:13px}}
+@keyframes tag{0%,53%{opacity:0;transform:translateY(8px)}65%,100%{opacity:1;transform:none}}
+@keyframes flash{0%,35%{opacity:0}40%{opacity:.7}48%,100%{opacity:0}}
+@keyframes beam{0%,30%{opacity:0;transform:scaleY(0) rotate(20deg)}37%{opacity:.7;transform:scaleY(1) rotate(20deg)}44%,100%{opacity:0;transform:scaleY(1.3) rotate(20deg)}}
+@keyframes identity{0%,78%{opacity:1;transform:none;filter:blur(0)}88%,100%{opacity:0;transform:scale(1.15);filter:blur(14px)}}
+@keyframes corners{0%,78%{opacity:1}88%,100%{opacity:0}}
+@keyframes counter{0%,85%{opacity:0;transform:translateY(15px)}100%{opacity:1;transform:none}}
+
+/* Reference controls (not part of the intro) */
+.bar{height:56px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--bar);border-top:1px solid var(--barline);color:var(--barink);font-size:12px}
+.bar button{border:1px solid var(--barline);background:transparent;color:var(--barink);border-radius:8px;padding:6px 12px;cursor:pointer}
+.bar input[type=range]{flex:1;accent-color:var(--dot)}
+.bar .mono{font-family:monospace;letter-spacing:1px;min-width:92px}
+.hint{opacity:.8}
+@media(max-width:700px){.corner{font-size:7px;letter-spacing:1px}.tl,.bl{left:18px}.tr,.br{right:18px}.sculpture{width:145px;height:145px}.tagline{letter-spacing:2px}.hint{display:none}}
+</style>
+</head>
+<body>
+<section class="stage" id="stage" aria-label="Axora intro animation" title="Click to skip">
+  <div class="nebula anim"></div>
+  <div class="floor anim"></div>
+  <div class="floorline anim"></div>
+  <canvas aria-hidden="true"></canvas>
+  <div class="corners anim">
+    <div class="corner tl"><i class="dot"></i>AXORA — EMERGENCE</div>
+    <div class="corner tr">A MOMENT OF POSSIBILITY.</div>
+    <div class="corner bl">INDEPENDENTLY IMAGINED.</div>
+    <div class="corner br">V1.0</div>
+  </div>
+  <div class="beam anim"></div>
+  <div class="flash anim"></div>
+  <div class="identity anim">
+    <svg class="sculpture anim" viewBox="0 0 200 200" role="img" aria-label="Axora crystal A">
+      <defs>
+        <linearGradient id="g1" x1="0" y1="1" x2="1" y2="0"><stop id="g1a"/><stop id="g1b" offset=".45"/><stop id="g1c" offset=".68"/><stop id="g1d" offset="1"/></linearGradient>
+        <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop id="g2a"/><stop id="g2b" offset=".35"/><stop id="g2c" offset=".7"/><stop id="g2d" offset="1"/></linearGradient>
+        <linearGradient id="g3"><stop id="g3a"/><stop id="g3b" offset=".5"/><stop id="g3c" offset="1"/></linearGradient>
+      </defs>
+      <!-- Paths are identical to the original. Colours come from THEMES[...].crystal below. -->
+      <g class="facet leftwing anim">
+        <path id="L1" d="M25 163L84 35Q91 19 106 24L120 35L60 169Z" fill="url(#g1)"/>
+        <path id="L2" d="M25 163L84 35Q91 19 106 24L98 38L43 161Z" stroke-width=".65"/>
+        <path id="L3" d="M43 161L98 38L120 35L60 169Z" stroke-width=".6"/>
+      </g>
+      <g class="facet rightwing anim">
+        <path id="R1" d="M106 24L175 156L151 170L94 53Z" fill="url(#g2)" stroke-width=".7"/>
+        <path id="R2" d="M106 24L175 156L162 151L101 35Z"/>
+        <path id="R3" d="M162 151L175 156L151 170L140 157Z"/>
+      </g>
+      <g class="facet bridge anim">
+        <path id="B1" d="M67 121L132 99L145 124L57 146Z" fill="url(#g3)" stroke-width=".7"/>
+        <path id="B2" d="M67 121L132 99L137 108L63 133Z"/>
+        <path id="B3" d="M63 133L137 108L145 124L57 146Z"/>
+      </g>
+    </svg>
+    <div class="word anim">AXORA</div>
+    <div class="tagline anim">Beyond the ordinary.</div>
+  </div>
+  <div class="counter anim"><img src="counter.png" alt="The Counter screen (stand-in)"></div>
+</section>
+
+<div class="bar">
+  <button id="replay">↻ Replay</button>
+  <button id="pause">Ⅱ Pause</button>
+  <input id="seek" type="range" min="0" max="8.8" step="0.01" value="0" aria-label="Timeline">
+  <span class="mono" id="counterText">00.0 / 08.8</span>
+  <span class="mono" id="phase">01 / GATHER</span>
+  <span class="hint">Click the animation to skip</span>
+</div>
+
+<script>
+const root=document.documentElement,stage=document.querySelector('#stage'),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const seek=document.querySelector('#seek'),pause=document.querySelector('#pause');
+const TAU=Math.PI*2, END=8.8;
+let w,h,dpr,t=0,playing=true,last=0;
+
+// 220 particles on a golden-angle spiral (identical to the original)
+const points=Array.from({length:220},(_,i)=>({a:i*2.399963,r:70+(i*47%240),z:(i%17)/17,s:.5+(i%5)*.3}));
+
+// Every colour the canvas and the crystal use (Navy). Page colours are the CSS variables in :root.
+const THEME={
+  blend:'lighter',                                                               // additive glow = QPainter CompositionMode_Plus
+  trail:a=>`rgba(157,182,240,${a*.35})`,
+  dot:(z,a)=>`rgba(${185+z*45},${200+z*40},255,${a})`,                          // silver-blue
+  orbit:a=>`rgba(157,182,240,${a*.13})`,
+  dust:a=>`rgba(200,215,250,${a})`,
+  crystal:{
+    g1:['#2B3F6B','#B9CBEB','#F4F8FF','#5D7BB8'],
+    g2:['#DCE6F8','#7D97CC','#24365E','#B8C9EE'],
+    g3:['#9DB6F0','#E8EFFC','#4A67A5'],
+    L2:{fill:'#ffffff25',stroke:'#E3ECFB90'}, L3:{fill:'#9DB6F01a',stroke:'#DCE6F855'},
+    R1:{stroke:'#C9D6F070'}, R2:{fill:'#EEF3FD55'}, R3:{fill:'#B8C9EE40'},
+    B1:{stroke:'#E8EFFC90'}, B2:{fill:'#ffffff35'}, B3:{fill:'#24365E30'}
+  }
+};
+const theme=()=>THEME;
+
+function paintCrystal(){
+  const c=theme().crystal;
+  for(const g of ['g1','g2','g3']) c[g].forEach((col,i)=>document.getElementById(g+'abcd'[i]).setAttribute('stop-color',col));
+  for(const id of ['L2','L3','R1','R2','R3','B1','B2','B3']){
+    const el=document.getElementById(id), spec=c[id];
+    if(spec.fill) el.setAttribute('fill',spec.fill);
+    if(spec.stroke) el.setAttribute('stroke',spec.stroke);
+  }
+}
+
+function resize(){const r=stage.getBoundingClientRect();w=r.width;h=r.height;dpr=Math.min(devicePixelRatio||1,2);canvas.width=w*dpr;canvas.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+new ResizeObserver(()=>{resize();render()}).observe(stage);
+
+function smooth(x){const c=Math.max(0,Math.min(1,x));return c*c*(3-2*c)}
+
+function draw(){
+  const P=theme();
+  ctx.clearRect(0,0,w,h);
+  const cx=w/2, cy=h/2-55, scale=Math.min(w/800,h/570,1.25);
+  const emerge=smooth(t/1.4), collapse=smooth((t-1.5)/2), fade=1-smooth((t-3.4)/1.2);
+  ctx.globalCompositeOperation=P.blend;
+
+  // 1. Swirling particles with short trails, collapsing towards the centre
+  for(const p of points){
+    const angle=p.a+t*(.45+p.z*.3), r=p.r*(1-collapse*.87)*scale;
+    const x=cx+Math.cos(angle)*r, y=cy+Math.sin(angle)*r*.5+Math.sin(angle*2+t)*22*scale;
+    const alpha=emerge*fade*(.25+p.z*.6);
+    if(alpha<=0)continue;
+    ctx.beginPath();ctx.strokeStyle=P.trail(alpha);ctx.lineWidth=p.s*.7;ctx.moveTo(x,y);
+    const a2=angle-.06;
+    ctx.lineTo(cx+Math.cos(a2)*r, cy+Math.sin(a2)*r*.5+Math.sin(a2*2+t)*22*scale);ctx.stroke();
+    ctx.beginPath();ctx.fillStyle=P.dot(p.z,alpha);ctx.arc(x,y,p.s,0,TAU);ctx.fill();
+  }
+
+  // 2. Three tilted orbit rings
+  const orbitAlpha=smooth((t-.5)/1)*(1-smooth((t-3.1)/1));
+  if(orbitAlpha>0){
+    for(let j=0;j<3;j++){
+      ctx.beginPath();
+      for(let i=0;i<190;i++){
+        const a=i/190*TAU+t*.7+j*2.1, r=(160-collapse*90+j*12)*scale;
+        const x=cx+Math.cos(a)*r, y=cy+Math.sin(a)*r*.34+Math.cos(a+j)*35*scale;
+        i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+      }
+      ctx.strokeStyle=P.orbit(orbitAlpha);ctx.lineWidth=1;ctx.stroke();
+    }
+  }
+
+  // 3. Faint dust that twinkles after the logo forms
+  const dustOpacity=smooth((t-3)/2)*(1-smooth((t-7)/1));
+  for(let i=0;i<24;i++){
+    const x=(i*127.3)%w, y=(i*67.1)%h;
+    ctx.fillStyle=P.dust(dustOpacity*(.1+.15*Math.sin(t+i)**2));
+    ctx.fillRect(x,y-Math.sin(t*.3+i)*8,1.2,1.2);
+  }
+  ctx.globalCompositeOperation='source-over';
+}
+
+function render(){
+  stage.style.setProperty('--t',t);
+  seek.value=t;
+  document.querySelector('#counterText').textContent=t.toFixed(1).padStart(4,'0')+' / 08.8';
+  document.querySelector('#phase').textContent=t<2?'01 / GATHER':t<3.8?'02 / FORM':t<6.8?'03 / EMERGE':'04 / ARRIVE';
+  pause.textContent=playing?'Ⅱ Pause':'▶ Play';
+  draw();
+}
+
+function tick(now){
+  if(!last)last=now;
+  if(playing){t+=Math.min((now-last)/1000,.05);if(t>=END){t=END;playing=false}}
+  last=now;render();requestAnimationFrame(tick);
+}
+
+function replay(){t=0;last=0;playing=true}
+document.querySelector('#replay').onclick=replay;
+pause.onclick=()=>{if(t>=END)replay();else playing=!playing};
+seek.oninput=()=>{t=Number(seek.value);playing=false;render()};
+stage.onclick=()=>{t=END;playing=false;render()};           // skip straight to the Counter, like the app will
+document.addEventListener('visibilitychange',()=>last=0);
+window.setT=v=>{t=v;playing=false;render()};                 // used to render reference frames
+paintCrystal();resize();requestAnimationFrame(tick);
+</script>
+</body>
+</html>

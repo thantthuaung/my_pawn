@@ -1779,15 +1779,10 @@ QTableView#recordsTable QHeaderView::down-arrow {
     height: 0;
 }
 
-/* ------------------------------------------------------------ about, start-up screen */
+/* ------------------------------------------------------------ about (the start-up intro is drawn: intro.py) */
 
-QDialog#aboutDialog,
-QWidget#startScreen {
+QDialog#aboutDialog {
     background: #FFFFFF;
-}
-
-QWidget#startScreen {
-    border: 1px solid #DDE2E8;
 }
 
 QLabel[role="aboutName"] {
@@ -1809,8 +1804,7 @@ QLabel[role="aboutMadeBy"] {
     font-weight: 600;
 }
 
-QLabel[role="aboutCopyright"],
-QLabel[role="startCredit"] {
+QLabel[role="aboutCopyright"] {
     font-size: 14px;
     color: #566070;
 }

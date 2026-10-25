@@ -44,6 +44,15 @@ it is developed on a Mac.
 | **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
 
+When the app starts, the **Axora intro** plays first (8.8 seconds): particles
+gather, the crystal A turns in, AXORA appears, then the logo blurs away and the
+Counter fades up. **A click or any key skips straight to the Counter** (Ctrl,
+Shift or Alt on their own don't, so Alt+Tab to another program leaves it be). The
+app opens its database while the intro plays, so the intro never makes it slower;
+if the database is still being upgraded (a new version, the first time), the
+logo waits until it is ready, then the ending plays. On a PC too slow to keep 30
+frames a second, the intro makes its blur simpler rather than stutter.
+
 The Boss screen opens full screen on a second monitor if one is connected.
 Otherwise press **Boss screen** at the top right (on a screen less than 1500
 pixels wide it shows only its monitor icon, to leave room for the six tabs). **F11** switches it between
@@ -124,7 +133,8 @@ never touch the real data: see [Where the data lives](#where-the-data-lives).
 How fast the lists are is not part of the tests (a slower PC must never stop a
 build). To see it, time every list with a busy day's numbers (300 events,
 receipts, loans or changes each); it takes about a minute and prints each list's
-time, marking any over 1 second as SLOW:
+time, marking any over 1 second as SLOW. Its last line is the start-up intro: how
+many frames a second it paints at its busiest moment, SLOW under 30:
 
 - Mac: `venv/bin/python scripts/time_lists.py`
 - Windows: `venv\Scripts\python scripts\time_lists.py`
@@ -254,7 +264,7 @@ options** first), then rename the shortcut to "Pawn Shop".
 1. Double-click the shortcut. The first time, Windows may show **"Windows
    protected your PC"** because the app is not signed by a company: click
    **More info** → **Run anyway**. It does not ask again.
-2. The app opens on Admin and asks the owner to **set the password**.
+2. After the intro (click to skip it), the app opens on Admin and asks the owner to **set the password**.
 3. In **Admin → Go-live date**, save today's date (see
    [The first day](#the-first-day-old-loans-stay-on-paper)).
 4. In **Admin → Backup**, plug in the backup USB drive and press **Back up
@@ -269,6 +279,7 @@ replacing the app never touches them.
 
 These can only be checked on Windows, so try them once after the first build:
 
+- The start-up intro moves smoothly, and a click skips it.
 - Burmese names show correctly (they use the Myanmar Text font).
 - The Boss screen opens full screen on the second monitor, and F11 works.
 - The window opens maximized and fits the screen, with the taskbar showing.
@@ -547,12 +558,13 @@ their own licences.
 
 Where the authorship shows:
 
-- **About** (the ⓘ button at the top right): the app's name, version 1.0,
+- **About** (the ⓘ button at the top right): the small crystal A, the app's name, version 1.0,
   "Made by Thant Thu Aung (Teddy)", "© 2026 Thant Thu Aung. All rights
   reserved." and "Licensed to:" the shop. Set the shop's name in **Admin → Shop
   name** (it is logged in the change log).
-- **The start-up screen**: the name, the version and the credit line, while the
-  app opens.
+- **The start-up intro**: the Axora brand animation, drawn by the app itself
+  (`pawnshop/ui/intro.py`, from the reference in `design/axora/`), with the
+  version in the bottom-right corner.
 - **PawnShop.exe**: right-click it → Properties → Details shows the product
   name, version, author and copyright, from `version_info.txt` (keep it the same
   as `pawnshop/about.py`; a test checks).

@@ -1,44 +1,21 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""About (the header's ⓘ button) and the start-up screen: the app's name and version,
-who made it, the copyright, and the shop it is licensed to (Admin → Shop name)."""
+"""About (the header's ⓘ button): the crystal A, the app's name and version, who made
+it, the copyright, and the shop it is licensed to (Admin → Shop name). The start-up
+screen is the intro (intro.py)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QPixmap, QResizeEvent, QShowEvent
+from PySide6.QtWidgets import QDialog, QFrame, QLabel, QVBoxLayout, QWidget
 
 from pawnshop import about
-from pawnshop.ui import icons
+from pawnshop.ui import axora
 from pawnshop.ui import strings as s
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import ACCENT, button, label
+from pawnshop.ui.widgets import button, label
 
-START_SCREEN_MS = 1500  # the start-up screen stays at least this long
-
-
-def _credit_lines(layout: QVBoxLayout) -> None:
-    layout.addWidget(label(s.MADE_BY.format(author=about.AUTHOR), "aboutMadeBy", wrap=True))
-    layout.addWidget(label(about.COPYRIGHT, "aboutCopyright", wrap=True))
-
-
-def _name_block(layout: QVBoxLayout) -> None:
-    row = QHBoxLayout()
-    row.setSpacing(14)
-    row.addWidget(icons.icon_label("receipt", ACCENT, 40, 1.6), 0, Qt.AlignmentFlag.AlignTop)
-    names = QVBoxLayout()
-    names.setSpacing(2)
-    names.addWidget(label(about.APP_NAME, "aboutName"))
-    names.addWidget(label(s.ABOUT_VERSION.format(version=about.VERSION), "aboutVersion"))
-    row.addLayout(names, 1)
-    layout.addLayout(row)
-
-
-def _rule() -> QFrame:
-    line = QFrame()
-    line.setObjectName("aboutRule")
-    line.setFixedHeight(1)
-    return line
+CRYSTAL_SIZE = 56  # the small crystal A above the name
 
 
 class AboutDialog(QDialog):
@@ -47,14 +24,35 @@ class AboutDialog(QDialog):
         self.setWindowTitle(s.ABOUT)
         self.setObjectName("aboutDialog")
         self.setFixedWidth(460)
+        # The A with its drop shadow. Its place in the column is crystal_room; the
+        # picture is bigger (the shadow's room) and may spread into the margins.
+        self.crystal = QLabel(self)
+        self.crystal.setObjectName("aboutCrystal")
+        self.crystal.setAccessibleName(s.INTRO_WORD)
+        ratio = self.devicePixelRatioF()
+        pixmap = QPixmap.fromImage(axora.crystal_image(CRYSTAL_SIZE, ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        self.crystal.setPixmap(pixmap)
+        self.crystal.adjustSize()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 32, 32, 28)
         layout.setSpacing(18)
-        _name_block(layout)
-        layout.addWidget(_rule())
+        self.crystal_room = QWidget()
+        self.crystal_room.setFixedSize(CRYSTAL_SIZE, CRYSTAL_SIZE)
+        layout.addWidget(self.crystal_room)
+        names = QVBoxLayout()
+        names.setSpacing(2)
+        names.addWidget(label(about.APP_NAME, "aboutName"))
+        names.addWidget(label(s.ABOUT_VERSION.format(version=about.VERSION), "aboutVersion"))
+        layout.addLayout(names)
+        rule = QFrame()
+        rule.setObjectName("aboutRule")
+        rule.setFixedHeight(1)
+        layout.addWidget(rule)
         lines = QVBoxLayout()
         lines.setSpacing(6)
-        _credit_lines(lines)
+        lines.addWidget(label(s.MADE_BY.format(author=about.AUTHOR), "aboutMadeBy", wrap=True))
+        lines.addWidget(label(about.COPYRIGHT, "aboutCopyright", wrap=True))
         layout.addLayout(lines)
         shop = store.repo.shop_name()
         self.licensed = label(s.LICENSED_TO.format(shop=shop or s.NO_SHOP_NAME), "aboutLicence", wrap=True)
@@ -66,33 +64,15 @@ class AboutDialog(QDialog):
         self.close_button.clicked.connect(self.accept)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
 
+    def _place_crystal(self) -> None:
+        margin = round(axora.crystal_margin(CRYSTAL_SIZE))
+        self.crystal.move(self.crystal_room.pos() - QPoint(margin, margin))
+        self.crystal.lower()  # under the name, should the shadow reach it
 
-class StartScreen(QWidget):
-    """Shown while the app opens: the name, the version and the credit line."""
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._place_crystal()
 
-    def __init__(self):
-        super().__init__(
-            None,
-            Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus,
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setObjectName("startScreen")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setFixedSize(640, 300)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(40, 40, 40, 32)
-        layout.setSpacing(0)
-        _name_block(layout)
-        layout.addStretch()
-        layout.addWidget(label(s.STARTING, "secondary"))
-        layout.addSpacing(18)
-        layout.addWidget(_rule())
-        layout.addSpacing(14)
-        self.credit = label(f"{s.MADE_BY.format(author=about.AUTHOR)} · {about.COPYRIGHT}", "startCredit")
-        layout.addWidget(self.credit)
-
-    def show_centred(self) -> None:
-        screen = QGuiApplication.primaryScreen().availableGeometry()
-        self.move(screen.center() - self.rect().center())
-        self.show()
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self._place_crystal()

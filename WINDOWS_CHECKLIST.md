@@ -42,9 +42,10 @@ venv\Scripts\python scripts\seed_sample_data.py
 venv\Scripts\python scripts\time_lists.py
 ```
 
-- [ ] It prints one line for each list, with a busy day's 300 items. If any list
-  takes over 1 second (it says **SLOW**), take a photo of the screen and send it.
-  Carry on with step 4 either way.
+- [ ] It prints one line for each list, with a busy day's 300 items, and a last
+  line for the start-up intro (frames a second). If any line says **SLOW** (a
+  list over 1 second, or the intro under 30 frames a second), take a photo of
+  the screen and send it. Carry on with step 4 either way.
 
 ## 4. Check with the sample data
 
@@ -52,6 +53,10 @@ venv\Scripts\python scripts\time_lists.py
   **1366 × 768**, Scale **100%**.
 - [ ] Open the sample: type `C:\PawnShop\App\PawnShop.exe --sample` and press
   Enter. The app fills the screen and the taskbar shows.
+- [ ] **Start-up intro:** the Axora animation plays in the window first (about 9
+  seconds) and moves smoothly, without jerks; at the end the Counter fades up.
+  Close the app and open it again, then click during the intro: the Counter
+  shows at once. The bottom-right corner of the intro says V1.0.
 - [ ] **Screen size:** on the Counter, type the date 15 days ago and `500,000`,
   then Search. Three customer cards appear. Click B-06: the search, all three
   cards, **Total to collect** and the **Collect** button fit without scrolling.
@@ -64,7 +69,7 @@ venv\Scripts\python scripts\time_lists.py
 - [ ] **Excel export:** Reports → **Export to Excel** → **Open it**. It opens in
   Excel, and B-06's renewal is there with its Burmese name. Do the same in History,
   and in History → **Table** → Payments.
-- [ ] **About:** the ⓘ button shows "Licensed to: Sample Pawn Shop". Right-click
+- [ ] **About:** the ⓘ button shows the crystal A and "Licensed to: Sample Pawn Shop". Right-click
   `C:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
   version 1.0, Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.
 - [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A

@@ -1,15 +1,18 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""Time every list in the app with a busy day's numbers: 300 events, receipts, loans or changes.
+"""Time every list in the app with a busy day's numbers: 300 events, receipts, loans or
+changes; then the start-up intro's frames.
 
 Run from the project folder (it takes about a minute):
     Mac:     venv/bin/python scripts/time_lists.py
     Windows: venv\\Scripts\\python scripts\\time_lists.py
 
 Each line is one list: how long it takes to show it, lay it out and draw it (the
-slower of two tries). Over 1 second is marked SLOW. Not part of the tests: how fast
-a PC is should never stop a build. Everything is made in a temporary folder, deleted
-at the end; the shop's data is never touched.
+slower of two tries). Over 1 second is marked SLOW. The last line is the intro: how
+many frames a second it paints at its busiest moment (1366 × 690, the smallest window);
+under 30 is marked SLOW. Not part of the tests: how fast a PC is should never stop a
+build. Everything is made in a temporary folder, deleted at the end; the shop's data is
+never touched.
 """
 from __future__ import annotations
 
@@ -29,6 +32,8 @@ from pawnshop.repo import NewLoan, NewLostCase, Repo, Told  # noqa: E402
 
 N = 300  # a busy day
 SLOW = 1.0  # seconds
+INTRO_FPS = 30  # the start-up intro must paint at least this many frames a second
+INTRO_NAME = "Start-up intro, at its busiest"
 TODAY = date(2026, 10, 21)
 
 
@@ -341,14 +346,7 @@ LISTS = [
 
 def time_lists(n: int = N, report: Callable[[str, float], None] | None = None) -> list[tuple[str, float]]:
     """Time each list with n items; `report` is told each one as it is done."""
-    from pawnshop import app as app_module
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication(sys.argv[:1])
-        app_module.apply_style(app)
-        app_module.setup_keyboard(app)
+    _app()
     folder = Path(tempfile.mkdtemp(prefix="pawnshop-timing-"))
     try:
         timer = Timer(folder, n)
@@ -361,6 +359,46 @@ def time_lists(n: int = N, report: Callable[[str, float], None] | None = None) -
         return results
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def time_intro(frames_per_second: int = 60, size: tuple[int, int] | None = None) -> tuple[float, float]:
+    """Paint every frame of the start-up intro (as the app does, `frames_per_second`) and
+    return how many frames a second its busiest quarter of a second managed, and when that was."""
+    from PySide6.QtGui import QImage, QPainter
+
+    from pawnshop.ui.intro import END, Scene
+    from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH
+
+    _app()
+    w, h = size or (MIN_WIDTH, MIN_HEIGHT)
+    scene = Scene()
+    image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+
+    def paint(t: float) -> float:
+        start = time.perf_counter()
+        painter = QPainter(image)
+        scene.paint(painter, w, h, t)
+        painter.end()
+        return time.perf_counter() - start
+
+    paint(0)  # the first frame, which the app shows while it opens, makes what is kept
+    frames = [(i / frames_per_second, paint(i / frames_per_second)) for i in range(int(END * frames_per_second) + 1)]
+    span = max(1, frames_per_second // 4)
+    busiest = max(range(len(frames) - span + 1), key=lambda i: sum(s for _, s in frames[i:i + span]))
+    seconds = sum(s for _, s in frames[busiest:busiest + span]) / span
+    return 1 / seconds, frames[busiest + span // 2][0]
+
+
+def _app():
+    from pawnshop import app as app_module
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication(sys.argv[:1])
+        app_module.apply_style(app)
+        app_module.setup_keyboard(app)
+    return app
 
 
 def _off_screen() -> None:
@@ -383,13 +421,15 @@ def main() -> int:
         print(f"  {seconds:5.2f} s   {name}{flag}", flush=True)
 
     results = time_lists(N, report)
+    fps, at = time_intro()
+    print(f"  {fps:5.0f} fps {INTRO_NAME} ({at:.1f} s){'   SLOW' if fps < INTRO_FPS else ''}", flush=True)
     shutil.rmtree(os.environ["PAWNSHOP_DATA_DIR"], ignore_errors=True)
-    slow = [name for name, seconds in results if seconds > SLOW]
+    slow = [name for name, seconds in results if seconds > SLOW] + ([INTRO_NAME] if fps < INTRO_FPS else [])
     print()
     if slow:
-        print(f"{len(slow)} list(s) took more than {SLOW:.0f} second. Please send a photo of this screen.")
+        print(f"{len(slow)} line(s) marked SLOW. Please send a photo of this screen.")
     else:
-        print(f"Every list took less than {SLOW:.0f} second.")
+        print(f"Every list took less than {SLOW:.0f} second, and the intro kept {INTRO_FPS} frames a second.")
     return 0
 
 

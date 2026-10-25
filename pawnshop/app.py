@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sqlite3
 import sys
+import threading
 import time
+from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -22,9 +25,9 @@ from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
 from pawnshop.repo import Repo
 from pawnshop.ui import strings as s
-from pawnshop.ui.about import START_SCREEN_MS, StartScreen
 from pawnshop.ui.boss_screen import BossScreen
-from pawnshop.ui.main_window import MainWindow
+from pawnshop.ui.intro import Intro
+from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.store import Store
 
 # Found from the package, not this file, so they are also found in the
@@ -123,6 +126,97 @@ def show_boss_screen(boss: BossScreen) -> None:
         boss.show()
 
 
+class IsSample(Exception):
+    """The real database is marked as sample data."""
+
+
+class Startup(QObject):
+    """Opens the app behind the intro (spec 6.9).
+
+    The intro shows at once, in the main window's place. The database is brought up to
+    date in a thread meanwhile (an upgrade, new indexes), so the intro never waits for it
+    and it never waits for the intro. Building the main window takes a moment that
+    stops the picture, so it is built while nothing moves: before the intro starts
+    moving (the usual case: the database is ready within GRACE_MS), at the logo's hold
+    at 6.8 s (a long upgrade), or as soon as someone skips."""
+
+    GRACE_MS = 300  # how long the first frame waits for the database before moving
+    POLL_MS = 15
+
+    def __init__(self, db_path: Path, sample: bool, clock: Callable[[], float] = time.monotonic):
+        super().__init__()
+        self.db_path, self.sample = db_path, sample
+        self.conn: sqlite3.Connection | None = None
+        self.window: MainWindow | None = None
+        self.boss: BossScreen | None = None
+        self.failed = False
+        self.intro = Intro(clock)
+        self.intro.show_alone(s.APP_TITLE, (MIN_WIDTH, MIN_HEIGHT))
+        self._error: BaseException | None = None
+        self._loading = threading.Thread(target=self._load, name="open the database")
+        self._loading.start()
+        self._poll = QTimer(self)
+        self._poll.setInterval(self.POLL_MS)
+        self._poll.timeout.connect(self._check)
+        self._poll.start()
+        QTimer.singleShot(self.GRACE_MS, self.intro.start)
+
+    def _load(self) -> None:
+        """In the thread: open the database (bringing it up to date), check it, close it."""
+        try:
+            conn = db.connect(self.db_path)
+            try:
+                if not self.sample and Repo(conn).is_sample():
+                    raise IsSample
+            finally:
+                conn.close()
+        except BaseException as error:  # handed to the main thread
+            self._error = error
+
+    def _check(self) -> None:
+        if self._loading.is_alive() or not self.intro.has_painted:
+            return  # still loading, or the first frame isn't on screen yet
+        if self.intro.running and not self.intro.waiting:
+            return  # moving: wait for a still moment (the logo's hold, or a skip)
+        self._poll.stop()
+        try:
+            if self._error is not None:
+                raise self._error
+            self._open()
+        except Exception as error:  # noqa: BLE001 - shown to the user; the app can't start
+            self._fail(error)
+
+    def _open(self) -> None:
+        """Build the main window beneath the intro (the database is up to date: quick to open)."""
+        self.conn = db.connect(self.db_path)
+        repo = Repo(self.conn)
+        store = Store(repo, db_path=self.db_path)
+        self.boss = boss = BossScreen(store)
+        self.window = window = MainWindow(
+            store, boss, lambda: show_boss_screen(boss),
+            is_sample=repo.is_sample(), night_draft=night_draft.draft_path(self.db_path),
+        )
+        self.intro.over(window)
+        # Maximized: on a 1366×768 screen a normal window would reach under the taskbar.
+        window.showMaximized()
+        if len(QGuiApplication.screens()) > 1:
+            show_boss_screen(boss)
+            window.activateWindow()  # the keyboard stays on the Counter, not the boss's screen
+        self.intro.start()
+        log.info("Started with %s, font %s", self.db_path, QFontInfo(QApplication.instance().font()).family())
+
+    def _fail(self, error: BaseException) -> None:
+        self.failed = True
+        self.intro.finish()
+        if isinstance(error, db.DatabaseTooNew):
+            QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_TOO_NEW)
+        elif isinstance(error, IsSample):
+            QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_IS_SAMPLE)
+        else:
+            sys.excepthook(type(error), error, error.__traceback__)  # logged, with a friendly message
+        QApplication.instance().exit(1)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pawn shop counter app")
     parser.add_argument("--sample", action="store_true", help="open the sample database")
@@ -141,41 +235,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.sample and not db_path.exists():
         QMessageBox.information(None, s.APP_TITLE, s.NO_SAMPLE_DATABASE)
         return 1
-    # The name and the credit line while the database opens (an update may take a moment).
-    start = StartScreen()
-    start.show_centred()
-    app.processEvents()
-    started = time.monotonic()
-    try:
-        conn = db.connect(db_path)
-    except db.DatabaseTooNew:
-        start.close()
-        QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_TOO_NEW)
-        return 1
-    repo = Repo(conn)
-    if not args.sample and repo.is_sample():
-        start.close()
-        QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_IS_SAMPLE)
-        return 1
-
-    store = Store(repo, db_path=db_path)
-    boss = BossScreen(store)
-    window = MainWindow(
-        store, boss, lambda: show_boss_screen(boss),
-        is_sample=repo.is_sample(), night_draft=night_draft.draft_path(db_path),
-    )
-    # Maximized: on a 1366×768 screen a normal window would reach under the taskbar.
-    window.showMaximized()
-    if len(QGuiApplication.screens()) > 1:
-        show_boss_screen(boss)
-        window.activateWindow()  # the keyboard stays on the Counter, not the boss's screen
-    shown_for = int((time.monotonic() - started) * 1000)
-    QTimer.singleShot(max(START_SCREEN_MS - shown_for, 0), start.close)
     if paths.is_overridden():
         log.warning("%s is set: using %s, not the shop's data folder", paths.DATA_DIR_VARIABLE, paths.data_folder())
-    log.info("Started with %s, font %s", db_path, QFontInfo(app.font()).family())
+    startup = Startup(db_path, args.sample)
     code = app.exec()
-    conn.close()
+    if startup.conn is not None:
+        startup.conn.close()
     return code
 
 
