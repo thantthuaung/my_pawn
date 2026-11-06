@@ -17,7 +17,9 @@ from pawnshop import about, calc
 from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, RoundingDirection
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
-from pawnshop.repo import CaseStatus, CaseStep, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction, TxType
+from pawnshop.repo import (
+    CaseStatus, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction, TxType,
+)
 
 # ------------------------------------------------------------ main window
 
@@ -68,8 +70,16 @@ def strip_bar(n: int) -> str:
 
 JOB_NUMBER = "No. {n}"
 JOB_FROM_DAY = "from {date}"
-BOX = "Box {code}"
 NAME_AND_BOX = "{name} · {code}"
+ITEM_TYPE = "Item type"
+ITEM_TYPE_NAMES = {ItemType.NORMAL: "Normal", ItemType.SMALL_BOX: "Small box", ItemType.PACKAGE: "Package"}
+
+
+def item_label(item: object) -> str:
+    """W-1234 · Small box: anything with an item_code and an item_type (spec 3.11)."""
+    return f"{item.item_code} · {ITEM_TYPE_NAMES[item.item_type]}"
+
+
 FIRST_LINE = "First line on the paper: {line}"
 BOSS_WRITES = "Boss writes"
 GIVEN_BACK = "Given back"
@@ -220,7 +230,7 @@ PAYING_OFF_INVALID = "That covers the whole loan. Use Redeem instead."
 BUTTON_REDEEM = "Collect {total} Ks and release item"
 BUTTON_RENEW = "Collect {total} Ks and renew"
 BUTTON_PARTIAL = "Collect {total} Ks and update loan"
-NEXT_REDEEM = "Take the receipt back. The loan is marked Done and the box code appears."
+NEXT_REDEEM = "Take the receipt back. The loan is marked Done and the item code appears."
 NEXT_RENEW = "The receipt goes to the boss, who writes {line}."
 NEXT_PARTIAL = "From today the loan is {amount} Ks at {rate}. The receipt goes to the boss, who writes {line}."
 
@@ -249,7 +259,7 @@ SAVED_REDEEM = "Saved. Loan marked Done."
 SAVED_RENEW = "Saved. Loan renewed for {months}."
 SAVED_PARTIAL = "Saved. Partial payment recorded."
 COLLECTED = "Collected {total} Ks from {name}."
-FETCH_ITEM = "Fetch the item from box"
+FETCH_ITEM = "Fetch the item"
 CHECK_ITEM = "Keep the receipt. Check the item matches: {description}."
 TRAY = "Put the receipt in the boss's tray"
 TRAY_NUMBER = "No. {n} in the list"
@@ -263,15 +273,14 @@ NEXT_CUSTOMER = "Next customer"
 # ------------------------------------------------------------ night entry
 
 NIGHT_TITLE = "Night entry"
-NIGHT_HINT = "Type in today's receipts. Tab moves to the next box, Enter adds the loan."
+NIGHT_HINT = "Type in today's receipts. The app gives each item its number. Tab moves to the next box, Enter adds the loan."
 ADD_LOAN_TITLE = "Add a loan"
 FIELD_DATE = "Date on the receipt"
-FIELD_CODE = "Item code (box)"
+FIELD_CODE = "Item number"
 FIELD_NAME = "Name"
 FIELD_ADDRESS = "Address"
 FIELD_AMOUNT = "Amount"
 FIELD_DESCRIPTION = "Item description and weight"
-PLACEHOLDER_CODE = "e.g. B-16"
 PLACEHOLDER_NAME = "Customer's name"
 PLACEHOLDER_ADDRESS = "House no., street, township"
 PLACEHOLDER_AMOUNT = "e.g. 500,000"
@@ -282,23 +291,30 @@ ADD_LOAN = "Add loan"
 CLEAR_BOXES = "Clear boxes"
 STILL_NEEDED = "Still needed: {fields}."
 NEEDED = {
-    "date": "date", "code": "item code", "name": "name",
-    "address": "address", "amount": "amount", "description": "description",
+    "date": "date", "name": "name", "address": "address", "amount": "amount", "description": "description",
 }
 DATE_IN_FUTURE = "The date on the receipt can't be after today, {today}."
 DATE_NOT_TODAY = "This date is not today — check the receipt."
-CODE_IN_USE = "{code} is already used by another loan."
-CODE_IN_USE_ERROR = "{code} is already used by another loan. Check the box code."
-CODE_IN_LIST = "{code} is already in tonight's list."
-CODE_IN_LIST_ERROR = "{code} is already in tonight's list. Check the box code."
+SET_YEAR_LETTER = "Set the letter for {year} in Admin"
+WRITE_ON_ITEM = "Write on the item"
+EDIT_LINE_TITLE = "Edit {code}"
+SAVE_LINE = "Save line"
+CANCEL_EDIT = "Cancel"
+SAME_YEAR_ONLY = "{code} is a number for {year}, so its date must stay in {year}."
+FINISH_EDITING = "Finish editing {code} first: press Save line or Cancel."
 TONIGHT_TITLE = "Tonight's entries"
 TONIGHT_EMPTY = "Loans you add show here until you save them."
+TONIGHT_HINT = "To fix a line, click it (or choose it and press F2). Only the last line can be removed."
 NOTHING_TO_SAVE = "Nothing to save"
 COLUMNS = ("#", "Date", "Item code", "Name", "Address", "Amount", "Rate", "Description")
 REMOVE_ENTRY = "Remove {code} {name}"
 SAVE_CODE_IN_USE = (
-    "Nothing was saved: {code} is already used by an active loan. "
-    "Remove it from the list and add it again with the right box code."
+    "Nothing was saved: {code} is already used by another loan. "
+    "Remove the lines from the end of the list back to it, and add them again."
+)
+SAVE_NUMBER_ORDER = (
+    "Nothing was saved: {code} is not the next number, {expected} is. "
+    "Remove the lines from the end of the list back to it, and add them again."
 )
 UNSAVED_TITLE = "Night entry is not saved"
 AUTO_BACKUP_FAILED = "The loans are saved, but the automatic backup failed. Back up in Admin → Backup soon."
@@ -518,21 +534,23 @@ ADMIN_SECTIONS = {
     "forfeit": ("Forfeit items", "Past the 1-year date"),
     "rates": ("Rates", "For new loans"),
     "golive": ("Go-live date", "When the app started"),
+    "numbers": ("Item numbers", "Yearly letters, next number"),
     "password": ("Password", "Change it"),
     "backup": ("Backup", "Save or restore records"),
     "shop": ("Shop name", "Shown in About"),
     "log": ("Change log", "Every admin change"),
 }
 SEARCH_LOANS = "Search by name, address or item code"
-SEARCH_PLACEHOLDER = "e.g. Hnin, Bogyoke or C-07"
-NO_LOAN_MATCHES = "No loan matches. Try part of a name, the street, or the box code."
+SEARCH_PLACEHOLDER = "e.g. Hnin, Bogyoke or W-12"
+NO_LOAN_MATCHES = "No loan matches. Try part of a name, the street, or the item code."
 MORE_MATCHES = "Showing the first {shown} of {total}. Type more to find the one you need."
 PICK_A_LOAN = "Click the loan you want."
 MATCH_DETAIL = "{address} · pawned {date} · {amount}"
 
 EDIT_TITLE = "Edit a loan"
 EDIT_FIELDS = {
-    "item_code": "Item code (box)",
+    "item_code": "Item code",
+    "item_type": "Item type",
     "customer_name": "Name",
     "address": "Address",
     "description": "Description and weight",
@@ -564,7 +582,8 @@ RATE_NEEDED = "Type the rate as a number, e.g. 3 or 2.5."
 DATE_NEEDED = "{field}: type the date like 10 Sep 2026."
 DONE_NEEDS_DATE = "A Done loan needs its done date."
 ACTIVE_HAS_NO_DONE_DATE = "An Active loan has no done date. Clear the done date, or change the status."
-CODE_TAKEN = "{code} is already used by another active loan."
+CODE_TAKEN = "{code} is already used by another loan."
+CODE_NOT_GIVEN = "{code} hasn't been given yet. The next number is {next_code}."
 
 FORFEIT_TITLE = "Forfeit items"
 FORFEIT_HINT = "These loans are past their 1-year date. Once forfeited, the item belongs to the shop."
@@ -616,6 +635,40 @@ def app_only_note(go_live: date | None) -> str:
     started = f", which started on {calc.format_date(go_live)}" if go_live else ""
     return f"Totals only include loans in the app{started}. Loans still in the paper book are not counted."
 RATES_REASON = "Changed in Admin"
+
+# Item numbers (spec 3.11): a yearly letter and a running number.
+LETTERS_TITLE = "Yearly letters"
+LETTERS_HINT = (
+    "Each year's item numbers start with its letter: W-1, W-2, and so on, from 1 again every year. "
+    "A letter belongs to one year, and can't change once a number has been saved with it."
+)
+LETTERS_COLUMNS = ("Year", "Letter", "Next number")
+LETTER_YEAR = "Year"
+LETTER_FIELD = "Letter"
+SAVE_LETTER = "Save letter"
+LETTER_SAVED = "Saved. It is in the change log."
+LETTER_BAD = "Type one letter, A to Z."
+LETTER_YEAR_BAD = "Type the year, e.g. 2027."
+LETTER_TAKEN = "{letter} is already the letter for {year}. Each year needs its own."
+LETTER_IN_USE = "{letter} has been used for {year}, so it can't change."
+NEXT_TITLE = "Next number for {year}"
+NEXT_HINT = (
+    "At go-live, carry on from the paper book: if the book is at {letter}-3456, the next is 3457. "
+    "It can't be a number already used."
+)
+NEXT_NO_LETTER = "Set the letter for {year} first."
+NEXT_FIELD = "Next number"
+NEXT_NOW = "The next item number is {code}."
+NEXT_LAST = "The last one saved is {code}."
+SAVE_NEXT = "Save next number"
+NEXT_SAVED = "Saved. It is in the change log."
+NEXT_BAD = "Type the number, e.g. 3457."
+NEXT_USED = "{code} is already used. The next number must be {lowest} or higher."
+LIST_HAS_NUMBERS = (
+    "Tonight's list has unsaved {letter} numbers, which may already be on the items. "
+    "Save the list in Night entry first."
+)
+NUMBERS_REASON = "Set in Admin"
 RATE_NOT_NUMBER = "Type each rate as a number more than 0, e.g. 3 or 2.5."
 THRESHOLD_NOT_AMOUNT = "Type the amount where the rate changes, e.g. 2,000,000."
 
@@ -685,6 +738,8 @@ LOG_WHAT = {
     "restore": "Restored from backup",
     "go_live_date": "Go-live date",
     "shop_name": "Shop name",
+    "year_letter": "Yearly letter",
+    "next_item_number": "Next item number",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -743,6 +798,8 @@ def change_value(what: str, value: str | None) -> str:
         return calc.format_rate(Decimal(value))
     if what == "status":
         return XL_STATUS[Status(value)]
+    if what == "item_type":
+        return ITEM_TYPE_NAMES[ItemType(value)]
     if what == "lost_receipt":
         return YES if value == "1" else NO
     return value
@@ -828,8 +885,8 @@ def event_filter_label(kind: EventKind | None, n: int) -> str:
 
 
 def first_line_text(snapshot: Snapshot) -> str:
-    """B-14 · first line 10 Sep 2026 · 455,000"""
-    return f"{snapshot.item_code} · first line {calc.paper_line(snapshot.first_line_date, snapshot.first_line_amount)}"
+    """W-14 · Normal · first line 10 Sep 2026 · 455,000"""
+    return f"{item_label(snapshot)} · first line {calc.paper_line(snapshot.first_line_date, snapshot.first_line_amount)}"
 
 
 def interest_text(t: Transaction) -> str:
@@ -915,7 +972,14 @@ def record_choice_label(choice: Status | TxType | None, n: int) -> str:
     return f"{name} ({n:,})"
 
 
-def records_filter_text(start: date | None, end: date | None, choice: Status | TxType | None, text: str) -> str:
+def record_item_type_label(item_type: ItemType | None, n: int) -> str:
+    """Small box (12) / All (40)"""
+    return f"{CHOICE_ALL if item_type is None else ITEM_TYPE_NAMES[item_type]} ({n:,})"
+
+
+def records_filter_text(
+    start: date | None, end: date | None, choice: Status | TxType | None, text: str, item_type: ItemType | None = None,
+) -> str:
     """The Excel file's line under the title: what the list was filtered by."""
     parts = []
     if start and end:
@@ -928,6 +992,8 @@ def records_filter_text(start: date | None, end: date | None, choice: Status | T
         parts.append("Every date")
     if choice is not None:
         parts.append(STATUS_NAMES[choice] if isinstance(choice, Status) else TYPE_NAMES[choice])
+    if item_type is not None:
+        parts.append(ITEM_TYPE_NAMES[item_type])
     if text.strip():
         parts.append(f"Name or item code: “{text.strip()}”")
     return " · ".join(parts)
@@ -1224,7 +1290,7 @@ STEP_LINKED = "Loan {code} linked to this case. The Counter now blocks this rece
 STEP_VISIT = "{note} Come back {date}."
 STEP_PROOF = "Proof recorded: ID {id}, village head letter from {head}, {village}, dated {date}. Signed in the paper book."
 STEP_NAME_REASON = " Name differs from the loan because: {reason}"
-STEP_REDEEMED = "Redeemed without receipt. Collected {total} Ks. Item released from box {code}."
+STEP_REDEEMED = "Redeemed without receipt. Collected {total} Ks. Item {code} released."
 STEP_RECEIPT_FOUND = "The customer found the receipt. Case closed; the Counter works normally again."
 STEP_NOT_FOUND = "No matching loan found. Closed by the boss."
 STEP_MARKED = "Marked as lost in Admin, before the Lost receipts tab. Note: {note}"
@@ -1363,7 +1429,7 @@ def closed_text(case: LostCase, total: int | None) -> tuple[str, str]:
 
 def lost_event_text(event: Event, id_number: IdNumber) -> str:
     """History: one step of a case. LR-12: Case opened. Remembers original amount 455,000. ..."""
-    code = event.snapshot.item_code if event.snapshot else None
+    code = item_label(event.snapshot) if event.snapshot else None
     total = event.transaction.total_paid if event.transaction else None
     return f"{event.case.number}: {step_text(event.step, event.case, code, total, id_number)}"
 

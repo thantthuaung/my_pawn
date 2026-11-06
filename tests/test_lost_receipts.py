@@ -391,7 +391,7 @@ def test_new_case_shows_matches_as_staff_type_and_links_the_chosen_loan(shop):
     assert "✓ amount" in visible_texts(lost.new_matches[0])
     lost.new_matches[0].button.click()
     assert lost.new_matches[0].button.text() == "Chosen"
-    assert lost.save_hint.text() == "Loan B-19 will be linked, and the Counter will block its receipt."
+    assert lost.save_hint.text() == "Loan B-19 · Normal will be linked, and the Counter will block its receipt."
     lost.save_case_button.click()
     assert lost.new_error.text() == "Type at least the name and the address."
     lost.address_input.setText("Pyay Road")
@@ -545,7 +545,7 @@ def test_redeem_without_receipt_on_screen_then_the_old_receipt_at_the_counter(sh
     assert lost.redeem_error.text() == "Type the password to redeem."
     lost.redeem_password.setText(PASSWORD)
     lost.redeem_yes.click()
-    assert lost.done_card.isVisible() and lost.done_code.text() == "B-19"
+    assert lost.done_card.isVisible() and lost.done_code.text() == "B-19 · Normal"
     assert lost.done_collected.text() == "Collected 482,500 Ks from U Mya (LR-1)."
     texts = visible_texts(lost.done_card)
     assert s.KEEP_PAWNED in texts and "Keep the village head's letter with the signed paper book entry, marked LR-1." in texts
@@ -688,7 +688,7 @@ def test_history_has_a_row_for_every_step(shop):
     )
     assert lost[0].snapshot is None and lost[1].snapshot.item_code == "B-19"  # the loan from when it was linked
     assert s.lost_event_text(lost[4], full) == (
-        "LR-1: Redeemed without receipt. Collected 482,500 Ks. Item released from box B-19."
+        "LR-1: Redeemed without receipt. Collected 482,500 Ks. Item B-19 · Normal released."
     )
     [redeem] = [e for e in events if e.kind is EventKind.REDEEM]
     assert redeem.case.number == "LR-1"  # the money's own row says so

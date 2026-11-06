@@ -176,7 +176,7 @@ def test_a_receipt_closed_by_a_redeem_was_not_given_back(repo, clock):
 def test_later_admin_edits_do_not_change_the_past(repo, clock):
     kyaw, *_ = busy_day(repo, clock)
     clock.at(TODAY, 21)
-    repo.update_loan(kyaw.id, {"customer_name": "U Kyaw Min Oo", "item_code": "B-99"}, "Wrong name and box")
+    repo.update_loan(kyaw.id, {"customer_name": "U Kyaw Min Oo", "item_code": "K-99"}, "Wrong name and box")
     events = day_events(repo, TODAY)
     renew = next(e for e in events if e.kind is EventKind.RENEW)
     assert (renew.snapshot.customer_name, renew.snapshot.item_code) == ("U Kyaw Min", "B-14")
@@ -248,8 +248,8 @@ def test_all_days_finds_a_name_or_code_on_every_day_newest_first(repo, clock):
 def test_all_days_finds_names_and_codes_as_they_were_then(repo, clock):
     kyaw, *_ = busy_day(repo, clock)
     clock.at(TODAY, 21)
-    repo.update_loan(kyaw.id, {"customer_name": "U Kyaw Min Oo", "item_code": "B-99"}, "Wrong name and box")
-    assert [(at(e), e.kind) for e in search_all_days(repo, "B-99")[0]] == [("2026-10-21 21:00", EventKind.ADMIN)]
+    repo.update_loan(kyaw.id, {"customer_name": "U Kyaw Min Oo", "item_code": "K-99"}, "Wrong name and box")
+    assert [(at(e), e.kind) for e in search_all_days(repo, "K-99")[0]] == [("2026-10-21 21:00", EventKind.ADMIN)]
     assert [e.kind for e in search_all_days(repo, "B-14")[0]] == [
         EventKind.ADMIN, EventKind.GIVEN_BACK, EventKind.RENEW, EventKind.NIGHT_ENTRY,
     ]
@@ -282,7 +282,7 @@ def test_excel_has_the_whole_day(repo, clock, tmp_path):
     ]
     renew = dict(zip(s.XL_HISTORY_COLUMNS, body[1]))
     assert renew["Time"] == datetime(2026, 10, 21, 10, 0)
-    assert (renew["Customer"], renew["Item code"], renew["First line amount"]) == ("U Kyaw Min", "B-14", 455_000)
+    assert (renew["Customer"], renew["Item code"], renew["First line amount"]) == ("U Kyaw Min", "B-14 · Normal", 455_000)
     assert renew["First line date"] == datetime(2026, 9, 10)
     assert (renew["Months"], renew["Exact interest"], renew["Interest"], renew["Rounding"]) == (1, 13650, 13500, -150)
     assert (renew["Total collected"], renew["New date on the receipt"], renew["Receipt No."]) == (
@@ -362,14 +362,14 @@ def test_the_day_shows_every_event_and_a_row_opens_the_loans_history(shop):
     assert not rows[0].clickable  # not about a loan
     renew_texts = history.table.texts(1)
     assert "10:30 AM" in renew_texts and "U Kyaw Min" in renew_texts and "Renew" in renew_texts
-    assert "B-14 · first line 10 Sep 2026 · 455,000" in renew_texts
+    assert "B-14 · Normal · first line 10 Sep 2026 · 455,000" in renew_texts
     assert "1 month · interest 13,650 → 13,500 (rounding −150)\nNew date 10 Oct 2026 · receipt No. 1 to the boss" in renew_texts
     assert "13,500" in renew_texts
 
     click_row(history.table, 1)
     shop.settle()
     assert history.pages.currentIndex() == 1
-    assert history.loan_title.text() == "U Kyaw Min · B-14"
+    assert history.loan_title.text() == "U Kyaw Min · B-14 · Normal"
     assert [row.data.kind for row in table_rows(history.loan_table)] == [EventKind.PAWN, EventKind.RENEW]
     assert history.back_button.text() == "Back to 21 Oct 2026"
     history.back_button.click()
@@ -387,7 +387,7 @@ def test_a_night_entry_save_links_to_each_loan(shop):
     [loan_id] = [l.id for l in shop.repo.all_loans() if l.item_code == "B-16"]
     QTest.mouseClick(table, Qt.MouseButton.LeftButton, pos=table.link_rect(night, str(loan_id)).center())
     shop.settle()
-    assert history.loan_title.text() == "Ma Phyu Phyu · B-16"
+    assert history.loan_title.text() == "Ma Phyu Phyu · B-16 · Normal"
 
 
 def test_search_and_filter_on_the_screen(shop):
@@ -475,7 +475,7 @@ def test_all_days_on_the_screen_has_dates_newest_first(shop):
 
     click_row(history.search_table, 0)  # a row opens the loan, as on one day
     shop.settle()
-    assert history.loan_title.text() == "U Kyaw Min · B-14"
+    assert history.loan_title.text() == "U Kyaw Min · B-14 · Normal"
     assert history.back_button.text() == "Back to the search"
     history.back_button.click()
     assert history.all_days and len(table_rows(history.search_table)) == 2
@@ -543,7 +543,7 @@ def test_keyboard_opens_a_row(shop):
     assert table.current() == 1
     QTest.keyClick(table, Qt.Key.Key_Return)
     shop.settle()
-    assert history.pages.currentIndex() == 1 and history.loan_title.text() == "U Kyaw Min · B-14"
+    assert history.pages.currentIndex() == 1 and history.loan_title.text() == "U Kyaw Min · B-14 · Normal"
     assert shop.window.focusWidget() is history.back_button
     QTest.keyClick(history.back_button, Qt.Key.Key_Return)
     shop.settle()
@@ -555,7 +555,7 @@ def test_keyboard_opens_a_row(shop):
     table.set_current(len(table.rows) - 1)  # the Night entry save: Enter opens its loan
     QTest.keyClick(table, Qt.Key.Key_Return)
     shop.settle()
-    assert history.loan_title.text() == "Ma Phyu Phyu · B-16"
+    assert history.loan_title.text() == "Ma Phyu Phyu · B-16 · Normal"
 
 
 def test_a_restore_without_the_open_loan_goes_back_to_the_day(shop, tmp_path):

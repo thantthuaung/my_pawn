@@ -162,7 +162,7 @@ class JobCard(QFrame):
         number = label(str(job.job_number), "num")
         number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top.addWidget(number)
-        name = s.NAME_AND_BOX.format(name=job.customer_name, code=job.item_code)
+        name = s.NAME_AND_BOX.format(name=job.customer_name, code=s.item_label(job))
         top.addWidget(label(name, "jobName", wrap=True), 1)
         self.given_back_button = button(s.GIVEN_BACK, icon="check")
         top.addWidget(self.given_back_button)
@@ -1320,7 +1320,7 @@ class CounterScreen(QWidget):
             box.setObjectName("fetchBox")
             box_row.addWidget(icons.icon_label("package", TEXT, 44, 1.6))
             texts.addWidget(label(s.FETCH_ITEM, "fetchCaption"))
-            self.result_big = label(loan.item_code, "fetchCode")
+            self.result_big = label(s.item_label(loan), "fetchCode")
             texts.addWidget(self.result_big)
             after = label(s.CHECK_ITEM.format(description=loan.description), "resultText", wrap=True)
         else:

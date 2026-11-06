@@ -337,7 +337,7 @@ class HistoryScreen(QWidget):
             return Text("\n".join(lines))
         html = [escape(line) for line in lines]
         for loan in event.loans:
-            name = escape(s.NAME_AND_BOX.format(name=loan.snapshot.customer_name, code=loan.snapshot.item_code))
+            name = escape(s.NAME_AND_BOX.format(name=loan.snapshot.customer_name, code=s.item_label(loan.snapshot)))
             html.append(f'<a href="{loan.loan_id}" style="{LINK_STYLE}">{name}</a> · {calc.format_ks(loan.lent)}')
         return Rich("<br>".join(html))
 
@@ -362,7 +362,7 @@ class HistoryScreen(QWidget):
 
     def _show_loan(self) -> None:
         loan = self.store.repo.get_loan(self.loan_id)
-        self.loan_title.setText(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code))
+        self.loan_title.setText(s.NAME_AND_BOX.format(name=loan.customer_name, code=s.item_label(loan)))
         line = calc.paper_line(loan.pawn_date, loan.original_amount)
         detail = s.HISTORY_LOAN_DETAIL.format(line=line, address=loan.address)
         if loan.status is Status.ACTIVE:

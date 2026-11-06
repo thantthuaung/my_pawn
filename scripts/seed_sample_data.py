@@ -25,11 +25,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pawnshop import calc, db, paths, security  # noqa: E402
-from pawnshop.repo import SAMPLE_MARKER, CaseStatus, NewLoan, NewLostCase, Proof, Repo, Told  # noqa: E402
+from pawnshop.repo import (  # noqa: E402
+    SAMPLE_MARKER,
+    CaseStatus,
+    ItemType,
+    NewLoan,
+    NewLostCase,
+    Proof,
+    Repo,
+    Told,
+)
 
 
 SAMPLE_PASSWORD = "1234"
 SAMPLE_SHOP = "Sample Pawn Shop"  # About: "Licensed to"
+SPARE_LETTERS = "XYCDEFGHJKLMNPQRSTUVA"  # for years after the three a new database already has
 
 
 class UnsafeTarget(Exception):
@@ -67,6 +77,10 @@ def check_target(target: Path, real_db: Path) -> None:
 
 def seed(repo: Repo, today: date) -> None:
     """Fill an empty database with loans in every state the screens can show."""
+    for year in range(today.year - 2, today.year + 1):  # every year it pawns in has a letter
+        if repo.year_letter(year) is None:
+            used = {series.letter for series in repo.item_series()}
+            repo.set_year_letter(year, next(c for c in SPARE_LETTERS if c not in used), "Sample database")
 
     def at(day: date, hour: int, minute: int = 0) -> None:
         moment = datetime.combine(day, time(hour, minute))
@@ -75,10 +89,12 @@ def seed(repo: Repo, today: date) -> None:
     def ago(days: int) -> date:
         return today - timedelta(days=days)
 
-    def pawn(days_ago: int, code: str, name: str, address: str, amount: int, description: str) -> int:
+    def pawn(days_ago: int, name: str, address: str, amount: int, description: str,
+             item_type: ItemType = ItemType.NORMAL) -> int:
         day = ago(days_ago)
         at(day, 20)  # typed in at night
-        [loan] = repo.add_loans([NewLoan(day, code, name, address, amount, description)])
+        code = repo.next_item_code(day.year)
+        [loan] = repo.add_loans([NewLoan(day, code, name, address, amount, description, item_type)])
         return loan.id
 
     def redeem(loan_id: int, days_ago: int) -> None:
@@ -110,68 +126,68 @@ def seed(repo: Repo, today: date) -> None:
             repo.give_back(result.write_job.id)
 
     # Active loans of different ages: 1 month, 1½ months, 2 months owed.
-    pawn(41, "B-01", "ဦးအောင်ကျော်", "အမှတ် ၁၂၊ ဗိုလ်ချုပ်လမ်း၊ စမ်းချောင်း",
+    pawn(41, "ဦးအောင်ကျော်", "အမှတ် ၁၂၊ ဗိုလ်ချုပ်လမ်း၊ စမ်းချောင်း",
          455_000, "Gold necklace, 1 kyattha 2 pe")
-    b02 = pawn(35, "B-02", "Daw Khin Mar", "No. 45, 32nd Street, Pabedan, Yangon",
+    b02 = pawn(35, "Daw Khin Mar", "No. 45, 32nd Street, Pabedan, Yangon",
                300_000, "Gold ring with ruby, 4 pe")
-    pawn(26, "B-03", "မောင်ဇော်ဝင်း", "အမှတ် ၇၊ ကန်လမ်း၊ ကမာရွတ်",
-         215_000, "Gold earrings (pair), 2 pe 2 yway")
+    pawn(26, "မောင်ဇော်ဝင်း", "အမှတ် ၇၊ ကန်လမ်း၊ ကမာရွတ်",
+         215_000, "Gold earrings (pair), 2 pe 2 yway", ItemType.SMALL_BOX)
     # Above the 2,000,000 threshold: 2.5%.
-    pawn(20, "B-04", "ဒေါ်သန်းသန်းအေး", "No. 3, Inya Road, Kamayut, Yangon",
+    pawn(20, "ဒေါ်သန်းသန်းအေး", "No. 3, Inya Road, Kamayut, Yangon",
          2_400_000, "Gold bangle, 1 kyattha 4 pe")
 
     # Three loans with the same first line, for "Pick the customer". One is done.
-    pawn(15, "B-05", "U Myint Swe", "No. 88, Anawrahta Road, Lanmadaw, Yangon",
+    pawn(15, "U Myint Swe", "No. 88, Anawrahta Road, Lanmadaw, Yangon",
          500_000, "Gold chain, 7 pe")
-    pawn(15, "B-06", "ဒေါ်နီနီဝင်း", "အမှတ် ၂၁၊ သီရိမင်္ဂလာလမ်း၊ အင်းစိန်",
+    pawn(15, "ဒေါ်နီနီဝင်း", "အမှတ် ၂၁၊ သီရိမင်္ဂလာလမ်း၊ အင်းစိန်",
          500_000, "Gold ring, 3 pe 4 yway")
-    b07 = pawn(15, "B-07", "Ko Htet Naing", "No. 5, Bo Aung Kyaw Street, Botahtaung, Yangon",
+    b07 = pawn(15, "Ko Htet Naing", "No. 5, Bo Aung Kyaw Street, Botahtaung, Yangon",
                500_000, "Gold pendant, 2 pe")
     redeem(b07, 3)
 
     # Paid ahead: renewed "All" yesterday, so the start date is in the future.
-    b08 = pawn(45, "B-08", "မစုစုလှိုင်", "အမှတ် ၉၊ ပြည်လမ်း၊ လှိုင်",
+    b08 = pawn(45, "မစုစုလှိုင်", "အမှတ် ၉၊ ပြည်လမ်း၊ လှိုင်",
                455_000, "Gold bracelet, 5 pe")
     renew(b08, 1)
 
     # Receipts with the boss: one from yesterday, two from today.
-    b10 = pawn(60, "B-10", "ဦးဘိုးကြည်", "အမှတ် ၃၃၊ ၁၉ လမ်း၊ လသာ",
+    b10 = pawn(60, "ဦးဘိုးကြည်", "အမှတ် ၃၃၊ ၁၉ လမ်း၊ လသာ",
                800_000, "Gold necklace, 1 kyattha 5 pe")
     partial(b10, 1, 300_000, given_back=False)
-    b09 = pawn(38, "B-09", "Daw Aye Aye", "No. 14, Thein Phyu Road, Mingalar Taung Nyunt, Yangon",
+    b09 = pawn(38, "Daw Aye Aye", "No. 14, Thein Phyu Road, Mingalar Taung Nyunt, Yangon",
                350_000, "Gold ring, 5 pe")
     renew(b09, 0, months=1, given_back=False)
-    b11 = pawn(33, "B-11", "Ma Thida", "No. 61, Shwe Gon Daing Road, Bahan, Yangon",
+    b11 = pawn(33, "Ma Thida", "No. 61, Shwe Gon Daing Road, Bahan, Yangon",
                1_200_000, "Gold chain with locket, 1 kyattha")
     partial(b11, 0, 200_000, given_back=False)
 
     # A longer history, all written on the paper: pawn, renew, partial.
-    b12 = pawn(100, "B-12", "U Tun Tun", "No. 2, Kyun Taw Road, Sanchaung, Yangon",
-               600_000, "Gold bangles (pair), 1 kyattha 1 pe")
+    b12 = pawn(100, "U Tun Tun", "No. 2, Kyun Taw Road, Sanchaung, Yangon",
+               600_000, "Gold bangles (pair), 1 kyattha 1 pe", ItemType.PACKAGE)
     renew(b12, 68, months=1)
     partial(b12, 30, 100_000)
 
-    # Box code reuse: B-13 was redeemed, then the box was used again.
-    b13_old = pawn(50, "B-13", "Daw Mya Mya", "No. 19, Baho Road, Ahlone, Yangon",
+    # Redeemed long ago, and one from the week before.
+    b13_old = pawn(50, "Daw Mya Mya", "No. 19, Baho Road, Ahlone, Yangon",
                    250_000, "Gold earrings (pair), 3 pe")
     redeem(b13_old, 10)
-    pawn(8, "B-13", "Ko Min Min", "No. 72, Pyay Road, Hlaing, Yangon",
+    pawn(8, "Ko Min Min", "No. 72, Pyay Road, Hlaing, Yangon",
          400_000, "Gold ring, 6 pe")
 
-    b14 = pawn(12, "B-14", "ဒေါ်ခင်မာ", "အမှတ် ၅၊ မဟာဗန္ဓုလလမ်း၊ ကျောက်တံတား",
-               180_000, "Small gold ring, 2 pe")
+    b14 = pawn(12, "ဒေါ်ခင်မာ", "အမှတ် ၅၊ မဟာဗန္ဓုလလမ်း၊ ကျောက်တံတား",
+               180_000, "Small gold ring, 2 pe", ItemType.SMALL_BOX)
 
     # Redeemed today, for the Reports screen.
-    b15 = pawn(47, "B-15", "Ko Aung Aung", "No. 30, Waizayandar Road, Thingangyun, Yangon",
+    b15 = pawn(47, "Ko Aung Aung", "No. 30, Waizayandar Road, Thingangyun, Yangon",
                1_000_000, "Gold necklace, 1 kyattha")
     redeem(b15, 0)
 
     # Forfeit: past the 1-year date, due within 30 days, and already forfeited.
-    pawn(380, "B-20", "U Hla Maung", "No. 11, Thanthumar Road, South Okkalapa, Yangon",
+    pawn(380, "U Hla Maung", "No. 11, Thanthumar Road, South Okkalapa, Yangon",
          700_000, "Gold chain, 1 kyattha 2 pe")
-    pawn(350, "B-21", "Daw San San", "No. 4, Kaba Aye Pagoda Road, Mayangone, Yangon",
+    pawn(350, "Daw San San", "No. 4, Kaba Aye Pagoda Road, Mayangone, Yangon",
          900_000, "Gold bangle, 1 kyattha 3 pe")
-    b22 = pawn(400, "B-22", "Ko Zaw Zaw", "No. 27, Mahabandoola Road, Kyauktada, Yangon",
+    b22 = pawn(400, "Ko Zaw Zaw", "No. 27, Mahabandoola Road, Kyauktada, Yangon",
                650_000, "Gold ring set (3), 1 kyattha")
     at(ago(20), 17)
     repo.forfeit_loans([b22], today=ago(20))
@@ -196,7 +212,7 @@ def seed(repo: Repo, today: date) -> None:
 
     still_lost = "Came back. Receipt still lost. Asked for the village head letter and ID card."
     # Redeemed without the receipt: its old receipt is no longer valid (the Counter says so).
-    b18 = pawn(43, "B-18", "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha, Yangon",
+    b18 = pawn(43, "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha, Yangon",
                455_000, "Gold ring, 3 pe 2 yway")
     zaw_lin = case(35, "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha", Told(original_amount=455_000), b18)
     not_found = case(30, "U Hla Win", "Thaketa", Told(original_amount=200_000))
@@ -212,7 +228,7 @@ def seed(repo: Repo, today: date) -> None:
     at(ago(13), 10)
     repo.close_lost_case(found_again, CaseStatus.RECEIPT_FOUND)
     # Loan found, waiting for the proof: due back today. The Counter blocks the receipt.
-    b19 = pawn(44, "B-19", "U Mya", "No. 34, Pyay Road, Kamayut, Yangon", 455_000, "Gold necklace, 1 kyattha")
+    b19 = pawn(44, "U Mya", "No. 34, Pyay Road, Kamayut, Yangon", 455_000, "Gold necklace, 1 kyattha")
     mya = case(14, "U Mya", "Pyay Road", Told(original_amount=455_000), b19, phone="09 450 123 456")
     visit(mya, 7, still_lost)
     # Proof recorded, ready to redeem (a Burmese name).
@@ -220,8 +236,8 @@ def seed(repo: Repo, today: date) -> None:
     proof(khin_mar, 2, "ဒေါ်ခင်မာ", "12/KaTaTa(N)078912", "ဦးမောင်မောင်", "ရပ်ကွက် ၂၊ ကျောက်တံတား")
     visit(khin_mar, 2, "Proof checked. Coming back with the money.", come_back_in=3)
     # Still looking for the loan: one due back today (her loan was renewed), one later.
-    b23 = pawn(80, "B-23", "Daw Khin Khin", "No. 77, Thein Byu Road, Mingalar Taung Nyunt, Yangon",
-               1_200_000, "Two gold bangles, 1 kyattha 8 pe")
+    b23 = pawn(80, "Daw Khin Khin", "No. 77, Thein Byu Road, Mingalar Taung Nyunt, Yangon",
+               1_200_000, "Two gold bangles, 1 kyattha 8 pe", ItemType.PACKAGE)
     renew(b23, 48, months=1)
     case(7, "Daw Khin Khin", "Thein Byu Road", Told(renew_date=ago(45), new_amount=1_200_000))
     case(2, "Ko Thura", "Bahan", Told(original_date=ago(22), original_amount=300_000), phone="09 790 555 210")
@@ -233,10 +249,12 @@ def seed(repo: Repo, today: date) -> None:
 
     # Tonight's new loans, saved together (one exactly at the 2,000,000 threshold: 3%).
     at(today, 20)
+    first = repo.next_item_number(today.year)
+    letter = repo.year_letter(today.year)
     repo.add_loans([
-        NewLoan(today, "B-16", "Ma Phyu Phyu", "No. 50, University Avenue, Bahan, Yangon",
-                120_000, "Small gold ring, 1 pe 4 yway"),
-        NewLoan(today, "B-17", "U Kyaw Soe", "No. 8, Nawaday Street, Dagon, Yangon",
+        NewLoan(today, f"{letter}-{first}", "Ma Phyu Phyu", "No. 50, University Avenue, Bahan, Yangon",
+                120_000, "Small gold ring, 1 pe 4 yway", ItemType.SMALL_BOX),
+        NewLoan(today, f"{letter}-{first + 1}", "U Kyaw Soe", "No. 8, Nawaday Street, Dagon, Yangon",
                 2_000_000, "Gold necklace with pendant, 1 kyattha 3 pe"),
     ])
 

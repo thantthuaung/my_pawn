@@ -129,7 +129,6 @@ def test_night_entry_blocks_receipts_from_before_it(shop):
     shop.settle()
     assert night.date_warning.isVisible()
     assert night.date_warning.text() == "This receipt is from before the app started. Keep it in the paper book."
-    night.code_input.setText("B-16")
     night.name_input.setText("Daw Su Su")
     night.address_input.setText("89 Anawrahta Road")
     night.amount_input.set_value(500_000)

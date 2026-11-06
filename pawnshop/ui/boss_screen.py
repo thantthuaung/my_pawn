@@ -43,7 +43,7 @@ class BossCard(QFrame):
         who = QVBoxLayout()
         who.setSpacing(2)
         who.addWidget(label(job.customer_name, "bossName", wrap=True))
-        who.addWidget(label(s.BOX.format(code=job.item_code), "bossBox"))
+        who.addWidget(label(s.item_label(job), "bossBox"))
         top.addLayout(who, 1)
         tags = QVBoxLayout()
         tags.setSpacing(8)

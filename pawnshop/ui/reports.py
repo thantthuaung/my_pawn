@@ -42,7 +42,7 @@ from pawnshop.ui.widgets import (
 )
 
 # Payments table, like the mockup's grid: (width without the cell padding, stretch).
-PAYMENT_WIDTHS = [(122, 10), (132, 12), (68, 0), (92, 0), (82, 0), (102, 0), (102, 0)]
+PAYMENT_WIDTHS = [(122, 8), (132, 10), (156, 0), (92, 0), (82, 0), (102, 0), (102, 0)]
 MONEY_COLUMNS = [3, 4, 5, 6]  # right-aligned
 TYPE_CHIPS = {TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
 LINK_STYLE = "color: #1B4AA8; font-weight: 600;"
@@ -264,7 +264,7 @@ class ReportsScreen(QWidget):
         return [
             ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type]),
             Text(payment.customer_name, "cellName"),
-            Text(payment.item_code, "cellCode"),
+            Text(s.item_label(payment), "cellCode"),
             Text(calc.format_ks(t.interest_collected or 0)),
             Text(s.signed_ks(rounding), direction),
             Text(calc.format_ks(t.principal_paid) if t.principal_paid else "–"),
@@ -290,7 +290,7 @@ class ReportsScreen(QWidget):
         layout.setSpacing(16)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
+        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=s.item_label(loan)), "itemTitle", wrap=True))
         if soon:
             detail = s.forfeit_soon_detail(loan.current_amount, loan.forfeit_date, loan.forfeitable_from)
             chip = Chip(s.days_until((loan.forfeitable_from - today).days), "warning", "medium")

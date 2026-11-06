@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from pawnshop.repo import NewLoan
+from pawnshop.repo import ItemType, NewLoan
 
-VERSION = 1
+VERSION = 2  # 2: each line has an item type (a version 1 line is Normal)
 
 
 class DraftUnreadable(Exception):
@@ -52,6 +52,7 @@ def save(path: Path, entries: list[NewLoan], day: date) -> None:
             {
                 "pawn_date": entry.pawn_date.isoformat(),
                 "item_code": entry.item_code,
+                "item_type": entry.item_type.value,
                 "customer_name": entry.customer_name,
                 "address": entry.address,
                 "original_amount": entry.original_amount,
@@ -74,7 +75,7 @@ def load(path: Path) -> Draft | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data["version"] != VERSION:
+        if data["version"] not in (1, VERSION):
             raise ValueError(f"version {data['version']}")
         entries = [
             NewLoan(
@@ -84,11 +85,12 @@ def load(path: Path) -> Draft | None:
                 address=str(entry["address"]),
                 original_amount=_whole_number(entry["original_amount"]),
                 description=str(entry["description"]),
+                item_type=ItemType(entry.get("item_type", ItemType.NORMAL)),
             )
             for entry in data["entries"]
         ]
         return Draft(date.fromisoformat(data["day"]), entries)
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         kept_at = path.with_name(f"{path.stem}_unreadable_{datetime.now():%Y-%m-%d_%H%M%S}.json")
         os.replace(path, kept_at)
         raise DraftUnreadable(kept_at) from error

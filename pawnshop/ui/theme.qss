@@ -1065,6 +1065,23 @@ QLabel[role="pageHint"] {
 }
 
 /* Under the item code: "B-14 is already used by another loan." */
+QLineEdit#itemNumber {
+    font-weight: 800;
+    color: #141821;
+    background: #F6F7F9;
+}
+
+QLabel[role="writeCaption"] {
+    font-size: 15px;
+    font-weight: 600;
+    color: #566070;
+}
+
+QLabel[role="writeCode"] {
+    font-size: 36px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+}
+
 QLabel[role="fieldWarning"] {
     font-size: 14px;
     font-weight: 600;

@@ -131,7 +131,6 @@ def test_one_password_opens_all_three(shop):
 
 def test_unsaved_night_entry_loans_wait_behind_the_lock(shop):
     night = shop.open_tab(NIGHT)
-    night.code_input.setText("B-16")
     night.name_input.setText("Daw Su Su")
     night.address_input.setText("89 Anawrahta Road")
     night.amount_input.set_value(500_000)
@@ -179,7 +178,7 @@ def test_first_use_asks_the_owner_to_set_the_password(tmp_path, qapp):
 
 
 def test_mark_them_in_admin_opens_forfeit_items_after_the_password(shop):
-    shop.add_loan(date(2025, 10, 3), 120_000, code="B-07", name="Ko Min Thu")
+    shop.add_loan(date(2025, 10, 3), 120_000, code="K-07", name="Ko Min Thu")
     reports = shop.open_tab(REPORTS)
     reports.past_card.subtitle.linkActivated.emit("admin")
     shop.settle()
@@ -299,7 +298,7 @@ def test_edit_checks(shop):
 
     edit.code_input.setText("B-11")
     edit.save_button.click()
-    assert edit.error.text() == "B-11 is already used by another active loan."
+    assert edit.error.text() == "B-11 is already used by another loan."
     edit.undo()
     edit.reason_input.setPlainText("Testing")
     edit.status_row.buttons[Status.DONE].click()
@@ -348,7 +347,7 @@ def test_lost_receipt_is_no_longer_in_admin(shop):
 
 
 def test_forfeit_the_ticked_items_after_a_check(shop):
-    keep = shop.add_loan(date(2025, 10, 3), 120_000, code="B-07", name="Ko Min Thu")
+    keep = shop.add_loan(date(2025, 10, 3), 120_000, code="K-07", name="Ko Min Thu")
     goes = shop.add_loan(date(2025, 10, 19), 90_000, code="A-14", name="Daw Aye Aye")
     admin = open_admin(shop, "forfeit")
     forfeit = admin.forfeit
@@ -359,7 +358,7 @@ def test_forfeit_the_ticked_items_after_a_check(shop):
     forfeit.rows[0].click()
     forfeit.rows[1].click()
     assert forfeit.forfeit_button.text() == "Mark 2 items as forfeited"
-    forfeit.rows[0].click()  # keep B-07 after all
+    forfeit.rows[0].click()  # keep K-07 after all
     assert forfeit.forfeit_button.text() == "Mark 1 item as forfeited"
     forfeit.forfeit_button.click()
     assert forfeit.confirm.question.text() == "Mark 1 item as forfeited?"
@@ -374,8 +373,8 @@ def test_forfeit_the_ticked_items_after_a_check(shop):
 
 def test_forfeit_items_start_the_day_after_the_1_year_date(shop):
     """Spec 10.5: a loan whose 1-year date is today can be forfeited from tomorrow."""
-    due_today = shop.add_loan(date(2025, 10, 21), 120_000, code="B-08", name="Ko Ko")
-    yesterday = shop.add_loan(date(2025, 10, 20), 90_000, code="B-09", name="Ma Ma")
+    due_today = shop.add_loan(date(2025, 10, 21), 120_000, code="K-08", name="Ko Ko")
+    yesterday = shop.add_loan(date(2025, 10, 20), 90_000, code="K-09", name="Ma Ma")
     forfeit = open_admin(shop, "forfeit").forfeit
     assert [row.loan_id for row in forfeit.rows] == [yesterday.id]
     assert "90,000 Ks · 1-year date was 20 Oct 2026 (1 day ago)" in visible_texts(forfeit)
@@ -466,9 +465,9 @@ def test_change_log_reads_like_the_mockup(shop):
     shop.settle()
     rows = [log_cells(e) for e in shop.repo.audit_entries()]
     texts = [[cell.text for cell in row] for row in rows]
-    assert ["21 Oct 2026 · 10:00 AM", "C-07 · Daw Hnin Wai", "Receipt lost", "No → Yes", "Matched the book"] in texts
-    assert ["21 Oct 2026 · 10:00 AM", "C-07 · Daw Hnin Wai", "Current amount", "455,000 → 400,000", "Typed wrong"] in texts
-    assert ["21 Oct 2026 · 10:00 AM", "C-07 · Daw Hnin Wai", "Original date (on the receipt)",
+    assert ["21 Oct 2026 · 10:00 AM", "C-07 · Normal · Daw Hnin Wai", "Receipt lost", "No → Yes", "Matched the book"] in texts
+    assert ["21 Oct 2026 · 10:00 AM", "C-07 · Normal · Daw Hnin Wai", "Current amount", "455,000 → 400,000", "Typed wrong"] in texts
+    assert ["21 Oct 2026 · 10:00 AM", "C-07 · Normal · Daw Hnin Wai", "Original date (on the receipt)",
             "10 Sep 2026 → 11 Sep 2026", "Typed wrong"] in texts
     assert ["21 Oct 2026 · 10:00 AM", "–", "Password", "(not shown)", "Set for the test"] in texts
     assert "Matched the book" in visible_texts(log)
@@ -513,7 +512,6 @@ def test_automatic_backups_keep_the_newest_30(tmp_path):
 
 def test_night_entry_save_and_closing_the_app_back_up(shop):
     night = shop.open_tab(NIGHT)
-    night.code_input.setText("B-16")
     night.name_input.setText("Daw Su Su")
     night.address_input.setText("89 Anawrahta Road")
     night.amount_input.set_value(500_000)
@@ -523,7 +521,7 @@ def test_night_entry_save_and_closing_the_app_back_up(shop):
     [(_, after_save)] = backup.auto_backups(shop.db_path)
     copy = Repo(sqlite3.connect(after_save))
     copy.conn.row_factory = sqlite3.Row
-    assert [loan.item_code for loan in copy.all_loans()] == ["B-16"]  # the saved loans are in it
+    assert [loan.item_code for loan in copy.all_loans()] == ["W-1"]  # the saved loans are in it
     copy.conn.close()
     shop.window.close()
     assert len(backup.auto_backups(shop.db_path)) == 2

@@ -225,7 +225,7 @@ def test_redeem_scenario_1(shop):
     assert c.confirm.question.text() == "Collect 482,500 Ks from U Aung Kyaw?"
     c.confirm.yes_button.click()
     assert c.stack.currentWidget() is c.result_page
-    assert c.result_big.text() == "B-14"
+    assert c.result_big.text() == "B-14 · Normal"
     assert shop.repo.get_loan(loan.id).status is Status.DONE
 
 
@@ -458,7 +458,7 @@ def test_receipt_check_shows_the_last_two_lines_until_show_all(shop):
 
 
 def test_month_buttons_wrap_instead_of_overflowing(shop):
-    loan = shop.add_loan(date(2025, 9, 10), 455_000)  # 13½ months owed: 14 buttons
+    loan = shop.add_loan(date(2025, 9, 10), 455_000, code="K-14")  # 13½ months owed: 14 buttons
     c = shop.find(loan)
     c.mode_control.buttons["renew"].click()
     shop.settle()

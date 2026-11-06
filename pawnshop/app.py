@@ -196,6 +196,7 @@ class Startup(QObject):
             store, boss, lambda: show_boss_screen(boss),
             is_sample=repo.is_sample(), night_draft=night_draft.draft_path(self.db_path),
         )
+        self.intro.finished.connect(window.remind_year_letter)
         self.intro.over(window)
         # Maximized: on a 1366×768 screen a normal window would reach under the taskbar.
         window.showMaximized()

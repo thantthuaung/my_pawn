@@ -26,6 +26,7 @@ from enum import StrEnum
 
 from pawnshop.repo import (
     LOAN_FIELDS,
+    ItemType,
     Loan,
     Repo,
     Status,
@@ -46,6 +47,9 @@ EXPORT_LIMIT = 1_000_000  # Excel holds 1,048,576 rows a sheet; more needs a sho
 # whole table, so then reading in order needs matches² > WALK_SEARCH × rows.
 WALK = 20
 WALK_SEARCH = 2000
+# The item type is not in the sort indexes, so read in order each row tested is fetched:
+# about PAGE × rows / matches fetches against the matches, so matches² > PAGE × rows.
+WALK_ITEM_TYPE = PAGE
 
 
 class RecordList(StrEnum):
@@ -128,9 +132,12 @@ _FROM = {RecordList.LOANS: "loans", RecordList.PAYMENTS: "transactions t"}
 _ID = {RecordList.LOANS: "loans.id", RecordList.PAYMENTS: "t.id"}
 _DAY = {RecordList.LOANS: "loans.pawn_date", RecordList.PAYMENTS: "t.business_date"}
 _CHOICE = {RecordList.LOANS: "loans.status", RecordList.PAYMENTS: "t.type"}
-# The indexes the counts read alone (db migration 5): the dates with the status or type,
-# and the names with the codes and the status or type (and a payment's loan).
-_DAY_INDEX = {RecordList.LOANS: "idx_loans_day_status", RecordList.PAYMENTS: "idx_transactions_day_type"}
+_ITEM_TYPE = {RecordList.LOANS: "loans.item_type", RecordList.PAYMENTS: "t.snap_item_type"}
+# The indexes the counts and a search read alone (db migrations 5 and 6): the item type with
+# the status or type; the dates with those and the names and codes; and the names with the
+# codes, the status or type and the item type (each with a payment's loan where a search needs it).
+_TYPE_INDEX ={RecordList.LOANS: "idx_loans_item_type", RecordList.PAYMENTS: "idx_transactions_item_type"}
+_DAY_INDEX = {RecordList.LOANS: "idx_loans_day_item_type", RecordList.PAYMENTS: "idx_transactions_day_item_type"}
 _SEARCH_INDEX = {RecordList.LOANS: "idx_loans_name", RecordList.PAYMENTS: "idx_transactions_name"}
 _LIKE = "LIKE ? ESCAPE '\\'"
 _ALIAS = {RecordList.LOANS: "loans.", RecordList.PAYMENTS: "t."}
@@ -148,6 +155,7 @@ class Filters:
     end: date | None = None
     choice: Status | TxType | None = None  # None: all
     text: str = ""  # part of the name or item code
+    item_type: ItemType | None = None  # None: all
 
     @property
     def dates(self) -> bool:
@@ -176,16 +184,27 @@ def in_order(repo: Repo, which: RecordList, filters: Filters, sort: Sort, shown:
     size = repo.conn.execute(f"SELECT MAX(id) FROM {_TABLE[which]}").fetchone()[0] or 0
     if clean_text(filters.text):
         return shown * shown > WALK_SEARCH * size
+    if filters.item_type is not None:
+        return shown * shown > WALK_ITEM_TYPE * size
     lead = COLUMNS[which][sort.column].sort[0]
     if (filters.dates and lead == _DAY[which]) or (filters.choice is not None and lead == _CHOICE[which]):
         return True
     return shown * shown > WALK * size
 
 
+def _one_index(which: RecordList, filters: Filters) -> str:
+    """The index that alone answers a search or the counts: the dates' when there are
+    dates, then the names' for a search, or else the item type's. SQLite left to itself
+    would use the index of a status or item type and fetch each of its rows to test it."""
+    if filters.dates:
+        return _DAY_INDEX[which]
+    return _SEARCH_INDEX[which] if clean_text(filters.text) else _TYPE_INDEX[which]
+
+
 def _where(which: RecordList, filters: Filters, ordered: bool, sort: Sort) -> tuple[list[str], list[object]]:
     """The conditions and their values. Read in order (`ordered`), a filter does not use
     its index ("+"), unless the index is in the sort order too. Not read in order, a
-    search finds the matching ids in the name index, which holds the dates and status."""
+    search finds the matching ids in one index alone (_one_index), which holds all it tests."""
     lead = COLUMNS[which][sort.column].sort[0]
     text = clean_text(filters.text)
     found_first = text and not ordered
@@ -206,13 +225,16 @@ def _where(which: RecordList, filters: Filters, ordered: bool, sort: Sort) -> tu
     if filters.choice is not None:  # its index is the status (or type) with the dates
         conditions.append(f"{term(_CHOICE[which], _DAY[which])} = ?")
         params.append(filters.choice.value)
+    if filters.item_type is not None:
+        conditions.append(f"{term(_ITEM_TYPE[which])} = ?")
+        params.append(filters.item_type.value)
     if text:
         found = _found(which, "s." if found_first else _ALIAS[which])
         conditions.append(f"({found})")
         params += [like_pattern(text)] * found.count("?")
     if found_first:
-        search = f"SELECT s.id FROM {_TABLE[which]} s WHERE {' AND '.join(conditions)}"
-        return [f"{_ID[which]} IN ({search})"], params
+        table = f"{_TABLE[which]} s INDEXED BY {_one_index(which, filters)}"
+        return [f"{_ID[which]} IN (SELECT s.id FROM {table} WHERE {' AND '.join(conditions)})"], params
     return conditions, params
 
 
@@ -258,8 +280,9 @@ def page_query(
 
 
 def counts_query(which: RecordList, filters: Filters) -> tuple[str, list[object]]:
-    """The SQL for counts(), and its values: counted from one index alone, the names'
-    for a search (holding the dates and the status or type), or else the dates'."""
+    """The SQL for counts(), and its values: counted from one index alone (_one_index).
+    Whatever is chosen, every status (or type) and item type are counted, so one reading
+    fills both rows of buttons."""
     conditions: list[str] = []
     params: list[object] = []
     if filters.start:
@@ -273,25 +296,44 @@ def counts_query(which: RecordList, filters: Filters) -> tuple[str, list[object]
         found = _found(which, _ALIAS[which])
         conditions.append(f"({found})")
         params += [like_pattern(text)] * found.count("?")
-    table = _FROM[which]
-    if text:
-        table += f" INDEXED BY {_SEARCH_INDEX[which]}"
-    elif filters.dates:
-        table += f" INDEXED BY {_DAY_INDEX[which]}"
+    table = f"{_FROM[which]} INDEXED BY {_one_index(which, filters)}"
     where = " AND ".join(conditions) or "1"
-    return f"SELECT {_CHOICE[which]}, COUNT(*) FROM {table} WHERE {where} GROUP BY {_CHOICE[which]}", params
+    kinds = f"{_ITEM_TYPE[which]}, {_CHOICE[which]}"
+    return f"SELECT {kinds}, COUNT(*) FROM {table} WHERE {where} GROUP BY {kinds}", params
 
 
-def counts(repo: Repo, which: RecordList, filters: Filters) -> dict[Status | TxType, int]:
-    """How many rows each status (loans) or type (payments) has, with the other filters."""
+@dataclass(frozen=True)
+class Counts:
+    """How many rows each status (loans) or type (payments) has with each item type, with
+    the dates and the search: the Status (or Type) buttons and the Item type buttons."""
+
+    which: RecordList
+    cells: dict[tuple[Status | TxType, ItemType], int]
+
+    def by_choice(self, item_type: ItemType | None = None) -> dict[Status | TxType, int]:
+        """Each status or type, among the chosen item type (None: all)."""
+        return {
+            choice: sum(n for (c, t), n in self.cells.items() if c is choice and item_type in (None, t))
+            for choice in CHOICES[self.which]
+        }
+
+    def by_item_type(self, choice: Status | TxType | None = None) -> dict[ItemType, int]:
+        """Each item type, among the chosen status or type (None: all)."""
+        return {
+            item_type: sum(n for (c, t), n in self.cells.items() if t is item_type and choice in (None, c))
+            for item_type in ItemType
+        }
+
+    def total(self, choice: Status | TxType | None = None, item_type: ItemType | None = None) -> int:
+        """The rows the list shows: those of the chosen status or type and item type."""
+        return sum(n for (c, t), n in self.cells.items() if choice in (None, c) and item_type in (None, t))
+
+
+def counts(repo: Repo, which: RecordList, filters: Filters) -> Counts:
+    """The counts for the buttons (only the dates and the search matter here)."""
     kind = Status if which is RecordList.LOANS else TxType
-    found = {kind(value): n for value, n in repo.conn.execute(*counts_query(which, filters))}
-    return {choice: found.get(choice, 0) for choice in CHOICES[which]}
-
-
-def total(found: dict[Status | TxType, int], choice: Status | TxType | None) -> int:
-    """The rows the list shows: those of the chosen status or type, or all."""
-    return sum(found.values()) if choice is None else found[choice]
+    rows = repo.conn.execute(*counts_query(which, filters))
+    return Counts(which, {(kind(choice), ItemType(item_type)): n for item_type, choice, n in rows})
 
 
 def every_row(

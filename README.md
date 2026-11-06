@@ -22,6 +22,7 @@ it is developed on a Mac.
 7. [The password](#the-password)
 8. [Backups and restore](#backups-and-restore)
 9. [The first day: old loans stay on paper](#the-first-day-old-loans-stay-on-paper)
+    - [Item numbers and item types](#item-numbers-and-item-types)
 10. [Lost receipts](#lost-receipts)
 11. [Reports and Excel](#reports-and-excel)
     - [History](#history)
@@ -37,9 +38,9 @@ it is developed on a Mac.
 | Tab | Password | What it is for |
 |---|---|---|
 | **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect. The receipts waiting for the boss are at the top. |
-| **Night entry** | yes | Type in the day's receipts, then save them all at once. |
+| **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number. |
 | **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
-| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, password, backup and restore, shop name, change log. |
+| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, shop name, change log. |
 | **History** | yes | A diary of everything that happened on a day, a table of every loan and payment, each loan's whole history, Export to Excel. Read-only. |
 | **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
@@ -85,8 +86,9 @@ Everything can be done without the mouse:
 - In a table (History, Night entry's list), Tab stops once and the **Up/Down**
   arrows choose a row (it turns light blue): **Enter** opens a History row, and
   **Left/Right** choose between the loans of a Night entry save. In Night
-  entry's list, only **Delete** removes the chosen row, like its × (Enter does
-  nothing there, so it can't remove an entry by mistake).
+  entry's list, **F2** edits the chosen line, and **Delete** removes the last
+  line, like its ×. Enter does nothing there, so it can't change the list by
+  mistake.
 - **Ctrl+1** Counter, **Ctrl+2** Night entry, **Ctrl+3** Reports,
   **Ctrl+4** Admin, **Ctrl+5** History, **Ctrl+6** Lost receipts (Cmd instead
   of Ctrl on the Mac).
@@ -265,7 +267,8 @@ options** first), then rename the shortcut to "Pawn Shop".
    protected your PC"** because the app is not signed by a company: click
    **More info** → **Run anyway**. It does not ask again.
 2. After the intro (click to skip it), the app opens on Admin and asks the owner to **set the password**.
-3. In **Admin → Go-live date**, save today's date (see
+3. In **Admin → Go-live date**, save today's date, and in **Admin → Item
+   numbers**, save the next number after the paper book's last one (see
    [The first day](#the-first-day-old-loans-stay-on-paper)).
 4. In **Admin → Backup**, plug in the backup USB drive and press **Back up
    now**; the first time it asks which folder to use.
@@ -372,6 +375,50 @@ paper book stay there until they finish. On the first day, the boss saves the
 - Reports notes that its totals only include loans in the app.
 
 The go-live date can't be after today, or after a loan already in the app.
+
+The same day, the boss carries the item numbers on from the paper book in
+**Admin → Item numbers**: if the book is at W-3456, the next number is 3457. See
+[Item numbers and item types](#item-numbers-and-item-types).
+
+## Item numbers and item types
+
+Night entry gives each new item its number: the year's letter and a running
+number, like **W-1234**. Staff can't type over it. All the numbers come from the
+**date on the receipt**: lines for 31 December typed after midnight still get
+the old year's letter. Each year has its own letter (2024 Z, 2025 B, 2026 W),
+and its numbers start again at 1.
+
+- After adding a line, its number shows big, **W-1234 · Small box**, to write on
+  the item.
+- There are no gaps and no repeats, and a saved number is never used again,
+  whatever happens to the loan later. Loans from before this keep their codes.
+- Once a line is in tonight's list its number is fixed, because it may already
+  be on the item. Only the last line can be removed (its number goes to the next
+  line). To fix an earlier line, click it (or choose it and press **F2**), change
+  it and press **Save line**. It keeps its number, so its date must stay in the
+  same year.
+- Each item has a type, chosen with the three buttons beside the number:
+  **Normal** (already chosen), **Small box** or **Package**. All types share the
+  same numbers. The type shows with the code everywhere: the Counter (also the
+  big "Fetch the item"), the Boss screen, History and its Table (which has an
+  Item type filter), Lost receipts, Admin, Reports and the Excel files. The boss
+  can change a loan's type in **Admin → Edit a loan**, with a reason.
+
+**Admin → Item numbers** (all in the change log):
+
+- **Yearly letters:** a letter belongs to one year, and can't change once a
+  number has been saved with it.
+- **The next number** for this year. It can't be one already used.
+- Neither can change while tonight's list has lines with those numbers: save the
+  list first.
+
+**Each new year:** from 1 January, until the boss sets the year's letter, a
+message says *"Set the letter for 2027 in Admin"* when the app starts and when
+Night entry opens, and Night entry can't give numbers for that year (31
+December's lines still can).
+
+A restore from an older backup keeps the next number where it was, so numbers
+already written on items since that backup are not given again.
 
 ## Lost receipts
 
@@ -537,9 +584,9 @@ without looking at `HOME`.)
 
 This creates a separate sample database full of test loans (password 1234).
 It never touches the real database, and running it again replaces the old
-sample. It has lost-receipt cases in every state: B-19 (U Mya) is blocked on
-the Counter, B-14 has its proof and can be redeemed without the receipt, and
-B-18's old receipt shows the "no longer valid" box.
+sample. It has lost-receipt cases in every state: W-18 (U Mya) is blocked on
+the Counter, W-15 has its proof and can be redeemed without the receipt, and
+W-17's old receipt shows the "no longer valid" box.
 
 - Mac: `venv/bin/python scripts/seed_sample_data.py`
 - Windows: `venv\Scripts\python scripts\seed_sample_data.py`

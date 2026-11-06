@@ -1,7 +1,7 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""Admin (spec 6.6): edit a loan, forfeit items, rates, go-live date, password,
-backup and restore, the shop's name, and the change log. Behind the one password (lock.py).
+"""Admin (spec 6.6): edit a loan, forfeit items, rates, go-live date, item numbers,
+password, backup and restore, the shop's name, and the change log. Behind the one password (lock.py).
 
 Every change goes through the repository, which writes the change log in the
 same database transaction. The look follows design/mockup/admin.html; the
@@ -31,7 +31,20 @@ from PySide6.QtWidgets import (
 )
 
 from pawnshop import backup, calc, security
-from pawnshop.repo import AuditEntry, ItemCodeInUse, Loan, RepoError, Status
+from pawnshop.repo import (
+    AuditEntry,
+    ItemCodeInUse,
+    ItemNumberNotGiven,
+    ItemType,
+    LetterInUse,
+    LetterTaken,
+    Loan,
+    NextNumberUsed,
+    RepoError,
+    Status,
+    item_code,
+    series_number,
+)
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import loan_chips
@@ -144,7 +157,7 @@ def log_value(what: str, value: str | None) -> str:
 
 def log_cells(entry: AuditEntry) -> list[Text]:
     if entry.loan_id is not None:
-        loan = s.loan_label(entry.item_code, entry.customer_name)
+        loan = s.loan_label(s.item_label(entry), entry.customer_name)
     elif entry.what in RATE_FIELDS | AMOUNT_FIELDS:
         loan = s.LOG_ALL_NEW_LOANS
     else:
@@ -252,7 +265,7 @@ class LoanSearch(QWidget):
         layout.setSpacing(12)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
+        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=s.item_label(loan)), "itemTitle", wrap=True))
         detail = s.MATCH_DETAIL.format(
             address=loan.address, date=calc.format_date(loan.pawn_date), amount=calc.format_ks(loan.original_amount)
         )
@@ -308,6 +321,8 @@ class EditSection(QWidget):
         self.name_input = _text_box()
         self.address_input = _text_box()
         self.description_input = _text_box()
+        self.type_row = ButtonRow("segment")
+        self.type_row.set_options([(kind, s.ITEM_TYPE_NAMES[kind]) for kind in ItemType], ItemType.NORMAL)
         self.status_row = ButtonRow("segment")
         self.status_row.set_options([(st, s.XL_STATUS[st]) for st in Status], Status.ACTIVE)
         self.pawn_date_input = DateInput(None, today=self.store.today)
@@ -331,7 +346,8 @@ class EditSection(QWidget):
         grid.addLayout(field(f["item_code"], self.code_input), 0, 0, top)
         grid.addLayout(field(f["customer_name"], self.name_input), 0, 1, top)
         grid.addLayout(field(f["address"], self.address_input), 0, 2, top)
-        grid.addLayout(field(f["description"], self.description_input), 1, 0, 1, 2, top)
+        grid.addLayout(field(f["description"], self.description_input), 1, 0, top)
+        grid.addLayout(field(f["item_type"], self.type_row), 1, 1, top)
         grid.addLayout(field(f["status"], self.status_row), 1, 2, top)
         grid.addLayout(field(f["pawn_date"], self.pawn_date_input), 2, 0, top)
         grid.addLayout(field(f["original_amount"], self.original_box), 2, 1, top)
@@ -372,6 +388,7 @@ class EditSection(QWidget):
             ("customer_name", lambda: self.name_input.text().strip(), self.name_input),
             ("address", lambda: self.address_input.text().strip(), self.address_input),
             ("description", lambda: self.description_input.text().strip(), self.description_input),
+            ("item_type", self.type_row.current, self.type_row),
             ("status", self.status_row.current, self.status_row),
             ("pawn_date", lambda: self._date(self.pawn_date_input), self.pawn_date_input),
             ("original_amount", self.original_input.value, self.original_box),
@@ -387,6 +404,7 @@ class EditSection(QWidget):
             box.textEdited.connect(self._edited)
         for box in (self.pawn_date_input, self.done_date_input, self.start_input, self.forfeit_from_input):
             box.edit.textChanged.connect(self._edited)
+        self.type_row.changed.connect(self._edited)
         self.status_row.changed.connect(self._edited)
         self.code_input.textEdited.connect(self._capitals)
         self.reason_input.textChanged.connect(self.error.hide)
@@ -436,6 +454,7 @@ class EditSection(QWidget):
         self.name_input.setText(loan.customer_name)
         self.address_input.setText(loan.address)
         self.description_input.setText(loan.description)
+        self.type_row.set_current(loan.item_type)
         self.status_row.set_current(loan.status)
         self.pawn_date_input.set_value(loan.pawn_date)
         self.original_input.set_value(loan.original_amount)
@@ -525,6 +544,9 @@ class EditSection(QWidget):
         except ItemCodeInUse as error:
             set_message(self.error, s.CODE_TAKEN.format(code=error.item_code), "danger")
             return
+        except ItemNumberNotGiven as error:
+            set_message(self.error, s.CODE_NOT_GIVEN.format(code=error.item_code, next_code=error.next_code), "danger")
+            return
         except RepoError as error:
             set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
             return
@@ -556,7 +578,7 @@ class CheckRow(RichButton):
         lines = QVBoxLayout(texts)
         lines.setContentsMargins(0, 0, 0, 0)
         lines.setSpacing(2)
-        lines.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "itemTitle", wrap=True))
+        lines.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=s.item_label(loan)), "itemTitle", wrap=True))
         lines.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
         self.add(texts, 1)
         self.add(Chip(s.PAST_DATE, "danger"))
@@ -810,6 +832,168 @@ class GoLiveSection(QWidget):
             return
         self.refresh()
         set_message(self.saved, s.GO_LIVE_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
+
+
+class NumbersSection(QWidget):
+    """Item numbers (spec 3.11): each year's letter, and the next number for this year,
+    so at go-live the app carries on from the paper book. Both go in the change log."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(20)
+
+        letters = Card(s.LETTERS_TITLE, s.LETTERS_HINT)
+        letters.body.setSpacing(16)
+        self.table = FastTable([(heading, width, 0) for heading, width in zip(s.LETTERS_COLUMNS, (72, 72, 140))])
+        line, column = _column(420)
+        column.addWidget(self.table)
+        letters.body.addLayout(line)
+        form = QHBoxLayout()
+        form.setSpacing(16)
+        self.year_input = _text_box()
+        self.year_input.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,4}")))
+        self.year_input.setFixedWidth(110)
+        self.letter_input = _text_box()
+        self.letter_input.setMaxLength(1)
+        self.letter_input.setFixedWidth(90)
+        form.addLayout(field(s.LETTER_YEAR, self.year_input))
+        form.addLayout(field(s.LETTER_FIELD, self.letter_input))
+        self.letter_button = button(s.SAVE_LETTER, "primary")
+        self.letter_button.setProperty("variant", "tall")
+        form.addWidget(self.letter_button, 0, Qt.AlignmentFlag.AlignBottom)
+        form.addStretch()
+        letters.body.addLayout(form)
+        self.letter_error = message("", "danger")
+        self.letter_saved = message("", "success")
+        letters.body.addWidget(self.letter_error)
+        letters.body.addWidget(self.letter_saved)
+        layout.addWidget(letters)
+
+        self.next_card = Card(s.NEXT_TITLE.format(year=""), s.NEXT_HINT.format(letter="W"))
+        self.next_card.body.setSpacing(16)
+        self.next_note = label("", "secondary", wrap=True)
+        self.next_card.body.addWidget(self.next_note)
+        self.next_form = QWidget()
+        form = QHBoxLayout(self.next_form)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(16)
+        self.next_input = _text_box()
+        self.next_input.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,7}")))
+        self.next_input.setFixedWidth(160)
+        tabular(self.next_input)
+        form.addLayout(field(s.NEXT_FIELD, self.next_input))
+        self.next_button = button(s.SAVE_NEXT, "primary")
+        self.next_button.setProperty("variant", "tall")
+        form.addWidget(self.next_button, 0, Qt.AlignmentFlag.AlignBottom)
+        form.addStretch()
+        self.next_card.body.addWidget(self.next_form)
+        self.next_error = message("", "danger")
+        self.next_saved = message("", "success")
+        self.next_card.body.addWidget(self.next_error)
+        self.next_card.body.addWidget(self.next_saved)
+        layout.addWidget(self.next_card)
+        _messages(self.letter_error, self.letter_saved, self.next_error, self.next_saved)
+
+        self.letter_input.textEdited.connect(self._letter_edited)
+        self.year_input.textEdited.connect(lambda: _messages(self.letter_error, self.letter_saved))
+        self.next_input.textEdited.connect(lambda: _messages(self.next_error, self.next_saved))
+        self.letter_input.returnPressed.connect(self.save_letter)
+        self.letter_button.clicked.connect(self.save_letter)
+        self.next_input.returnPressed.connect(self.save_next)
+        self.next_button.clicked.connect(self.save_next)
+
+    def _letter_edited(self, text: str) -> None:
+        if text != text.upper():
+            self.letter_input.setText(text.upper())
+        _messages(self.letter_error, self.letter_saved)
+
+    def refresh(self) -> None:
+        repo = self.store.repo
+        series = repo.item_series()
+        self.table.set_rows([
+            Row([Text(str(one.year), "cellStrong"), Text(one.letter, "cellCode"),
+                 Text(item_code(one.letter, repo.next_item_number(one.year)))])
+            for one in series
+        ])
+        this_year = self.store.today().year
+        letter = repo.year_letter(this_year)
+        if not self.year_input.text():  # the year most likely to need a letter next
+            self.year_input.setText(str(this_year if letter is None else this_year + 1))
+        self.next_card.title.setText(s.NEXT_TITLE.format(year=this_year))
+        self.next_card.subtitle.setText(s.NEXT_HINT.format(letter=letter or "W"))
+        self.next_form.setVisible(letter is not None)
+        if letter is None:
+            self.next_note.setText(s.NEXT_NO_LETTER.format(year=this_year))
+            return
+        note = s.NEXT_NOW.format(code=item_code(letter, repo.next_item_number(this_year)))
+        highest = repo.highest_item_number(this_year)
+        if highest:
+            note += " " + s.NEXT_LAST.format(code=item_code(letter, highest))
+        self.next_note.setText(note)
+
+    def _lines_waiting(self, letter: str) -> bool:
+        """Tonight's list has numbers in this series: they may already be on the items."""
+        return any(series_number(line.item_code, letter) is not None for line in self.store.night_lines())
+
+    def save_letter(self) -> None:
+        _messages(self.letter_error, self.letter_saved)
+        year_text, letter = self.year_input.text().strip(), self.letter_input.text().strip()
+        year = int(year_text) if year_text else 0
+        if not 2000 <= year <= 2100:
+            set_message(self.letter_error, s.LETTER_YEAR_BAD, "danger")
+            self.year_input.setFocus()
+            return
+        if not letter.isascii() or not letter.isalpha():
+            set_message(self.letter_error, s.LETTER_BAD, "danger")
+            self.letter_input.setFocus()
+            return
+        old = self.store.repo.year_letter(year)
+        if old is not None and self._lines_waiting(old):
+            set_message(self.letter_error, s.LIST_HAS_NUMBERS.format(letter=old), "danger")
+            return
+        try:
+            self.store.set_year_letter(year, letter, s.NUMBERS_REASON)
+        except LetterTaken as error:
+            set_message(self.letter_error, s.LETTER_TAKEN.format(letter=error.letter, year=error.year), "danger")
+            return
+        except LetterInUse as error:
+            set_message(self.letter_error, s.LETTER_IN_USE.format(letter=error.letter, year=error.year), "danger")
+            return
+        except RepoError as error:
+            set_message(self.letter_error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.letter_input.clear()
+        self.year_input.clear()
+        self.refresh()
+        set_message(self.letter_saved, s.LETTER_SAVED, "success")
+
+    def save_next(self) -> None:
+        _messages(self.next_error, self.next_saved)
+        text = self.next_input.text().strip()
+        number = int(text) if text else 0
+        if number < 1:
+            set_message(self.next_error, s.NEXT_BAD, "danger")
+            self.next_input.setFocus()
+            return
+        year = self.store.today().year
+        letter = self.store.repo.year_letter(year)
+        if self._lines_waiting(letter):
+            set_message(self.next_error, s.LIST_HAS_NUMBERS.format(letter=letter), "danger")
+            return
+        try:
+            self.store.set_next_item_number(year, number, s.NUMBERS_REASON)
+        except NextNumberUsed as error:
+            set_message(self.next_error, s.NEXT_USED.format(code=error.item_code, lowest=error.lowest), "danger")
+            return
+        except RepoError as error:
+            set_message(self.next_error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.next_input.clear()
+        self.refresh()
+        set_message(self.next_saved, s.NEXT_SAVED, "success")
 
 
 class ShopSection(QWidget):
@@ -1136,13 +1320,14 @@ class AdminScreen(QWidget):
         self.forfeit = ForfeitSection(store)
         self.rates = RatesSection(store)
         self.go_live = GoLiveSection(store)
+        self.numbers = NumbersSection(store)
         self.password = PasswordSection(store)
         self.backup = BackupSection(store)
         self.shop = ShopSection(store)
         self.change_log = LogSection(store)
         self.sections: dict[str, QWidget] = {
             "edit": self.edit, "forfeit": self.forfeit, "rates": self.rates, "golive": self.go_live,
-            "password": self.password, "backup": self.backup, "shop": self.shop, "log": self.change_log,
+            "numbers": self.numbers, "password": self.password, "backup": self.backup, "shop": self.shop, "log": self.change_log,
         }
         # Only the chosen section is shown; hidden ones take no room, so the page
         # is only as tall as the section on screen.
@@ -1165,6 +1350,7 @@ class AdminScreen(QWidget):
         self.forfeit.count_changed.connect(self.menu["forfeit"].set_badge)
         store.loans_changed.connect(self._data_changed)
         store.day_changed.connect(self._data_changed)
+        store.item_numbers_changed.connect(self._data_changed)
         self.current = ""
         self.show_section("edit")
 

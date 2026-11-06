@@ -24,12 +24,14 @@ class Store(QObject):
     lost_changed = Signal()  # a lost-receipt case was opened or moved on
     day_changed = Signal()  # the PC clock passed midnight
     restored = Signal()  # every record was replaced from a backup
+    item_numbers_changed = Signal()  # Admin set a year's letter or the next number
 
     def __init__(self, repo: Repo, today: Callable[[], date] = date.today, db_path: Path | None = None):
         """`db_path`: the database file, for backups (None: no automatic backups)."""
         super().__init__()
         self.repo = repo
         self.db_path = db_path
+        self.night_lines: Callable[[], list[NewLoan]] = list  # tonight's unsaved list (Night entry sets this)
         self._today = today
         self._last_day = today()
         self.day_timer = QTimer(self)  # looks at the PC clock every 30 seconds
@@ -112,6 +114,18 @@ class Store(QObject):
         self.loans_changed.emit()
         return changed
 
+    def set_year_letter(self, year: int, letter: str, reason: str) -> bool:
+        """Admin: a year's letter for the item numbers (spec 3.11)."""
+        changed = self.repo.set_year_letter(year, letter, reason)
+        self.item_numbers_changed.emit()
+        return changed
+
+    def set_next_item_number(self, year: int, number: int, reason: str) -> bool:
+        """Admin: the next item number, to carry on from the paper book (spec 3.11)."""
+        changed = self.repo.set_next_item_number(year, number, reason)
+        self.item_numbers_changed.emit()
+        return changed
+
     def set_rates(self, rate_low: Decimal, rate_high: Decimal, threshold: int, reason: str) -> int:
         changed = self.repo.set_rates(rate_low, rate_high, threshold, reason)
         self.loans_changed.emit()  # Night entry's rate chip
@@ -176,10 +190,12 @@ class Store(QObject):
         """Copy the current records aside, then replace them with `source`.
         Returns the copy made first. Check the file with backup.check_backup before."""
         kept = self.repo.settings_kept_on_restore()
+        series = self.repo.item_series()
         before = backup.before_restore_copy(self.repo.conn, self.db_path, self.repo.now())
         backup.restore(self.repo.conn, source)
-        self.repo.after_restore(kept, source.name, reason)
+        self.repo.after_restore(kept, source.name, reason, series)
         self.restored.emit()
+        self.item_numbers_changed.emit()
         self.loans_changed.emit()
         self.jobs_changed.emit()
         self.lost_changed.emit()

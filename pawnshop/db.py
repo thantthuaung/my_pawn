@@ -287,6 +287,63 @@ def _v5_records_indexes_and_authorship(conn: sqlite3.Connection) -> None:
     )
 
 
+def highest_item_number(conn: sqlite3.Connection, letter: str) -> int:
+    """The highest number ever saved in a letter's series (spec 3.11): W-3456 → 3456, or
+    0 for none. From the loans' codes and the transactions' snapshots, so a number stays
+    used even if the boss later changes that loan's code."""
+    pattern = f"{letter}-[0-9]*"
+    rows = conn.execute(
+        "SELECT item_code FROM loans WHERE item_code GLOB ?"
+        " UNION SELECT snap_item_code FROM transactions WHERE snap_item_code GLOB ?",
+        (pattern, pattern),
+    )
+    numbers = (row[0][2:] for row in rows)
+    return max((int(number) for number in numbers if number.isdigit()), default=0)
+
+
+def _v6_item_numbers_and_types(conn: sqlite3.Connection) -> None:
+    # Night entry gives the item numbers: a yearly letter and a running number, W-1234
+    # (spec 3.11). Existing loans keep their codes, and any of those in a letter's
+    # series count as used. Each item has a type, kept with the transaction's snapshot.
+    # The new indexes let History's table count by item type, and search, from one index
+    # alone (pawnshop/records.py): a search with dates reads the dates' index, without
+    # them the names'. The name indexes' tail is not part of any sort order, so the type
+    # can join it. The other sort indexes stay exactly in their sort order.
+    types = "CHECK (%s IN ('normal', 'small_box', 'package'))"
+    conn.execute(f"ALTER TABLE loans ADD COLUMN item_type TEXT NOT NULL DEFAULT 'normal' {types % 'item_type'}")
+    conn.execute(
+        f"ALTER TABLE transactions ADD COLUMN snap_item_type TEXT NOT NULL DEFAULT 'normal' {types % 'snap_item_type'}"
+    )
+    conn.execute(
+        """
+        CREATE TABLE item_series (
+            year INTEGER PRIMARY KEY,
+            letter TEXT NOT NULL UNIQUE CHECK (length(letter) = 1 AND letter BETWEEN 'A' AND 'Z'),
+            next_number INTEGER NOT NULL DEFAULT 1 CHECK (next_number >= 1)
+        )
+        """
+    )
+    for year, letter in ((2024, "Z"), (2025, "B"), (2026, "W")):
+        conn.execute(
+            "INSERT INTO item_series (year, letter, next_number) VALUES (?, ?, ?)",
+            (year, letter, highest_item_number(conn, letter) + 1),
+        )
+    statements = [
+        "DROP INDEX idx_loans_name",
+        "CREATE INDEX idx_loans_name ON loans (customer_name, status, pawn_date, item_code, item_type)",
+        "CREATE INDEX idx_loans_item_type ON loans (item_type, status, pawn_date)",
+        "CREATE INDEX idx_loans_day_item_type ON loans (pawn_date, status, item_type, customer_name, item_code)",
+        "DROP INDEX idx_transactions_name",
+        "CREATE INDEX idx_transactions_name"
+        " ON transactions (snap_customer_name, type, business_date, snap_item_code, loan_id, snap_item_type)",
+        "CREATE INDEX idx_transactions_item_type ON transactions (snap_item_type, type, business_date)",
+        "CREATE INDEX idx_transactions_day_item_type"
+        " ON transactions (business_date, type, snap_item_type, snap_customer_name, snap_item_code, loan_id)",
+    ]
+    for statement in statements:
+        conn.execute(statement)
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -295,6 +352,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v3_transaction_snapshots,
     _v4_lost_receipt_cases,
     _v5_records_indexes_and_authorship,
+    _v6_item_numbers_and_types,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

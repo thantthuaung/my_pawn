@@ -129,17 +129,17 @@ def test_night_entry_with_the_keyboard_only(shop):
     start(shop)
     unlock_with_keys(shop, Qt.Key.Key_2)
     night = shop.night
-    assert focus(shop) is night.code_input
-    for text in ("B-16", "Daw Su Su", "89 Anawrahta Road", "500000"):
+    assert focus(shop) is night.name_input
+    for text in ("Daw Su Su", "89 Anawrahta Road", "500000"):
         type_text(shop, text)
         press(shop, Qt.Key.Key_Tab)
     type_text(shop, "Gold chain")
     press(shop, Qt.Key.Key_Return)  # adds the loan to tonight's list
-    assert [entry.item_code for entry in night.entries] == ["B-16"]
-    assert focus(shop) is night.code_input
+    assert [entry.item_code for entry in night.entries] == ["W-1"]
+    assert focus(shop) is night.name_input
     tab_to(shop, night.save_button)
     press(shop, Qt.Key.Key_Return)
-    assert [loan.item_code for loan in shop.repo.loans_pawned_on(TODAY)] == ["B-16"]
+    assert [loan.item_code for loan in shop.repo.loans_pawned_on(TODAY)] == ["W-1"]
 
 
 def test_reports_with_the_keyboard_only(shop):
@@ -161,7 +161,7 @@ def test_reports_with_the_keyboard_only(shop):
 
 
 def test_admin_forfeit_with_the_keyboard_only(shop):
-    old = shop.add_loan(date(2025, 10, 3), 120_000, code="B-07", name="Ko Min Thu")
+    old = shop.add_loan(date(2025, 10, 3), 120_000, code="K-07", name="Ko Min Thu")
     start(shop)
     unlock_with_keys(shop, Qt.Key.Key_4)
     admin = shop.window.admin

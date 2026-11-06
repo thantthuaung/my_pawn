@@ -112,7 +112,7 @@ The screen shows the reason in words, e.g. "Leftover 11 or more days count as a 
 
 - Collect current amount + rounded interest.
 - The loan becomes **Done**, with done date = today.
-- Show the item code very large so staff can fetch the item from its box.
+- Show the item code and type very large (`W-1234 · Small box`) so staff can fetch the item.
 - Staff keep the receipt. Nothing is written on paper, so staff can do this alone.
 
 ### 3.5 Renew
@@ -203,6 +203,28 @@ A customer who lost the paper receipt can't be served at the Counter. Staff open
 - **ID numbers on screens without a password** (the Counter and the Lost receipts tab) are partly hidden: the last number keeps only its last two digits, e.g. 12/KaMaYa(N)••••56. A case with proof has a "Show full ID" button that asks for the password; the full number then shows on that case until staff open another case or leave the tab. History (behind the password) shows it in full. The full number is always saved.
 - This replaces Admin's "Lost receipt" mark. Database migration 4 turns each loan marked lost into a closed case ("Marked lost in Admin") with its note and the time it was marked, and removes the two old columns. Nothing is blocked for those loans.
 
+### 3.11 Item numbers and item types
+
+Changed 7 Nov 2026. This replaces the old box codes that staff typed in, and the old rule that the codes of done or forfeited loans can be used again.
+
+**Item numbers**
+- An item number is a yearly letter and a running number: `W-1`, `W-2` … `W-1234`. Each year has its own letter (2024 Z, 2025 B, 2026 W; a letter belongs to one year only), and the number starts again at 1 every year.
+- Night entry gives the number by itself; staff can't type over it.
+- Numbers are continuous: no gaps, no repeats, and a saved number is never used again, whatever happens to the loan later.
+- The letter comes from the year of the entry's **pawn date**, not today's date. Lines for 31 December typed after midnight still get the old letter.
+- A number is fixed once its line is in tonight's list, because it may already be written on the item:
+  - Only the **last** line can be removed (so no gap can open).
+  - To fix an earlier line, edit it. It keeps its number, so its date must stay in the same year.
+  - Numbers in tonight's list count as given: the next number follows them. The database counter moves on when the list is saved.
+- A year with no letter can't give numbers. From 1 January, if the new year has no letter yet, a message box says "Set the letter for 2027 in Admin" when the app starts and when Night entry opens.
+- Loans already in the app keep their codes, and those codes count as used: a number already on a loan is skipped.
+- A restore from an older backup never takes the next number backwards: the items numbered since that backup still have their numbers on them.
+
+**Item types**
+- Each new item has a type: **Normal** (the default), **Small box** or **Package**. Loans from before this change are Normal.
+- All types share one number series. The type is a label shown with the code everywhere: `W-1234 · Small box`.
+- History and exports show the type as it was at the time, like the name and code.
+
 ## 4. Test cases (must pass in `tests/test_calc.py`)
 
 Rates:
@@ -272,7 +294,8 @@ Exact interest can need more than two decimal places (e.g. 2,000,001 × 2.5% = 5
 | Column | Notes |
 |---|---|
 | id | |
-| item_code | box code, uppercase text, e.g. `B-14` |
+| item_code | the item number, e.g. `W-1234` (3.11); uppercase text. Loans from before 3.11 keep their old codes |
+| item_type | `normal` / `small_box` / `package` (3.11) |
 | pawn_date | never changes |
 | original_amount | never changes |
 | customer_name | |
@@ -308,6 +331,7 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | new_amount | |
 | new_start_date | |
 | note | |
+| snap_customer_name, snap_address, snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount | the loan as it was at that moment |
 
 **write_jobs**: receipts waiting for the boss
 
@@ -365,11 +389,21 @@ A unique index allows a loan in one open case (`found` or `proof`) only.
 | come_back_on | for `opened` and `visit` |
 | loan_id | the case's loan at that moment |
 
+**item_series**: one row per year (3.11)
+
+| Column | Notes |
+|---|---|
+| year | |
+| letter | one capital A–Z; unique, so no letter is used for two years |
+| next_number | the next number to give for that year; moves on when Night entry is saved |
+
+Migration 6 starts it with 2024 Z, 2025 B and 2026 W. A number already on a loan's code counts as used.
+
 **settings**: key/value
 
 `rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to", set in Admin), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change.
 
-**Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone.
+**Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone. Migration 6 adds the item type: `(item_type, status, date)` and `(date, status, item_type, name, code)` indexes (the same for payments, with the snapshot's type and the loan), and the name indexes hold the type too. The counts and a search read one index alone: the dates' with dates, the names' for a search without dates, or else the item type's.
 
 Wrap every money action in a single database transaction. For example, a renewal updates the loan, inserts the transaction and inserts the write job all together, or not at all.
 
@@ -432,7 +466,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
   - The main button opens an inline confirm: "Collect {total} Ks from {name}?" with **Go back** and **Yes, money collected**. No pop-up dialogs.
 - **Lost receipts (3.10):** for a loan in an open case, a red box takes Collect's place (and Total to collect's, so it stays in view), with **Open case LR-12**. For a loan redeemed without the receipt, a red box takes "Nothing to collect"'s place.
 - **After saving**
-  - Redeem: "Fetch the item from box **B-14**" in very large text, plus a reminder to check the item against the description.
+  - Redeem: "Fetch the item **W-1234 · Small box**" in very large text, plus a reminder to check the item against the description.
   - Renew / Partial payment: "Put the receipt in the boss's tray: **No. {n}** in the list", the line the boss will write, and "Don't write on the receipt."
   - A **Next customer** button clears the screen.
 
@@ -441,7 +475,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 - A separate top-level window, read-only. If a second screen is connected (`QGuiApplication.screens()`), open it full screen on that screen. F11 toggles full screen. It can also be opened from a menu or button.
 - Dark background (#0F1828) with large white cards readable from a distance:
   - header: "Receipts to write" and a count pill ("3 waiting" / "All done")
-  - each card: big number, name (about 32px), box code, type chip, first line on the paper, and "Write this line" in very large text (about 50px)
+  - each card: big number, name (about 32px), item code and item type, type chip, first line on the paper, and "Write this line" in very large text (about 50px)
   - the newest card has a yellow border
 - Same data as the Counter strip. Update it instantly through a Qt signal when a job is created or given back (same process, no polling).
 - Empty state: "Nothing to write right now."
@@ -450,16 +484,21 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 
 - Form fields:
   - date on the receipt (defaults to today)
-  - item code (box)
+  - item number (3.11): shows the next number for the date's year, and can't be typed in. A year with no letter shows "Set the letter for 2027 in Admin" and **Add** is refused.
+  - item type: three buttons beside the number, Normal, Small box and Package, with Normal chosen by default (and again after each line)
   - name
   - address
   - amount
   - description and weight
 - The rate chip updates as the amount is typed.
-- **Tab** moves through the fields and **Enter** adds the loan to tonight's list. The cursor returns to the first useful field.
-- Validation: all fields are required and the amount must be > 0. An item code already used by an **active** loan is blocked with a clear message. Done and forfeited codes may be reused, because boxes get reused.
-- "Tonight's entries" table, with a remove button on each row, plus a count and total lent.
-- **Save n loans** writes them all in one database transaction. Each loan gets a `pawn` transaction.
+- **Tab** moves through the fields and **Enter** adds the loan to tonight's list. The cursor returns to the first useful field: the name.
+- After adding a line, its number and type show big ("Write on the item: **W-1234 · Small box**"), so staff can write it on the item.
+- Validation: all fields are required and the amount must be > 0.
+- "Tonight's entries" table, with a count and total lent:
+  - Only the last line has a remove button. **Delete** removes it too, and **Enter** does nothing on this list.
+  - Clicking a line, or choosing it and pressing **F2**, loads it into the form to edit it. It keeps its number, and its date must stay in the same year. **Save line** puts it back; **Cancel** leaves it as it was.
+- **Save n loans** writes them all in one database transaction. Each loan gets a `pawn` transaction. It checks each number is the next one in its series; if not, nothing is saved.
+- From 1 January, if the year has no letter yet, opening Night entry shows the message box (3.11).
 - Same-day redemptions are never entered.
 
 ### 6.5 Reports (🔒)
@@ -471,22 +510,28 @@ For a chosen date (default today):
   - Total collected
   - New loans entered (total and count)
 - Payments table:
-  - columns: Type, Customer, Item code, Interest, Rounding (+200 / −150 / –), Loan paid, Total
+  - columns: Type, Customer, Item code (with its type), Interest, Rounding (+200 / −150 / –), Loan paid, Total
   - a totals row
   - filter buttons All / Redeem / Renew / Partial, each with its count
 - Two lists: "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin.
 - **Export to Excel** for the day's report and the full loan list.
-- Every Excel export (here, History's diary and table) ends with the credit line: "Made with Pawn Shop Counter 1.0 by Thant Thu Aung (Teddy) · © 2026 Thant Thu Aung. All rights reserved." No export ever contains an ID card number.
+- Every Excel export (here, History's diary and table) shows the item type with the code in one cell, `W-1234 · Small box`, and ends with the credit line: "Made with Pawn Shop Counter 1.0 by Thant Thu Aung (Teddy) · © 2026 Thant Thu Aung. All rights reserved." No export ever contains an ID card number.
 
 ### 6.6 Admin (🔒)
 
 A left menu with these sections:
 - **Edit a loan:**
   - Search by name, address or item code.
-  - Edit any field, including status. Changed fields are highlighted.
+  - Edit any field, including status and item type. Changed fields are highlighted.
+  - An item code can't be changed to one another loan has (of any status), or to a number the series hasn't given yet.
   - A reason is required to save. Undo my edits.
   - Every changed field becomes one audit-log row.
 - **Forfeit items:** loans past the 1-year date, with checkboxes. "Mark n items as forfeited" sets the status, adds a `forfeit` transaction and logs it.
+- **Item numbers (3.11):**
+  - Yearly letters: a table of year, letter and next number, and a form to set a year's letter. A letter already used for another year is refused, and a year's letter can't change once a number has been given.
+  - The next number for the current year, so at go-live the app carries on from the paper book (book at W-3456 → next is W-3457). It can't be set to a number already used.
+  - Neither can change while tonight's list has lines in that series: their numbers may already be on the items.
+  - Both are logged in the change log.
 - **Rates:** the two rates and the threshold, plus a note: "New rates apply to new loans only." Shows the rounding rule as text. Logs changes.
 - **Password:** change it.
 - **Shop name:** the shop this copy is licensed to, shown in About. Logged.
@@ -509,10 +554,10 @@ The rules are in 3.10; the look follows `design/mockup/lost_receipts.html`.
 ### 6.8 History (🔒)
 
 Read-only: nothing here can change or delete a record. **Diary | Table** next to the title switches between the two views.
-- **Diary:** everything that happened on one day, in time order (payments and forfeits on their business day, Night entry saves, receipts given back, Admin changes and lost-receipt steps when they were done), with type buttons and a search; **All days** searches every day. Names, codes and first lines are as they were at the time. Clicking a row opens that loan's whole history. Export to Excel writes the day (or what All days found).
+- **Diary:** everything that happened on one day, in time order (payments and forfeits on their business day, Night entry saves, receipts given back, Admin changes and lost-receipt steps when they were done), with type buttons and a search; **All days** searches every day. Names, codes, item types and first lines are as they were at the time. Clicking a row opens that loan's whole history. Export to Excel writes the day (or what All days found).
 - **Table:** every record in one long table.
-  - **Loans | Payments**: every loan; or every pawn, redeem, renew, partial payment and forfeit (names and codes as they were then).
-  - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments (buttons with counts), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin).
+  - **Loans | Payments**: every loan; or every pawn, redeem, renew, partial payment and forfeit (names, codes and item types as they were then).
+  - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments, the **Item type** (each with buttons with counts), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin).
   - Clicking a column heading sorts by it (dates and amounts newest or largest first, text A to Z); a second click turns the order round. Ties go by status (or type), date, then id.
   - It must stay fast with millions of rows: the database filters and sorts, and the table reads 200 rows at a time, the next 200 when scrolled to the bottom, never all at once. Each page starts just after the last row of the one before (its sort values and id), so a page deep down costs the same as the first. Every sort order has an index (section 5); when many rows match, the list is read in its order and tested row by row, and when few match, they are found through an index first and then sorted.
   - Double-click (or Enter) on a row opens that loan's history, with **Back to the table**.
@@ -602,3 +647,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 9. New (24 Oct 2026): every list stays quick on a busy day. With 300 events, receipts, loans or changes, each list shows in under half a second (History's diary, the Counter's receipts and search results, the Boss screen, Night entry, Reports, Admin's Forfeit items and change log, Lost receipts). Tables are drawn as one widget rather than a widget for each cell; long lists of cards make 30 cards at once, and the next 30 as they are scrolled. `scripts/time_lists.py` prints each list's time; it is not part of the tests, so a slower PC never stops a build.
 10. New (25 Oct 2026): the start-up intro, the Axora brand animation, replaces the start-up screen; About shows the crystal A (6.9).
 11. Changed (3 Nov 2026): the intro no longer fades the Counter up at the end. It ends when the logo has blurred away (7.74 s) and the Counter is simply there (6.9).
+12. Changed (7 Nov 2026): Night entry gives the item numbers (a yearly letter and a running number) and each item has a type (3.11, 6.4). This replaces the box codes typed in by hand, and the reuse of codes of done or forfeited loans.

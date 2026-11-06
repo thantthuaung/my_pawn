@@ -33,7 +33,7 @@ from pawnshop.ui.counter import CounterScreen
 from pawnshop.ui.history import HistoryScreen
 from pawnshop.ui.lock import LockGate
 from pawnshop.ui.lost_receipts import LostReceiptsScreen
-from pawnshop.ui.night_entry import NightEntryScreen
+from pawnshop.ui.night_entry import NightEntryScreen, remind_year_letter
 from pawnshop.ui.reports import ReportsScreen
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label, set_prop
@@ -232,6 +232,10 @@ class MainWindow(QMainWindow):
         """Reports → "Mark them in Admin": Admin's Forfeit items, after the password."""
         self.admin.show_section("forfeit")
         self.show_tab(self.admin_gate)
+
+    def remind_year_letter(self) -> None:
+        """When the app starts, after the intro: a new year with no letter yet (spec 3.11)."""
+        remind_year_letter(self, self.store)
 
     def show_about(self) -> None:
         """The ⓘ button: the app, who made it and the shop it is licensed to."""

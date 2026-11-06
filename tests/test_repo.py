@@ -46,7 +46,7 @@ def add_loan(repo, pawn_date, amount, code="B-14", name="U Aung Kyaw"):
 
 
 def test_new_database_has_schema_and_default_settings(repo):
-    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 5
+    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 6
     settings = repo.rate_settings()
     assert (settings.rate_low, settings.rate_high, settings.threshold) == (D("3"), D("2.5"), 2_000_000)
     assert repo.partial_resets_forfeit()
@@ -171,11 +171,11 @@ def test_same_item_code_twice_in_one_batch_is_blocked(repo):
     assert repo.all_loans() == []
 
 
-def test_item_code_of_done_loan_can_be_reused(repo):
+def test_item_code_of_done_loan_is_never_used_again(repo):
     old = add_loan(repo, date(2026, 9, 10), 455_000, code="B-14")
     repo.redeem(old.id, today=TODAY, expected_total=482_500)
-    new = add_loan(repo, TODAY, 100_000, code="B-14")
-    assert repo.active_loan_with_item_code("b-14") == new
+    with pytest.raises(ItemCodeInUse):
+        add_loan(repo, TODAY, 100_000, code="B-14")
 
 
 # ============================================================== finding
@@ -643,7 +643,7 @@ def test_change_log_cannot_be_edited_or_deleted(repo):
 
 
 def test_forfeit_only_from_the_day_after_the_forfeit_date(repo):
-    loan = add_loan(repo, date(2025, 10, 21), 455_000)  # forfeit date 21 Oct 2026: today
+    loan = add_loan(repo, date(2025, 10, 21), 455_000, code="K-14")  # forfeit date 21 Oct 2026: today
     assert loan.forfeitable_from == date(2026, 10, 22)
     assert repo.loans_past_forfeit(TODAY) == []
     assert repo.loans_forfeit_soon(TODAY) == [loan]  # from tomorrow
@@ -662,11 +662,11 @@ def test_forfeit_only_from_the_day_after_the_forfeit_date(repo):
 
 def test_forfeit_soon_window(repo):
     """The next 30 days: loans that can be forfeited from tomorrow to 30 days from now."""
-    soon = add_loan(repo, date(2025, 11, 19), 100_000, code="B-01")  # forfeit 19 Nov, from 20 Nov: 30 days
-    add_loan(repo, date(2025, 11, 20), 100_000, code="B-02")  # forfeit 20 Nov, from 21 Nov: 31 days
-    add_loan(repo, date(2025, 10, 20), 100_000, code="B-03")  # forfeit yesterday: already past
+    soon = add_loan(repo, date(2025, 11, 19), 100_000, code="K-01")  # forfeit 19 Nov, from 20 Nov: 30 days
+    add_loan(repo, date(2025, 11, 20), 100_000, code="K-02")  # forfeit 20 Nov, from 21 Nov: 31 days
+    add_loan(repo, date(2025, 10, 20), 100_000, code="K-03")  # forfeit yesterday: already past
     assert repo.loans_forfeit_soon(TODAY) == [soon]
-    assert [loan.item_code for loan in repo.loans_past_forfeit(TODAY)] == ["B-03"]
+    assert [loan.item_code for loan in repo.loans_past_forfeit(TODAY)] == ["K-03"]
 
 
 def test_set_rates_logs_and_affects_new_loans_only(repo):

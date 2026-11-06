@@ -218,7 +218,7 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
     out.line([s.XL_NEW_LOANS], font=HEADING, fit=0)
     out.heading_row(s.XL_NEW_LOAN_COLUMNS)
     for loan in report.new_loans:
-        out.line([loan.item_code, loan.customer_name, loan.address, loan.description, loan.original_amount])
+        out.line([s.item_label(loan), loan.customer_name, loan.address, loan.description, loan.original_amount])
     if not report.new_loans:
         out.line([s.XL_NOTHING], font=GREY)
     out.gap()
@@ -228,7 +228,7 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
     out.heading_row(s.XL_FORFEIT_SOON_COLUMNS)
     for loan in report.forfeit_soon:
         days = (loan.forfeitable_from - report.today).days
-        out.line([loan.customer_name, loan.item_code, loan.current_amount, loan.forfeit_from_date,
+        out.line([loan.customer_name, s.item_label(loan), loan.current_amount, loan.forfeit_from_date,
                   loan.forfeit_date, loan.forfeitable_from, days], formats={6: "0"})
     if not report.forfeit_soon:
         out.line([s.XL_NOTHING], font=GREY)
@@ -238,7 +238,7 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
     out.heading_row(s.XL_PAST_FORFEIT_COLUMNS)
     for loan in report.past_forfeit:
         days = (report.today - loan.forfeit_date).days
-        out.line([loan.customer_name, loan.item_code, loan.current_amount, loan.forfeit_from_date,
+        out.line([loan.customer_name, s.item_label(loan), loan.current_amount, loan.forfeit_from_date,
                   loan.forfeit_date, days], formats={5: "0"})
     if not report.past_forfeit:
         out.line([s.XL_NOTHING], font=GREY)
@@ -258,7 +258,7 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
     months, months_format = _months(t.months_paid)
     out.line(
         [
-            s.TYPE_NAMES[t.type], payment.customer_name, payment.item_code, t.interest_exact,
+            s.TYPE_NAMES[t.type], payment.customer_name, s.item_label(payment), t.interest_exact,
             t.interest_collected, rounding, t.principal_paid, t.total_paid, months, rate,
             t.new_amount, t.new_start_date,
         ],
@@ -336,7 +336,7 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
             event.at if event.kind is not EventKind.PAWN else None,
             ("  " if event.kind is EventKind.PAWN else "") + s.EVENT_NAMES[event.kind],
             name,
-            snapshot.item_code if snapshot else None,
+            s.item_label(snapshot) if snapshot else None,
             address,
             snapshot.first_line_date if snapshot else None,
             snapshot.first_line_amount if snapshot else None,
@@ -374,7 +374,7 @@ def _loan_values(loan: Loan) -> tuple[list[object], dict[int, str]]:
     """One loan's row (XL_LOAN_COLUMNS), and the number formats that differ from the usual."""
     rate, rate_format = _rate(loan.current_rate)
     values = [
-        loan.item_code, loan.customer_name, loan.address, loan.description, loan.pawn_date,
+        s.item_label(loan), loan.customer_name, loan.address, loan.description, loan.pawn_date,
         loan.original_amount, loan.current_amount, rate, loan.current_start_date,
         loan.forfeit_date if loan.status is Status.ACTIVE else None,  # only active loans forfeit
         s.XL_STATUS[loan.status], loan.done_date,
@@ -392,7 +392,7 @@ def _payment_values(t: Transaction) -> tuple[list[object], dict[int, str]]:
     rate, rate_format = _rate(t.rate_used)
     values = [
         t.business_date, datetime.fromisoformat(t.created_at), s.TYPE_NAMES[t.type], snapshot.customer_name,
-        snapshot.item_code, snapshot.address, snapshot.first_line_date, snapshot.first_line_amount, months, rate,
+        s.item_label(snapshot), snapshot.address, snapshot.first_line_date, snapshot.first_line_amount, months, rate,
         t.interest_exact, t.interest_collected, rounding, (t.principal_paid or None) if money else None,
         t.total_paid, t.new_amount if t.type is TxType.PAWN else None,
         t.new_amount if t.type is TxType.PARTIAL else None,
@@ -405,8 +405,8 @@ def _payment_values(t: Transaction) -> tuple[list[object], dict[int, str]]:
 # ------------------------------------------------------------ History's Table view
 
 RECORD_WIDTHS = {  # Excel column widths: one sheet can have a million rows, so not measured
-    RecordList.LOANS: (11, 26, 34, 26, 12, 15, 15, 7, 13, 12, 10, 12, 10, 26),
-    RecordList.PAYMENTS: (12, 19, 16, 26, 11, 34, 13, 14, 8, 7, 13, 11, 10, 12, 14, 12, 12, 13, 30),
+    RecordList.LOANS: (20, 26, 34, 26, 12, 15, 15, 7, 13, 12, 10, 12, 10, 26),
+    RecordList.PAYMENTS: (12, 19, 16, 26, 20, 34, 13, 14, 8, 7, 13, 11, 10, 12, 14, 12, 12, 13, 30),
 }
 
 

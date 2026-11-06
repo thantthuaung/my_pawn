@@ -144,7 +144,7 @@ def _two_buttons(no: str, yes: str) -> tuple[QHBoxLayout, object, object]:
 def _loan_text(case: LostCase, loan: Loan | None) -> str:
     if loan is None:
         return s.CASE_NO_LOAN if case.is_open else s.CASE_NO_LOAN_CLOSED
-    return s.CASE_LOAN.format(code=loan.item_code, line=calc.paper_line(loan.pawn_date, loan.original_amount))
+    return s.CASE_LOAN.format(code=s.item_label(loan), line=calc.paper_line(loan.pawn_date, loan.original_amount))
 
 
 def _loan_now(loan: Loan, later_lines: tuple | list) -> str | None:
@@ -210,7 +210,7 @@ class MatchCard(QFrame):
         top.setSpacing(10)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code), "matchName", wrap=True))
+        texts.addWidget(label(s.NAME_AND_BOX.format(name=loan.customer_name, code=s.item_label(loan)), "matchName", wrap=True))
         texts.addWidget(label(loan.address, "matchAddress", wrap=True))
         top.addLayout(texts, 1)
         # Only an active loan, not in another open case, can be the one.
@@ -654,7 +654,7 @@ class LostReceiptsScreen(QWidget):
         if self.chosen_loan is None:
             self.save_hint.setText(s.SAVE_HINT_NONE)
         else:
-            code = self.store.repo.get_loan(self.chosen_loan).item_code
+            code = s.item_label(self.store.repo.get_loan(self.chosen_loan))
             self.save_hint.setText(s.SAVE_HINT_LINKED.format(code=code))
 
     def _date_problem(self, box: DateInput, caption: str, today: date) -> str | None:
@@ -1085,7 +1085,7 @@ class LostReceiptsScreen(QWidget):
         self.loan_box.setVisible(loan is not None)
         if loan is not None:
             later = repo.later_lines().get(loan.id, [])
-            self.loan_name.setText(s.NAME_AND_BOX.format(name=loan.customer_name, code=loan.item_code))
+            self.loan_name.setText(s.NAME_AND_BOX.format(name=loan.customer_name, code=s.item_label(loan)))
             self.loan_address.setText(loan.address)
             self.loan_first.setText(s.LOAN_FIRST.format(line=bold(calc.paper_line(loan.pawn_date, loan.original_amount))))
             now = _loan_now(loan, later)
@@ -1104,7 +1104,7 @@ class LostReceiptsScreen(QWidget):
         total = repo.get_transaction(case.transaction_id).total_paid if case.transaction_id else None
         id_number = s.IdNumber.FULL if self.id_shown else s.IdNumber.HIDDEN
         for step in repo.lost_steps(case.id):
-            code = repo.get_loan(step.loan_id).item_code if step.loan_id else None
+            code = s.item_label(repo.get_loan(step.loan_id)) if step.loan_id else None
             text = s.step_text(step, case, code, total, id_number)
             self.visits_layout.addWidget(_visit_item(s.stamp_day(step.at), text))
 
@@ -1220,7 +1220,7 @@ class LostReceiptsScreen(QWidget):
         today = self.store.today()
         quote = self.store.repo.quote_redeem(loan, today)
         owed = quote.owed
-        self.r_loan.set(s.LOAN_LINE.format(code=loan.item_code, amount=ks(loan.current_amount),
+        self.r_loan.set(s.LOAN_LINE.format(code=s.item_label(loan), amount=ks(loan.current_amount),
                                            rate=calc.format_rate(loan.current_rate)))
         self.r_from.set(fd(loan.current_start_date))
         self.r_passed.set(s.time_passed(owed))
@@ -1342,7 +1342,7 @@ class LostReceiptsScreen(QWidget):
         self.done_collected.setText(s.DONE_COLLECTED.format(
             total=ks(result.transaction.total_paid), name=self.case.customer_name, number=self.case.number,
         ))
-        self.done_code.setText(loan.item_code)
+        self.done_code.setText(s.item_label(loan))
         self.done_letter.setText(s.KEEP_LETTER.format(number=self.case.number))
         self._set_mode(DONE)
         self.case_scroll.verticalScrollBar().setValue(0)  # from the password box, down the page

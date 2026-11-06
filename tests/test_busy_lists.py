@@ -82,8 +82,11 @@ def test_night_entry_with_300_entries(busy):
     night.table.setFocus()
     busy.settle()
     night.table.set_current(0)
+    QTest.keyClick(night.table, Qt.Key.Key_Delete)  # only the last line can go
+    assert len(night.entries) == N
+    QTest.keyClick(night.table, Qt.Key.Key_End)
     QTest.keyClick(night.table, Qt.Key.Key_Delete)  # the keyboard's way to the row's ×
-    assert len(night.entries) == N - 1 and night.entries[0].item_code == "N-1"
+    assert len(night.entries) == N - 1 and night.entries[-1].item_code == f"N-{N - 2}"
 
 
 def test_reports_with_300_payments_and_300_loans_past_their_1_year_date(busy):

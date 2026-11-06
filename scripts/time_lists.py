@@ -235,7 +235,6 @@ class Timer:
 
         def add_one():
             night.date_input.set_value(TODAY)
-            night.code_input.setText(f"Z-{len(night.entries)}")
             night.name_input.setText("U Mya")
             night.address_input.setText("Pyay Road")
             night.amount_input.set_value(200_000)

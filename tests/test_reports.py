@@ -34,7 +34,7 @@ def mockup_day(shop):
     shop.add_loan(TODAY, 2_400_000, code="C-08", name="ဒေါ်နီနီဝင်း")
     shop.add_loan(date(2025, 11, 2), 250_000, code="A-05", name="Daw Khin Mar")
     shop.add_loan(date(2025, 11, 15), 700_000, code="C-11", name="U Soe Win")
-    shop.add_loan(date(2025, 10, 3), 120_000, code="B-07", name="Ko Min Thu")
+    shop.add_loan(date(2025, 10, 3), 120_000, code="K-07", name="Ko Min Thu")
     shop.add_loan(date(2025, 10, 19), 90_000, code="A-14", name="Daw Aye Aye")
 
 
@@ -63,7 +63,7 @@ def test_the_days_figures(shop):
     assert [p.item_code for p in report.of_type(TxType.REDEEM)] == ["B-14", "B-02"]
     assert report.new_loans_total == 3_350_000 and len(report.new_loans) == 3
     assert [loan.item_code for loan in report.forfeit_soon] == ["A-05", "C-11"]
-    assert [loan.item_code for loan in report.past_forfeit] == ["B-07", "A-14"]
+    assert [loan.item_code for loan in report.past_forfeit] == ["K-07", "A-14"]
 
 
 def test_another_day_has_its_own_payments_but_the_same_forfeit_lists(shop):
@@ -109,18 +109,18 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
         "All (4)", "Redeem (2)", "Renew (1)", "Partial (1)"
     ]
     assert table_rows(reports) == [
-        ["Redeem", "U Kyaw Min", "B-14", "27,500", "+200", "455,000", "482,500"],
-        ["Renew", "Daw Myint Myint", "A-09", "6,000", "−150", "–", "6,000"],
-        ["Partial payment", "U Aung Ko", "C-03", "22,500", "−180", "400,000", "422,500"],
-        ["Redeem", "Ma Thida", "B-02", "4,500", "–", "150,000", "154,500"],
+        ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "482,500"],
+        ["Renew", "Daw Myint Myint", "A-09 · Normal", "6,000", "−150", "–", "6,000"],
+        ["Partial payment", "U Aung Ko", "C-03 · Normal", "22,500", "−180", "400,000", "422,500"],
+        ["Redeem", "Ma Thida", "B-02 · Normal", "4,500", "–", "150,000", "154,500"],
         ["4 payments", "", "", "60,500", "−130", "1,005,000", "1,065,500"],
     ]
     soon = visible_texts(reports.soon_card)
     # Forfeited only from the day after the 1-year date (spec 10.5): 2 Nov 2026 -> 3 Nov, in 13 days.
-    assert "Daw Khin Mar · A-05" in soon and "In 13 days" in soon and "In 26 days" in soon
+    assert "Daw Khin Mar · A-05 · Normal" in soon and "In 13 days" in soon and "In 26 days" in soon
     assert "250,000 Ks · 1-year date 2 Nov 2026 · can be forfeited from 3 Nov 2026" in soon
     past = visible_texts(reports.past_card)
-    assert "Ko Min Thu · B-07" in past and "18 days past" in past and "2 days past" in past
+    assert "Ko Min Thu · K-07 · Normal" in past and "18 days past" in past and "2 days past" in past
     assert "120,000 Ks · 1-year date was 3 Oct 2026" in past
     assert not reports.forfeit_note.isVisible()
 
@@ -140,7 +140,7 @@ def test_filter_buttons_show_one_type_with_its_own_totals(shop):
     reports = open_reports(shop)
     reports.filters.buttons[TxType.REDEEM].click()
     rows = table_rows(reports)
-    assert [row[2] for row in rows[:-1]] == ["B-14", "B-02"]
+    assert [row[2] for row in rows[:-1]] == ["B-14 · Normal", "B-02 · Normal"]
     assert rows[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "637,000"]
     reports.filters.buttons[None].click()
     assert len(table_rows(reports)) == 5
@@ -187,7 +187,7 @@ def test_new_payments_show_straight_away(shop):
     shop.collect()  # redeem at the Counter
     reports = open_reports(shop)
     assert reports.total_tile.text().startswith("154,500 Ks")
-    assert table_rows(reports)[0][:3] == ["Redeem", "Ma Thida", "B-02"]
+    assert table_rows(reports)[0][:3] == ["Redeem", "Ma Thida", "B-02 · Normal"]
 
 
 def test_mark_them_in_admin_opens_admin(shop):
@@ -298,7 +298,7 @@ def test_excel_day_report(shop, tmp_path):
     assert find_row(sheet, "New loans entered")[1].value == 3_350_000
 
     redeem = find_row(sheet, "Redeem")  # U Kyaw Min, the first payment
-    assert [c.value for c in redeem[:8]] == ["Redeem", "U Kyaw Min", "B-14", 27_300, 27_500, 200, 455_000, 482_500]
+    assert [c.value for c in redeem[:8]] == ["Redeem", "U Kyaw Min", "B-14 · Normal", 27_300, 27_500, 200, 455_000, 482_500]
     assert redeem[5].number_format == '+#,##0;"−"#,##0;"–"'  # shows +200
     assert redeem[9].value == pytest.approx(0.03) and redeem[9].number_format == "0%"
     renew = find_row(sheet, "Renew")
@@ -327,12 +327,12 @@ def test_excel_all_loans(shop, tmp_path):
     assert len(rows) == 1 + len(shop.repo.all_loans()) == 12
     assert [row[4] for row in rows[1:]] == sorted(row[4] for row in rows[1:])  # by pawn date
     assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref == "A1:N12"  # the loans, not the credit
-    kyaw = find_row(sheet, "B-14")
+    kyaw = find_row(sheet, "B-14 · Normal")
     assert kyaw[10].value == "Done" and kyaw[11].value == datetime(2026, 10, 21)
     assert kyaw[9].value is None  # a done loan has no 1-year date
-    aung = find_row(sheet, "C-03")
+    aung = find_row(sheet, "C-03 · Normal")
     assert (aung[5].value, aung[6].value, aung[12].value) == (756_000, 356_000, "Yes")  # with the boss
-    big = find_row(sheet, "C-08")
+    big = find_row(sheet, "C-08 · Normal")
     assert big[7].value == pytest.approx(0.025) and big[7].number_format == "0.0%"
 
 

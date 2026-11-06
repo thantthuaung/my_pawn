@@ -13,7 +13,7 @@ from helpers import PASSWORD, TODAY
 from pawnshop import db, export
 from pawnshop import records as r
 from pawnshop.records import Filters, RecordList, Sort
-from pawnshop.repo import NewLoan, NewLostCase, Proof, Repo, Status, Told, TxType, transaction_from_row
+from pawnshop.repo import ItemType, NewLoan, NewLostCase, Proof, Repo, Status, Told, TxType, transaction_from_row
 from pawnshop.ui import strings as s
 
 LOANS, PAYMENTS = RecordList.LOANS, RecordList.PAYMENTS
@@ -109,11 +109,13 @@ def test_payments_are_found_by_the_name_then_and_now(repo):
 
 def test_counts_for_each_status_and_type_with_the_other_filters(repo):
     fill(repo)
-    assert r.counts(repo, LOANS, Filters()) == {Status.ACTIVE: 40, Status.DONE: 20, Status.FORFEITED: 2}
+    assert r.counts(repo, LOANS, Filters()).by_choice() == {Status.ACTIVE: 40, Status.DONE: 20, Status.FORFEITED: 2}
     payments = r.counts(repo, PAYMENTS, Filters(choice=TxType.RENEW))  # the type chosen does not matter
-    assert payments == {TxType.PAWN: 62, TxType.RENEW: 10, TxType.PARTIAL: 0, TxType.REDEEM: 20, TxType.FORFEIT: 2}
-    assert r.total(payments, None) == 94 and r.total(payments, TxType.RENEW) == 10
-    assert r.counts(repo, LOANS, Filters(text="F-"))[Status.FORFEITED] == 2
+    assert payments.by_choice() == {
+        TxType.PAWN: 62, TxType.RENEW: 10, TxType.PARTIAL: 0, TxType.REDEEM: 20, TxType.FORFEIT: 2,
+    }
+    assert payments.total() == 94 and payments.total(TxType.RENEW) == 10
+    assert r.counts(repo, LOANS, Filters(text="F-")).by_choice()[Status.FORFEITED] == 2
 
 
 def plan(repo, sql, params):
@@ -134,8 +136,11 @@ def test_every_order_and_filter_reads_an_index_never_the_whole_table(repo, which
     fill(repo)
     choice = Status.ACTIVE if which is LOANS else TxType.REDEEM
     month = (date(2026, 9, 1), date(2026, 9, 30))
+    small = ItemType.SMALL_BOX
     filters = [Filters(), Filters(*month), Filters(choice=choice), Filters(text="mya"),
-               Filters(*month, choice=choice, text="mya")]
+               Filters(*month, choice=choice, text="mya"), Filters(item_type=small),
+               Filters(*month, item_type=small), Filters(choice=choice, item_type=small),
+               Filters(*month, choice=choice, text="mya", item_type=small)]
     for column in range(len(r.COLUMNS[which])):
         for descending in (False, True):
             sort = Sort(column, descending)
@@ -150,6 +155,28 @@ def test_every_order_and_filter_reads_an_index_never_the_whole_table(repo, which
     for f in filters:
         steps = plan(repo, *r.counts_query(which, f))
         assert any("COVERING INDEX" in step for step in steps) and not whole_table_read(steps, which), (f, steps)
+
+
+@pytest.mark.parametrize("which", list(RecordList))
+def test_a_search_reads_one_index_alone_whatever_else_is_chosen(repo, which):
+    """Left to itself, SQLite takes the index of the status or item type and fetches each
+    of those rows to test the name: 30 s with 4 million payments instead of a few."""
+    fill(repo)
+    choice = Status.ACTIVE if which is LOANS else TxType.REDEEM
+    names = "idx_loans_name" if which is LOANS else "idx_transactions_name"
+    days = "idx_loans_day_item_type" if which is LOANS else "idx_transactions_day_item_type"
+    month = (date(2026, 9, 1), date(2026, 9, 30))
+    small = ItemType.SMALL_BOX
+    for extra in ({}, {"choice": choice}, {"item_type": small}, {"choice": choice, "item_type": small}):
+        for dates, index in (((), names), (month, days)):
+            f = Filters(*dates, text="mya", **extra)
+            read_first = " ".join(plan(repo, *r.page_query(which, f, r.NEWEST_FIRST, None, 200, False)))
+            counted = " ".join(plan(repo, *r.counts_query(which, f)))
+            assert f"COVERING INDEX {index}" in read_first, (f, read_first)
+            assert f"COVERING INDEX {index}" in counted, (f, counted)
+            # What the search finds doesn't depend on the way it is read.
+            found = {row.record.id for row in r.page(repo, which, f, r.NEWEST_FIRST, ordered=False)}
+            assert found == {row.record.id for row in r.page(repo, which, f, r.NEWEST_FIRST, ordered=True)}
 
 
 def test_how_a_list_is_read_depends_on_how_many_rows_match(repo):

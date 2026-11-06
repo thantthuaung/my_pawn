@@ -59,20 +59,24 @@ venv\Scripts\python scripts\time_lists.py
   Close the app and open it again, then click during the intro: the Counter
   shows at once. The bottom-right corner of the intro says V1.0.
 - [ ] **Screen size:** on the Counter, type the date 15 days ago and `500,000`,
-  then Search. Three customer cards appear. Click B-06: the search, all three
-  cards, **Total to collect** and the **Collect** button fit without scrolling.
-- [ ] **Burmese names:** B-06's name ဒေါ်နီနီဝင်း shows as Burmese letters, not
+  then Search. Three customer cards appear. Click W-6's customer, ဒေါ်နီနီဝင်း:
+  the search, all three cards, **Total to collect** and the **Collect** button fit without scrolling.
+- [ ] **Burmese names:** the name ဒေါ်နီနီဝင်း shows as Burmese letters, not
   boxes or `?`.
 - [ ] **Boss screen:** it opens full screen on the second monitor, and the
-  keyboard stays on the Counter. Renew B-06 for 1 month: its receipt shows on
+  keyboard stays on the Counter. Renew W-6 for 1 month: its receipt shows on
   the Boss screen at once, Burmese name included. F11 there switches full
   screen off and on.
 - [ ] **Excel export:** Reports → **Export to Excel** → **Open it**. It opens in
-  Excel, and B-06's renewal is there with its Burmese name. Do the same in History,
+  Excel, and W-6's renewal is there with its Burmese name. Do the same in History,
   and in History → **Table** → Payments.
 - [ ] **About:** the ⓘ button shows the crystal A and "Licensed to: Sample Pawn Shop". Right-click
   `C:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
   version 1.0, Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.
+- [ ] **Item numbers:** Night entry (password `1234`) shows the next number, and
+  it can't be typed over. Add a line with **Small box** chosen: its number shows
+  big, with "Small box". Add another, then click the first line, change the name
+  and press **Save line**: it keeps its number. Only the last line has an ×.
 - [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A
   new `.db` file is on the drive.
 - [ ] Close the app with its **X** (not by closing Command Prompt). A new file
@@ -90,6 +94,9 @@ venv\Scripts\python scripts\time_lists.py
   Admin → Go-live date → today → **Save go-live date**. Check it: on the
   Counter, search yesterday's date with any amount. It says *"This receipt is
   from before the app started… Use the paper book."*
+- [ ] **Item numbers**, the same day: Admin → Item numbers → **Next number for
+  2026**. If the paper book is at W-3456, type 3457 and press **Save next
+  number**. Night entry now shows W-3457.
 - [ ] Admin → Backup → **Back up now** to the USB drive (it remembers the folder).
 
 ## If something goes wrong

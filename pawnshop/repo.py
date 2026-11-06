@@ -11,6 +11,7 @@ No Qt here. The screens wrap this and send the Qt signals.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -20,7 +21,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from pawnshop import calc
-from pawnshop.db import transaction
+from pawnshop.db import highest_item_number, transaction
 
 SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
 GO_LIVE = "go_live_date"  # the first day the shop used the app (spec 10.6)
@@ -47,6 +48,14 @@ class TxType(StrEnum):
     PARTIAL = "partial"
     REDEEM = "redeem"
     FORFEIT = "forfeit"
+
+
+class ItemType(StrEnum):
+    """What kind of item it is (spec 3.11): a label shown with the item code."""
+
+    NORMAL = "normal"
+    SMALL_BOX = "small_box"
+    PACKAGE = "package"
 
 
 class CaseStatus(StrEnum):
@@ -101,9 +110,64 @@ class QuoteChanged(RepoError):
 
 
 class ItemCodeInUse(RepoError):
+    """A saved item code is never used again (spec 3.11)."""
+
     def __init__(self, item_code: str):
-        super().__init__(f"item code {item_code} is already used by an active loan")
+        super().__init__(f"item code {item_code} is already used by another loan")
         self.item_code = item_code
+
+
+class NoYearLetter(RepoError):
+    """The year has no letter yet, so it can't give item numbers (spec 3.11)."""
+
+    def __init__(self, year: int):
+        super().__init__(f"{year} has no letter yet")
+        self.year = year
+
+
+class ItemNumberOutOfOrder(RepoError):
+    """Numbers are continuous: this one is not the next (spec 3.11)."""
+
+    def __init__(self, item_code: str, expected: str):
+        super().__init__(f"{item_code} is not the next number; the next is {expected}")
+        self.item_code = item_code
+        self.expected = expected
+
+
+class ItemNumberNotGiven(RepoError):
+    """Admin: a code in a year's series that the series hasn't reached yet."""
+
+    def __init__(self, item_code: str, next_code: str):
+        super().__init__(f"{item_code} hasn't been given yet; the next number is {next_code}")
+        self.item_code = item_code
+        self.next_code = next_code
+
+
+class LetterTaken(RepoError):
+    """A letter belongs to one year only."""
+
+    def __init__(self, letter: str, year: int):
+        super().__init__(f"{letter} is already the letter for {year}")
+        self.letter = letter
+        self.year = year
+
+
+class LetterInUse(RepoError):
+    """A year's letter can't change once a number has been saved with it."""
+
+    def __init__(self, letter: str, year: int):
+        super().__init__(f"{letter} has been used for {year}, so it can't change")
+        self.letter = letter
+        self.year = year
+
+
+class NextNumberUsed(RepoError):
+    """The next number can't be one already used."""
+
+    def __init__(self, item_code: str, lowest: str):
+        super().__init__(f"{item_code} is already used; the next number must be {lowest} or higher")
+        self.item_code = item_code
+        self.lowest = lowest
 
 
 class InvalidInput(RepoError):
@@ -154,12 +218,34 @@ class NewLoan:
     address: str
     original_amount: int
     description: str
+    item_type: ItemType = ItemType.NORMAL
+
+
+@dataclass(frozen=True)
+class ItemSeries:
+    """One year's item numbers (spec 3.11): its letter and the next number to give."""
+
+    year: int
+    letter: str
+    next_number: int
+
+
+def item_code(letter: str, number: int) -> str:
+    """W-1234"""
+    return f"{letter}-{number}"
+
+
+def series_number(code: str, letter: str) -> int | None:
+    """The number in a code of this letter's series (W-1234 → 1234), or None if it isn't one."""
+    match = re.fullmatch(rf"{letter}-(\d+)", code)
+    return int(match[1]) if match else None
 
 
 @dataclass(frozen=True)
 class Loan:
     id: int
     item_code: str
+    item_type: ItemType
     pawn_date: date
     original_amount: int
     customer_name: str
@@ -210,6 +296,7 @@ class Snapshot:
     item_code: str
     first_line_date: date  # the first line on the receipt: pawn date
     first_line_amount: int  # ... and original amount
+    item_type: ItemType = ItemType.NORMAL
 
 
 @dataclass(frozen=True)
@@ -258,6 +345,7 @@ class WriteJob:
     type: TxType  # renew or partial
     customer_name: str
     item_code: str
+    item_type: ItemType
     first_line_date: date  # the first line on the paper: pawn date
     first_line_amount: int  # ... and original amount
 
@@ -284,6 +372,7 @@ class Payment:
     transaction: Transaction
     customer_name: str
     item_code: str
+    item_type: ItemType
 
 
 @dataclass(frozen=True)
@@ -292,6 +381,7 @@ class AuditEntry:
     at: str
     loan_id: int | None
     item_code: str | None
+    item_type: ItemType | None
     customer_name: str | None
     what: str
     old_value: str | None
@@ -404,6 +494,13 @@ def _code(field: str, value: object) -> str:
     return _text(field, value).upper()
 
 
+def _item_type(field: str, value: object) -> str:
+    try:
+        return ItemType(value).value
+    except ValueError:
+        raise InvalidInput(f"{field} must be one of {', '.join(ItemType)}") from None
+
+
 def _optional_text(field: str, value: object) -> str | None:
     if value is None:
         return None
@@ -444,6 +541,7 @@ def _status(field: str, value: object) -> str:
 # Every loan column that can be written, with its converter.
 _LOAN_FIELDS: dict[str, Callable[[str, object], object]] = {
     "item_code": _code,
+    "item_type": _item_type,
     "pawn_date": _date,
     "original_amount": _kyat,
     "customer_name": _text,
@@ -493,7 +591,7 @@ LOAN_FIELDS = """
 LOAN_SELECT = f"SELECT {LOAN_FIELDS} FROM loans"
 
 _JOB_SELECT = """
-    SELECT w.*, t.type, l.customer_name, l.item_code, l.pawn_date, l.original_amount
+    SELECT w.*, t.type, l.customer_name, l.item_code, l.item_type, l.pawn_date, l.original_amount
     FROM write_jobs w
     JOIN transactions t ON t.id = w.transaction_id
     JOIN loans l ON l.id = w.loan_id
@@ -504,6 +602,7 @@ def loan_from_row(row: sqlite3.Row) -> Loan:
     return Loan(
         id=row["id"],
         item_code=row["item_code"],
+        item_type=ItemType(row["item_type"]),
         pawn_date=date.fromisoformat(row["pawn_date"]),
         original_amount=row["original_amount"],
         customer_name=row["customer_name"],
@@ -590,6 +689,7 @@ def transaction_from_row(row: sqlite3.Row) -> Transaction:
             customer_name=row["snap_customer_name"],
             address=row["snap_address"],
             item_code=row["snap_item_code"],
+            item_type=ItemType(row["snap_item_type"]),
             first_line_date=date.fromisoformat(row["snap_first_line_date"]),
             first_line_amount=row["snap_first_line_amount"],
         ),
@@ -611,6 +711,7 @@ def _write_job(row: sqlite3.Row) -> WriteJob:
         type=TxType(row["type"]),
         customer_name=row["customer_name"],
         item_code=row["item_code"],
+        item_type=ItemType(row["item_type"]),
         first_line_date=date.fromisoformat(row["pawn_date"]),
         first_line_amount=row["original_amount"],
     )
@@ -708,14 +809,24 @@ class Repo:
     def settings_kept_on_restore(self) -> dict[str, str | None]:
         return {key: self.get_setting(key) for key in KEPT_ON_RESTORE}
 
-    def after_restore(self, kept: dict[str, str | None], source: str, reason: str) -> None:
-        """Put back this computer's settings (settings_kept_on_restore) and log the restore."""
+    def after_restore(
+        self, kept: dict[str, str | None], source: str, reason: str, series: Iterable[ItemSeries] = ()
+    ) -> None:
+        """Put back this computer's settings (settings_kept_on_restore) and log the restore.
+        `series`: the item numbers from before it. They never go backwards, because the
+        items numbered since the backup still have their numbers on them (spec 3.11)."""
         with transaction(self.conn):
             for key, value in kept.items():
                 if value is None:
                     self.conn.execute("DELETE FROM settings WHERE key = ?", (key,))
                 else:
                     self._put_setting(key, value)
+            for old in series:
+                now = self._series(old.year)
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO item_series (year, letter, next_number) VALUES (?, ?, ?)",
+                    (old.year, old.letter, max(old.next_number, now.next_number if now else 1)),
+                )
             self._audit(None, "restore", None, source, reason)
 
     # ------------------------------------------------------------ go-live
@@ -740,6 +851,120 @@ class Repo:
             if earliest is not None and day > earliest:
                 raise InvalidInput(f"the app already has a loan from {earliest}")
             return self._put_setting_logged(GO_LIVE, day.isoformat(), reason)
+
+    # ------------------------------------------------------------ item numbers (spec 3.11)
+
+    def item_series(self) -> list[ItemSeries]:
+        """Every year with a letter, newest first."""
+        rows = self.conn.execute("SELECT year, letter, next_number FROM item_series ORDER BY year DESC")
+        return [ItemSeries(row["year"], row["letter"], row["next_number"]) for row in rows]
+
+    def _series(self, year: int) -> ItemSeries | None:
+        row = self.conn.execute(
+            "SELECT year, letter, next_number FROM item_series WHERE year = ?", (year,)
+        ).fetchone()
+        return ItemSeries(row["year"], row["letter"], row["next_number"]) if row else None
+
+    def year_letter(self, year: int) -> str | None:
+        series = self._series(year)
+        return series.letter if series else None
+
+    def item_code_used(self, code: str, other_than_loan: int = 0) -> bool:
+        """A loan has this code, or had it when it was saved: a saved number is never
+        used again, even if that loan's code was changed later."""
+        return self.conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM loans WHERE item_code = ? AND id != ?)"
+            " OR EXISTS (SELECT 1 FROM transactions WHERE snap_item_code = ? AND loan_id != ?)",
+            (code, other_than_loan, code, other_than_loan),
+        ).fetchone()[0] == 1
+
+    def next_item_number(self, year: int, after: int = 0) -> int:
+        """The next number to give in `year`'s series: the first free one past `after`
+        (the last one in tonight's list). A number already on a loan is skipped."""
+        series = self._require_series(year)
+        number = max(series.next_number, after + 1)
+        while self.item_code_used(item_code(series.letter, number)):
+            number += 1
+        return number
+
+    def next_item_code(self, year: int) -> str:
+        return item_code(self._require_series(year).letter, self.next_item_number(year))
+
+    def _require_series(self, year: int) -> ItemSeries:
+        series = self._series(year)
+        if series is None:
+            raise NoYearLetter(year)
+        return series
+
+    def highest_item_number(self, year: int) -> int:
+        """The highest number saved in `year`'s series, or 0 for none."""
+        return highest_item_number(self.conn, self._require_series(year).letter)
+
+    def set_year_letter(self, year: int, letter: str, reason: str) -> bool:
+        """Set a year's letter in Admin, logged. One letter, A to Z, for one year only; it
+        can't change once a number has been saved with it. False if it did not change."""
+        letter = letter.strip().upper() if isinstance(letter, str) else ""
+        if not re.fullmatch(r"[A-Z]", letter):
+            raise InvalidInput("a year's letter is one letter, A to Z")
+        if isinstance(year, bool) or not isinstance(year, int) or not 2000 <= year <= 2100:
+            raise InvalidInput("type the year, e.g. 2027")
+        with transaction(self.conn):
+            old = self._series(year)
+            if old is not None and old.letter == letter:
+                return False
+            taken = self.conn.execute("SELECT year FROM item_series WHERE letter = ?", (letter,)).fetchone()
+            if taken is not None:
+                raise LetterTaken(letter, taken["year"])
+            if old is not None and highest_item_number(self.conn, old.letter) > 0:
+                raise LetterInUse(old.letter, year)
+            self.conn.execute(
+                "INSERT OR REPLACE INTO item_series (year, letter, next_number) VALUES (?, ?, ?)",
+                (year, letter, max(old.next_number if old else 1, highest_item_number(self.conn, letter) + 1)),
+            )
+            self._audit(None, "year_letter", f"{year}: {old.letter}" if old else None, f"{year}: {letter}", reason)
+        return True
+
+    def set_next_item_number(self, year: int, number: int, reason: str) -> bool:
+        """Set the next number in Admin, logged, so the app carries on from the paper book.
+        It can't be one already used. False if it did not change."""
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise InvalidInput("the next number must be a whole number, 1 or more")
+        with transaction(self.conn):
+            series = self._require_series(year)
+            highest = highest_item_number(self.conn, series.letter)
+            if number <= highest:
+                raise NextNumberUsed(item_code(series.letter, number), item_code(series.letter, highest + 1))
+            if number == series.next_number:
+                return False
+            self.conn.execute("UPDATE item_series SET next_number = ? WHERE year = ?", (number, year))
+            self._audit(
+                None, "next_item_number", item_code(series.letter, series.next_number),
+                item_code(series.letter, number), reason,
+            )
+        return True
+
+    def _take_item_number(self, code: str, pawn_date: str) -> None:
+        """Night entry's numbers are saved in order: a code in the series of its year must
+        be the next one, and the series moves on. Any code used before is refused."""
+        if self.item_code_used(code):
+            raise ItemCodeInUse(code)
+        year = date.fromisoformat(pawn_date).year
+        series = self._series(year)
+        number = series_number(code, series.letter) if series else None
+        if number is None:  # not a number of its year: a code kept from before (spec 3.11)
+            return
+        expected = self.next_item_number(year)
+        if number != expected:
+            raise ItemNumberOutOfOrder(code, item_code(series.letter, expected))
+        self.conn.execute("UPDATE item_series SET next_number = ? WHERE year = ?", (number + 1, year))
+
+    def _check_code_given(self, code: str) -> None:
+        """Admin: a code in a series must be one the series has already passed, or the
+        series would give it again later."""
+        for series in self.item_series():
+            number = series_number(code, series.letter)
+            if number is not None and number >= series.next_number:
+                raise ItemNumberNotGiven(code, item_code(series.letter, self.next_item_number(series.year)))
 
     # ------------------------------------------------------------ about
 
@@ -824,10 +1049,6 @@ class Repo:
             order="loans.id DESC",
         )
 
-    def active_loan_with_item_code(self, item_code: str) -> Loan | None:
-        loans = self._loans("item_code = ? AND status = 'active'", (clean_text(item_code).upper(),))
-        return loans[0] if loans else None
-
     def active_loans(self) -> list[Loan]:
         return self._loans("status = 'active'")
 
@@ -875,14 +1096,17 @@ class Repo:
         """Redeem, renew and partial payments on one business day."""
         rows = self.conn.execute(
             """
-            SELECT t.*, l.customer_name, l.item_code
+            SELECT t.*, l.customer_name, l.item_code, l.item_type
             FROM transactions t JOIN loans l ON l.id = t.loan_id
             WHERE t.business_date = ? AND t.type IN ('redeem', 'renew', 'partial')
             ORDER BY t.id
             """,
             (day.isoformat(),),
         )
-        return [Payment(transaction_from_row(r), r["customer_name"], r["item_code"]) for r in rows]
+        return [
+            Payment(transaction_from_row(r), r["customer_name"], r["item_code"], ItemType(r["item_type"]))
+            for r in rows
+        ]
 
     def receipt_lines(self, loan_id: int) -> list[ReceiptLine]:
         """Every line that should be on the paper receipt, oldest first."""
@@ -924,6 +1148,7 @@ class Repo:
                 {
                     "pawn_date": n.pawn_date,
                     "item_code": n.item_code,
+                    "item_type": n.item_type,
                     "customer_name": n.customer_name,
                     "address": n.address,
                     "original_amount": n.original_amount,
@@ -945,15 +1170,14 @@ class Repo:
         with transaction(self.conn):
             settings = self.rate_settings()
             for loan in cleaned:
-                if self.active_loan_with_item_code(loan["item_code"]):
-                    raise ItemCodeInUse(loan["item_code"])
+                self._take_item_number(loan["item_code"], loan["pawn_date"])
                 rate = calc.pick_rate(loan["original_amount"], settings)
                 cur = self.conn.execute(
                     """
-                    INSERT INTO loans (item_code, pawn_date, original_amount, customer_name,
+                    INSERT INTO loans (item_code, item_type, pawn_date, original_amount, customer_name,
                         address, description, current_amount, current_rate,
                         current_start_date, forfeit_from_date, status, created_at, updated_at)
-                    VALUES (:item_code, :pawn_date, :original_amount, :customer_name,
+                    VALUES (:item_code, :item_type, :pawn_date, :original_amount, :customer_name,
                         :address, :description, :original_amount, :rate,
                         :pawn_date, :pawn_date, 'active', :stamp, :stamp)
                     """,
@@ -1145,7 +1369,7 @@ class Repo:
             # Saved so that exact + difference always equals collected.
             diff_x100 = collected * 100 - exact_x100
         loan = self.conn.execute(  # the snapshot: the loan as it is now, before this changes it
-            "SELECT customer_name, address, item_code, pawn_date, original_amount FROM loans WHERE id = ?",
+            "SELECT customer_name, address, item_code, item_type, pawn_date, original_amount FROM loans WHERE id = ?",
             (loan_id,),
         ).fetchone()
         cur = self.conn.execute(
@@ -1154,8 +1378,8 @@ class Repo:
                 months_owed, months_paid, rate_used, interest_exact_x100,
                 interest_collected, rounding_diff_x100, principal_paid, total_paid,
                 new_amount, new_start_date, note, snap_customer_name, snap_address,
-                snap_item_code, snap_first_line_date, snap_first_line_amount)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 loan_id,
@@ -1289,6 +1513,10 @@ class Repo:
                 self._check_after_go_live(changed.get("item_code", row["item_code"]), changed["pawn_date"])
             code = changed.get("item_code", row["item_code"])
             status = changed.get("status", row["status"])
+            if "item_code" in changed:
+                if self.item_code_used(code, other_than_loan=loan_id):
+                    raise ItemCodeInUse(code)
+                self._check_code_given(code)
             if status == Status.ACTIVE and ("item_code" in changed or "status" in changed):
                 other = self.conn.execute(
                     "SELECT 1 FROM loans WHERE item_code = ? AND status = 'active' AND id != ?",
@@ -1496,7 +1724,7 @@ class Repo:
         """The change log, newest first."""
         rows = self.conn.execute(
             """
-            SELECT a.*, l.item_code, l.customer_name
+            SELECT a.*, l.item_code, l.item_type, l.customer_name
             FROM audit_log a LEFT JOIN loans l ON l.id = a.loan_id
             ORDER BY a.id DESC
             """
@@ -1507,6 +1735,7 @@ class Repo:
                 at=r["at"],
                 loan_id=r["loan_id"],
                 item_code=r["item_code"],
+                item_type=ItemType(r["item_type"]) if r["item_type"] else None,
                 customer_name=r["customer_name"],
                 what=r["what"],
                 old_value=r["old_value"],

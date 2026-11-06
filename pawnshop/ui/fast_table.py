@@ -107,7 +107,7 @@ class Row:
     data: object = None  # what the row is about, e.g. a History event
     clickable: bool = False
     foot: bool = False  # the totals row at the bottom (Reports)
-    end_tip: str = ""  # the end button's name (Night entry: "Remove B-14, U Mya")
+    end_tip: str = ""  # the end button's name (Night entry: "Remove W-14, U Mya")
     docs: dict[int, QTextDocument] = field(default_factory=dict, repr=False)  # its Rich cells, laid out
 
 
@@ -147,6 +147,7 @@ class FastTable(QWidget):
         every row for its end button (Night entry's ×)."""
         super().__init__()
         self.columns, self.right, self.end_width = list(columns), set(right), end_width
+        self.open_keys = (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)  # what opens the chosen row
         self.rows: list[Row] = []
         self._layout_width = -1
         self._xs: list[tuple[int, int]] = []  # each column's left and width
@@ -607,7 +608,7 @@ class FastTable(QWidget):
         elif key in (Qt.Key.Key_Right, Qt.Key.Key_Left) and len(links) > 1:
             self._current_link = (self._current_link + (1 if key == Qt.Key.Key_Right else -1)) % len(links)
             self.update()
-        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+        elif key in self.open_keys:
             # Opens a row or a link; never the end button (Night entry's × removes an entry).
             if row.clickable:
                 self.clicked.emit(self._current)

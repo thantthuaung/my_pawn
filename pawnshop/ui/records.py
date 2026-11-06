@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 from pawnshop import calc, export
 from pawnshop import records as r
 from pawnshop.records import Filters, RecordList, Row, Sort
-from pawnshop.repo import Loan, Status, Transaction, TxType
+from pawnshop.repo import ItemType, Loan, Status, Transaction, TxType
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.reports import LINK_STYLE, default_export_folder
@@ -64,8 +64,8 @@ TYPE_CHIPS = {
 }
 # Column widths (None: shares the spare room), the amount columns, and the bold ones.
 WIDTHS = {
-    RecordList.LOANS: (132, 100, None, None, None, 112, 112, 112, 132),
-    RecordList.PAYMENTS: (132, 156, None, 108, 112, 112, 124, 112),
+    RecordList.LOANS: (132, 172, None, None, None, 112, 112, 112, 132),
+    RecordList.PAYMENTS: (132, 156, None, 172, 112, 112, 124, 112),
 }
 AMOUNTS = {RecordList.LOANS: {5, 6}, RecordList.PAYMENTS: {4, 5, 6, 7}}
 BOLD = {RecordList.LOANS: {1, 2}, RecordList.PAYMENTS: {2, 3, 6}}
@@ -83,7 +83,7 @@ def _ks(amount: int | None) -> str:
 
 def loan_cells(loan: Loan) -> tuple[str, ...]:
     return (
-        calc.format_date(loan.pawn_date), loan.item_code, loan.customer_name, loan.address, loan.description,
+        calc.format_date(loan.pawn_date), s.item_label(loan), loan.customer_name, loan.address, loan.description,
         _ks(loan.original_amount), _ks(loan.current_amount), s.STATUS_NAMES[loan.status], _day(loan.done_date),
     )
 
@@ -91,7 +91,7 @@ def loan_cells(loan: Loan) -> tuple[str, ...]:
 def payment_cells(t: Transaction) -> tuple[str, ...]:
     lent = t.new_amount if t.type is TxType.PAWN else None
     return (
-        calc.format_date(t.business_date), s.TYPE_NAMES[t.type], t.snapshot.customer_name, t.snapshot.item_code,
+        calc.format_date(t.business_date), s.TYPE_NAMES[t.type], t.snapshot.customer_name, s.item_label(t.snapshot),
         _ks(t.interest_collected), _ks(t.principal_paid or None), _ks(t.total_paid), _ks(lent),
     )
 
@@ -237,7 +237,8 @@ class RecordsView(QWidget):
         self.which = RecordList.LOANS
         self.sort = r.NEWEST_FIRST
         self.choice: Status | TxType | None = None
-        self.found: dict[Status | TxType, int] = {}
+        self.item_type: ItemType | None = None
+        self.found: r.Counts | None = None
         self.exported_path: Path | None = None
         self.search_timer = QTimer(self)
         self.search_timer.setSingleShot(True)
@@ -276,7 +277,10 @@ class RecordsView(QWidget):
         top.setSpacing(12)
         self.lists = ButtonRow("segment")
         self.lists.set_options([(which, s.RECORD_LISTS[which]) for which in RecordList], self.which)
-        top.addWidget(self.lists)
+        top.addWidget(self.lists, 0, Qt.AlignmentFlag.AlignBottom)
+        top.addSpacing(8)
+        self.item_types = ButtonRow("segment")  # All, Normal, Small box, Package, with counts
+        top.addLayout(field(s.ITEM_TYPE, self.item_types))
         top.addStretch()
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(s.RECORDS_SEARCH)
@@ -332,6 +336,7 @@ class RecordsView(QWidget):
 
         self.lists.changed.connect(self._list_changed)
         self.choices.changed.connect(self._choice_changed)
+        self.item_types.changed.connect(self._item_type_changed)
         self.search_input.textChanged.connect(lambda _: self.search_timer.start())
         self.search_timer.timeout.connect(self.refresh)
         for box in (self.start_input, self.end_input):
@@ -348,7 +353,9 @@ class RecordsView(QWidget):
     # ------------------------------------------------------------ reading
 
     def filters(self) -> Filters:
-        return Filters(self.start_input.value(), self.end_input.value(), self.choice, self.search_input.text())
+        return Filters(
+            self.start_input.value(), self.end_input.value(), self.choice, self.search_input.text(), self.item_type,
+        )
 
     def refresh(self) -> None:
         """Read the list again from the top: the counts, then the first page."""
@@ -358,16 +365,26 @@ class RecordsView(QWidget):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             self.found = r.counts(self.store.repo, self.which, filters)
-            ordered = r.in_order(self.store.repo, self.which, filters, self.sort, r.total(self.found, self.choice))
+            shown = self.found.total(self.choice, self.item_type)
+            ordered = r.in_order(self.store.repo, self.which, filters, self.sort, shown)
             self.model.reload(self.which, filters, self.sort, ordered)
         finally:
             QApplication.restoreOverrideCursor()
-        options = [(None, s.record_choice_label(None, sum(self.found.values())))] + [
-            (choice, s.record_choice_label(choice, n)) for choice, n in self.found.items()
-        ]
-        self.choices.set_options(options, self.choice)
-        for widget in self.choices.buttons.values():
-            set_prop(widget, "variant", "small")
+        choices = self.found.by_choice(self.item_type)
+        self.choices.set_options(
+            [(None, s.record_choice_label(None, sum(choices.values())))]
+            + [(choice, s.record_choice_label(choice, n)) for choice, n in choices.items()],
+            self.choice,
+        )
+        item_types = self.found.by_item_type(self.choice)
+        self.item_types.set_options(
+            [(None, s.record_item_type_label(None, sum(item_types.values())))]
+            + [(item_type, s.record_item_type_label(item_type, n)) for item_type, n in item_types.items()],
+            self.item_type,
+        )
+        for row in (self.choices, self.item_types):
+            for widget in row.buttons.values():
+                set_prop(widget, "variant", "small")
         self._set_widths()
         self._show_summary(filters)
         shown = self.model.rowCount() > 0
@@ -377,7 +394,7 @@ class RecordsView(QWidget):
         self.table.scrollToTop()
 
     def total(self) -> int:
-        return r.total(self.found, self.choice) if self.found else 0
+        return self.found.total(self.choice, self.item_type) if self.found else 0
 
     def _show_summary(self, filters: Filters) -> None:
         if filters.start and filters.end and filters.start > filters.end:
@@ -410,6 +427,10 @@ class RecordsView(QWidget):
 
     def _choice_changed(self, choice: Status | TxType | None) -> None:
         self.choice = choice
+        self.refresh()
+
+    def _item_type_changed(self, item_type: ItemType | None) -> None:
+        self.item_type = item_type
         self.refresh()
 
     def _dates_edited(self) -> None:
@@ -465,7 +486,7 @@ class RecordsView(QWidget):
         try:
             export.write_records(
                 path, self.which, r.every_row(self.store.repo, self.which, filters, self.sort, self.model.ordered),
-                filters=s.records_filter_text(filters.start, filters.end, filters.choice, filters.text),
+                filters=s.records_filter_text(filters.start, filters.end, filters.choice, filters.text, filters.item_type),
                 sample=sample, now=datetime.now(), progress=written,
             )
         except export.ExportCancelled:

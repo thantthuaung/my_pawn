@@ -21,6 +21,7 @@ from enum import StrEnum
 
 from pawnshop.repo import (
     CaseStep,
+    ItemType,
     LostCase,
     LostStep,
     Repo,
@@ -58,7 +59,7 @@ _TRANSACTION_KINDS = {
     TxType.PARTIAL: EventKind.PARTIAL,
     TxType.FORFEIT: EventKind.FORFEIT,
 }
-_SNAPSHOT_FIELDS = ("customer_name", "address", "item_code", "pawn_date", "original_amount")
+_SNAPSHOT_FIELDS = ("customer_name", "address", "item_code", "item_type", "pawn_date", "original_amount")
 # Events saved in the same second: the pawn first, then money, receipts back, Admin, lost receipts.
 _SAME_SECOND_ORDER = {
     EventKind.PAWN: 0, EventKind.NIGHT_ENTRY: 0, EventKind.REDEEM: 1, EventKind.RENEW: 1,
@@ -393,7 +394,8 @@ def _loan_as_of(conn: sqlite3.Connection, loan_id: int | None, stamp: str) -> Sn
     if loan_id is None:
         return None
     loan = conn.execute(
-        "SELECT customer_name, address, item_code, pawn_date, original_amount FROM loans WHERE id = ?", (loan_id,)
+        "SELECT customer_name, address, item_code, item_type, pawn_date, original_amount FROM loans WHERE id = ?",
+        (loan_id,),
     ).fetchone()
     values = {field: loan[field] for field in _SNAPSHOT_FIELDS}
     for field in _SNAPSHOT_FIELDS:
@@ -407,6 +409,7 @@ def _loan_as_of(conn: sqlite3.Connection, loan_id: int | None, stamp: str) -> Sn
         customer_name=values["customer_name"],
         address=values["address"],
         item_code=values["item_code"],
+        item_type=ItemType(values["item_type"]),
         first_line_date=date.fromisoformat(values["pawn_date"]),
         first_line_amount=int(values["original_amount"]),
     )
