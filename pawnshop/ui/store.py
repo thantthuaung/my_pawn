@@ -15,7 +15,19 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from pawnshop import backup
-from pawnshop.repo import ActionResult, CaseStatus, Loan, LostCase, NewLoan, NewLostCase, Proof, Repo, WriteJob
+from pawnshop.repo import (
+    ActionResult,
+    CaseStatus,
+    CountJob,
+    Loan,
+    LostCase,
+    NewLoan,
+    NewLostCase,
+    Proof,
+    Repo,
+    TxType,
+    WriteJob,
+)
 
 
 class Store(QObject):
@@ -25,6 +37,7 @@ class Store(QObject):
     day_changed = Signal()  # the PC clock passed midnight
     restored = Signal()  # every record was replaced from a backup
     item_numbers_changed = Signal()  # Admin set a year's letter or the next number
+    counts_changed = Signal()  # a payment was sent to be counted, counted or cancelled
 
     def __init__(self, repo: Repo, today: Callable[[], date] = date.today, db_path: Path | None = None):
         """`db_path`: the database file, for backups (None: no automatic backups)."""
@@ -54,9 +67,9 @@ class Store(QObject):
 
     # ------------------------------------------------------------ actions
 
-    def add_loans(self, new_loans: list[NewLoan]) -> list[Loan]:
+    def add_loans(self, new_loans: list[NewLoan], night_reason: str | None = None) -> list[Loan]:
         """Night entry: save tonight's loans together (one database transaction)."""
-        loans = self.repo.add_loans(new_loans)
+        loans = self.repo.add_loans(new_loans, night_reason)
         self.loans_changed.emit()
         return loans
 
@@ -90,6 +103,46 @@ class Store(QObject):
         self.jobs_changed.emit()
         self.loans_changed.emit()
         return job
+
+    # ------------------------------------------------- money to count (spec 3.12)
+
+    def send_to_count(
+        self,
+        loan_id: int,
+        action: TxType,
+        *,
+        expected_total: int,
+        months_paid: Decimal | None = None,
+        principal_paid: int | None = None,
+    ) -> CountJob:
+        job = self.repo.send_to_count(
+            loan_id, action, today=self.today(), expected_total=expected_total,
+            months_paid=months_paid, principal_paid=principal_paid,
+        )
+        self.counts_changed.emit()
+        self.loans_changed.emit()  # its chip
+        return job
+
+    def count_job_counted(self, job_id: int) -> ActionResult:
+        result = self.repo.count_job_counted(job_id)
+        self.counts_changed.emit()
+        self.loans_changed.emit()
+        if result.write_job or result.closed_jobs:
+            self.jobs_changed.emit()
+        return result
+
+    def cancel_count_job(self, job_id: int) -> CountJob:
+        job = self.repo.cancel_count_job(job_id)
+        self.counts_changed.emit()
+        self.loans_changed.emit()
+        return job
+
+    # --------------------------------------------------- special rate (spec 3.13)
+
+    def set_special_rate(self, loan_id: int, on: bool, reason: str) -> bool:
+        changed = self.repo.set_special_rate(loan_id, on, reason)
+        self.loans_changed.emit()
+        return changed
 
     # ---------------------------------------------------------------- admin
 
@@ -198,5 +251,6 @@ class Store(QObject):
         self.item_numbers_changed.emit()
         self.loans_changed.emit()
         self.jobs_changed.emit()
+        self.counts_changed.emit()
         self.lost_changed.emit()
         return before

@@ -23,6 +23,8 @@ it is developed on a Mac.
 8. [Backups and restore](#backups-and-restore)
 9. [The first day: old loans stay on paper](#the-first-day-old-loans-stay-on-paper)
     - [Item numbers and item types](#item-numbers-and-item-types)
+    - [Counting the money while serving the next customer](#counting-the-money-while-serving-the-next-customer)
+    - [Special rate](#special-rate)
 10. [Lost receipts](#lost-receipts)
 11. [Reports and Excel](#reports-and-excel)
     - [History](#history)
@@ -37,7 +39,7 @@ it is developed on a Mac.
 
 | Tab | Password | What it is for |
 |---|---|---|
-| **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect. The receipts waiting for the boss are at the top. |
+| **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number. |
 | **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
 | **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, shop name, change log. |
@@ -420,6 +422,53 @@ December's lines still can).
 A restore from an older backup keeps the next number where it was, so numbers
 already written on items since that backup are not given again.
 
+## Counting the money while serving the next customer
+
+The amounts are large and counted by hand. As soon as a loan is chosen, its item
+code and type show big, so the item can be fetched straight away. Then there are
+two ways to take the money:
+
+- **Collect** works as it always did, for when the money is already counted.
+- **Send to count**, next to it, saves no payment. It makes a job with its own
+  number, **Count 1, 2, 3…** (restarting each day, separate from the boss's receipt
+  numbers), holding the action, the customer, the item and the exact amount, and the
+  Counter clears for the next customer.
+
+The job waits in the **Money to count** strip at the top of the Counter, and the
+strip only shows while something is in it. When a second staff member has counted
+the money:
+
+- **Counted ✓** saves the payment exactly as Collect would have, with the figures
+  from when it was sent, and on that day even if it is after midnight. There is no
+  Yes/No question. For a Renew or Partial payment, this is when the receipt goes to
+  the boss: the card says which number to put it under.
+- **Cancel** drops the job and saves nothing.
+
+While it waits, the loan shows **Waiting to be counted: Count 3** and can't be paid
+again. Nothing can change its figures either: the Special rate switch, Admin's Edit
+a loan, forfeiting it and linking it to a lost-receipt case all wait until it is
+counted or cancelled.
+
+Only counted payments are in the totals, Reports and History. The jobs are kept in
+the database, so they are still there after a restart, and closing the app with
+jobs waiting asks first.
+
+## Special rate
+
+Some special customers get the lower rate (2.5% today) even when the amount is
+2,000,000 or less.
+
+- **Special rate** on the Counter, on the loan, asks for the boss's password every
+  time, whichever way it is switched. Night entry, already behind the password, has
+  the same switch for new loans.
+- It applies to the payment being made now and to every payment after it, and stays
+  on: renewals and partial payments keep it instead of picking the rate again.
+  Switching it off picks the rate again from the current amount.
+- Staff see a **Special 2.5%** chip on the loan.
+- Every switch on or off is in the change log, and payments keep the rate actually
+  used.
+- History's table has an **All rates | Special rate** filter on the Loans list.
+
 ## Lost receipts
 
 A customer who lost the receipt can't be served at the Counter. Staff open a
@@ -525,7 +574,8 @@ and a table of all the records:
   payment and forfeit (payments show names and codes as they were then).
 - **From** and **To** dates (a loan's pawn date, a payment's day; **Clear
   dates** empties them), the **Status** of loans or the **Type** of payments (each
-  button shows how many), and a **Name or item code** search.
+  button shows how many), **All rates | Special rate** for loans, and a **Name or
+  item code** search.
 - Click a column heading to sort by it; click it again to turn the order round.
   The arrow in the heading shows the order. Double-click a row (or press Enter)
   to see that loan's whole history; **Back to the table** returns.
@@ -586,7 +636,7 @@ This creates a separate sample database full of test loans (password 1234).
 It never touches the real database, and running it again replaces the old
 sample. It has lost-receipt cases in every state: W-18 (U Mya) is blocked on
 the Counter, W-15 has its proof and can be redeemed without the receipt, and
-W-17's old receipt shows the "no longer valid" box.
+W-17's old receipt shows the "no longer valid" box. W-3 has the special rate.
 
 - Mac: `venv/bin/python scripts/seed_sample_data.py`
 - Windows: `venv\Scripts\python scripts\seed_sample_data.py`

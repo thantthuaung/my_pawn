@@ -77,6 +77,14 @@ venv\Scripts\python scripts\time_lists.py
   it can't be typed over. Add a line with **Small box** chosen: its number shows
   big, with "Small box". Add another, then click the first line, change the name
   and press **Save line**: it keeps its number. Only the last line has an ×.
+- [ ] **Money to count:** on the Counter, choose a loan: its item code shows big at
+  once. Press **Send to count**: the Counter clears, and a **Count 1** card shows at
+  the top. Search for the same loan: it says "Waiting to be counted: Count 1", with
+  no Collect. Press **Counted ✓**: the card says it is saved, and Reports has the
+  payment. Close the app with another job waiting: it asks first.
+- [ ] **Special rate:** on a loan of 2,000,000 or less, press **Special rate**. It
+  asks for the password (`1234`), then the rate is 2.5% and the total changes.
+  Admin → Change log has it.
 - [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A
   new `.db` file is on the drive.
 - [ ] Close the app with its **X** (not by closing Command Prompt). A new file

@@ -90,11 +90,12 @@ def seed(repo: Repo, today: date) -> None:
         return today - timedelta(days=days)
 
     def pawn(days_ago: int, name: str, address: str, amount: int, description: str,
-             item_type: ItemType = ItemType.NORMAL) -> int:
+             item_type: ItemType = ItemType.NORMAL, special_rate: bool = False) -> int:
         day = ago(days_ago)
         at(day, 20)  # typed in at night
         code = repo.next_item_code(day.year)
-        [loan] = repo.add_loans([NewLoan(day, code, name, address, amount, description, item_type)])
+        new = NewLoan(day, code, name, address, amount, description, item_type, special_rate)
+        [loan] = repo.add_loans([new], "Set at Night entry")
         return loan.id
 
     def redeem(loan_id: int, days_ago: int) -> None:
@@ -131,7 +132,7 @@ def seed(repo: Repo, today: date) -> None:
     b02 = pawn(35, "Daw Khin Mar", "No. 45, 32nd Street, Pabedan, Yangon",
                300_000, "Gold ring with ruby, 4 pe")
     pawn(26, "မောင်ဇော်ဝင်း", "အမှတ် ၇၊ ကန်လမ်း၊ ကမာရွတ်",
-         215_000, "Gold earrings (pair), 2 pe 2 yway", ItemType.SMALL_BOX)
+         215_000, "Gold earrings (pair), 2 pe 2 yway", ItemType.SMALL_BOX, special_rate=True)
     # Above the 2,000,000 threshold: 2.5%.
     pawn(20, "ဒေါ်သန်းသန်းအေး", "No. 3, Inya Road, Kamayut, Yangon",
          2_400_000, "Gold bangle, 1 kyattha 4 pe")

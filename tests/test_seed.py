@@ -26,6 +26,7 @@ def test_seed_builds_every_screen_state(tmp_path):
     assert len(repo.lost_cases_due(TODAY)) == 2  # like the mockup's badge
     assert any(loan.reported_lost for loan in loans) and any(loan.redeemed_without_receipt for loan in loans)
     assert any(loan.current_rate == Decimal("2.5") for loan in loans)
+    assert [loan.current_rate for loan in loans if loan.special_rate] == [Decimal("2.5")]  # under the threshold
 
     jobs = repo.open_write_jobs()
     assert len(jobs) == 3

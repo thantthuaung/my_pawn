@@ -238,7 +238,8 @@ class RecordsView(QWidget):
         self.sort = r.NEWEST_FIRST
         self.choice: Status | TxType | None = None
         self.item_type: ItemType | None = None
-        self.found: r.Counts | None = None
+        self.special = False  # only the loans with the special rate
+        self.found: r.Counts | None = None  # the counts of what the list shows
         self.exported_path: Path | None = None
         self.search_timer = QTimer(self)
         self.search_timer.setSingleShot(True)
@@ -302,6 +303,9 @@ class RecordsView(QWidget):
         filters.addSpacing(8)
         self.choices = ButtonRow("segment")  # Status (loans) or Type (payments), with counts
         filters.addWidget(self.choices, 0, Qt.AlignmentFlag.AlignBottom)
+        filters.addSpacing(8)
+        self.rates = ButtonRow("segment")  # All rates | Special rate, with counts (Loans only)
+        filters.addWidget(self.rates, 0, Qt.AlignmentFlag.AlignBottom)
         filters.addStretch()
         card.body.addLayout(filters)
 
@@ -337,6 +341,7 @@ class RecordsView(QWidget):
         self.lists.changed.connect(self._list_changed)
         self.choices.changed.connect(self._choice_changed)
         self.item_types.changed.connect(self._item_type_changed)
+        self.rates.changed.connect(self._rate_changed)
         self.search_input.textChanged.connect(lambda _: self.search_timer.start())
         self.search_timer.timeout.connect(self.refresh)
         for box in (self.start_input, self.end_input):
@@ -355,6 +360,7 @@ class RecordsView(QWidget):
     def filters(self) -> Filters:
         return Filters(
             self.start_input.value(), self.end_input.value(), self.choice, self.search_input.text(), self.item_type,
+            self.special,
         )
 
     def refresh(self) -> None:
@@ -364,7 +370,8 @@ class RecordsView(QWidget):
         self._dates = (filters.start, filters.end)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            self.found = r.counts(self.store.repo, self.which, filters)
+            every_rate = r.counts(self.store.repo, self.which, filters)
+            self.found = every_rate.only_special() if self.special else every_rate
             shown = self.found.total(self.choice, self.item_type)
             ordered = r.in_order(self.store.repo, self.which, filters, self.sort, shown)
             self.model.reload(self.which, filters, self.sort, ordered)
@@ -382,7 +389,15 @@ class RecordsView(QWidget):
             + [(item_type, s.record_item_type_label(item_type, n)) for item_type, n in item_types.items()],
             self.item_type,
         )
-        for row in (self.choices, self.item_types):
+        self.rates.set_options(
+            [
+                (False, s.record_rate_label(False, every_rate.total(self.choice, self.item_type))),
+                (True, s.record_rate_label(True, every_rate.only_special().total(self.choice, self.item_type))),
+            ],
+            self.special,
+        )
+        self.rates.setVisible(self.which is RecordList.LOANS)
+        for row in (self.choices, self.item_types, self.rates):
             for widget in row.buttons.values():
                 set_prop(widget, "variant", "small")
         self._set_widths()
@@ -421,7 +436,7 @@ class RecordsView(QWidget):
 
     def _list_changed(self, which: RecordList) -> None:
         """Loans | Payments: the other list, newest first, with the same dates and search."""
-        self.which, self.sort, self.choice = which, r.NEWEST_FIRST, None
+        self.which, self.sort, self.choice, self.special = which, r.NEWEST_FIRST, None, False
         self.notice.hide()
         self.refresh()
 
@@ -431,6 +446,10 @@ class RecordsView(QWidget):
 
     def _item_type_changed(self, item_type: ItemType | None) -> None:
         self.item_type = item_type
+        self.refresh()
+
+    def _rate_changed(self, special: bool) -> None:
+        self.special = special
         self.refresh()
 
     def _dates_edited(self) -> None:
@@ -486,7 +505,9 @@ class RecordsView(QWidget):
         try:
             export.write_records(
                 path, self.which, r.every_row(self.store.repo, self.which, filters, self.sort, self.model.ordered),
-                filters=s.records_filter_text(filters.start, filters.end, filters.choice, filters.text, filters.item_type),
+                filters=s.records_filter_text(
+                    filters.start, filters.end, filters.choice, filters.text, filters.item_type, filters.special,
+                ),
                 sample=sample, now=datetime.now(), progress=written,
             )
         except export.ExportCancelled:

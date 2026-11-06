@@ -135,6 +135,8 @@ CHIP_DONE = "Done"
 CHIP_FORFEITED = "Forfeited"
 CHIP_REPORTED_LOST = "Receipt reported lost ({number})"
 CHIP_DONE_NO_RECEIPT = "Done · no receipt"
+CHIP_WAITING_COUNT = "Waiting to be counted: Count {n}"
+CHIP_SPECIAL = "Special {rate}"
 
 # ------------------------------------------------------------ loan summary
 
@@ -147,6 +149,7 @@ TILE_COUNTING_FROM = "Counting from"
 PAID_AHEAD_TILE = "Paid ahead"
 RATE_BAND_LOW = "for {threshold} or less"
 RATE_BAND_HIGH = "for over {threshold}"
+RATE_BAND_SPECIAL = "Special rate"
 
 # ------------------------------------------------------------ receipt check
 
@@ -224,6 +227,7 @@ RATE_BAND_LOW_TEXT = "{threshold} or less"
 RATE_BAND_HIGH_TEXT = "over {threshold}"
 RATE_UP = "up"
 RATE_DOWN = "down"
+RATE_CHANGES_SPECIAL = "The loan has the special rate, so the rate goes {direction} from {old} to {new}, the lower rate today."
 PAYING_OFF_HINT = "Type how much of the loan they are paying off."
 PAYING_OFF_INVALID = "That covers the whole loan. Use Redeem instead."
 
@@ -233,6 +237,7 @@ BUTTON_PARTIAL = "Collect {total} Ks and update loan"
 NEXT_REDEEM = "Take the receipt back. The loan is marked Done and the item code appears."
 NEXT_RENEW = "The receipt goes to the boss, who writes {line}."
 NEXT_PARTIAL = "From today the loan is {amount} Ks at {rate}. The receipt goes to the boss, who writes {line}."
+SEND_TO_COUNT = "Send to count"
 
 CONFIRM_COLLECT = "Collect {total} Ks from {name}?"
 CONFIRM_REDEEM = "The loan will be marked Done and the item released."
@@ -269,6 +274,33 @@ DONT_WRITE = (
     "then press <b>Given back</b> in the list at the top."
 )
 NEXT_CUSTOMER = "Next customer"
+ITEM_CAPTION = "Item"
+
+# ---------------------------------------------------------- money to count
+
+COUNT_STRIP_TITLE = "Money to count"
+COUNT_NUMBER = "Count {n}"
+COUNTED = "Counted ✓"
+COUNT_CANCEL = "Cancel"
+COUNT_AMOUNT = "{total} Ks"
+COUNT_SAVED_REDEEM = "Saved. Loan marked Done."
+COUNT_SAVED_TRAY = "Saved. Put the receipt in the boss's tray: No. {n}"
+COUNT_CANCELLED = "Cancelled. Nothing was saved."
+COUNT_FAILED = "Count {n} was not saved: {reason}"
+WAITING_COUNT_TITLE = "Waiting to be counted: Count {n}"
+WAITING_COUNT_DO = "Press Counted ✓ or Cancel in Money to count first."
+COUNTS_WAITING_TITLE = "Money still to count"
+
+# ------------------------------------------------------------ special rate
+
+SPECIAL_RATE = "Special rate"
+SPECIAL_ASK_ON = "Boss password to turn the special rate on"
+SPECIAL_ASK_OFF = "Boss password to turn the special rate off"
+SPECIAL_TURN_ON = "Turn on"
+SPECIAL_TURN_OFF = "Turn off"
+SPECIAL_NEEDS_PASSWORD = "Type the boss password."
+SPECIAL_REASON_COUNTER = "Switched at the Counter with the password"
+SPECIAL_REASON_NIGHT = "Set at Night entry"
 
 # ------------------------------------------------------------ night entry
 
@@ -351,6 +383,15 @@ def unsaved_question(n: int) -> str:
     return (
         f"{loans_count(n)} in Night entry {'is' if one else 'are'} not saved yet, so the Counter "
         f"can't find {'it' if one else 'them'}. Close the app anyway? The list comes back next time."
+    )
+
+
+def counts_waiting_question(n: int) -> str:
+    one = n == 1
+    return (
+        f"{'1 payment is' if one else f'{n} payments are'} still waiting in Money to count, and "
+        f"{'it is' if one else 'they are'} not saved until someone presses Counted. "
+        f"Close the app anyway? The list comes back next time."
     )
 
 
@@ -565,6 +606,7 @@ EDIT_FIELDS = {
 }
 FIRST_LINE_HINT = "The Counter finds the loan by these two. Change them only if they were typed wrong."
 RATE_HINT = "The rate settings give {rate} for {amount}."
+RATE_HINT_SPECIAL = "This loan has the special rate: {rate} for any amount."
 FORFEIT_DATE_HINT = "1-year date: {date} · can be forfeited from {from_day}"
 NO, YES = "No", "Yes"
 DONE_DATE_EMPTY = "Only for Done loans"
@@ -740,6 +782,7 @@ LOG_WHAT = {
     "shop_name": "Shop name",
     "year_letter": "Yearly letter",
     "next_item_number": "Next item number",
+    "special_rate": "Special rate",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -784,6 +827,9 @@ AMOUNT_FIELDS = {"original_amount", "current_amount", "rate_threshold"}
 RATE_FIELDS = {"current_rate", "rate_low", "rate_high"}
 
 
+ON, OFF = "On", "Off"
+
+
 def change_value(what: str, value: str | None) -> str:
     """A change-log value as people read it: 10 Sep 2026, 455,000, 3%, Active, Yes."""
     if what == "password":
@@ -802,6 +848,8 @@ def change_value(what: str, value: str | None) -> str:
         return ITEM_TYPE_NAMES[ItemType(value)]
     if what == "lost_receipt":
         return YES if value == "1" else NO
+    if what == "special_rate":
+        return ON if value == "1" else OFF
     return value
 
 
@@ -921,6 +969,7 @@ TABLE = "Table"
 RECORDS_HINT = "Every loan and payment, read-only. Click a heading to sort. Double-click a row to see that loan's history."
 RECORD_LISTS = {"loans": "Loans", "payments": "Payments"}
 RECORDS_SEARCH = "Name or item code"
+RATES_ALL = "All rates"
 DATE_FROM = "From"
 DATE_TO = "To"
 ANY_DATE = "Any date"
@@ -972,6 +1021,11 @@ def record_choice_label(choice: Status | TxType | None, n: int) -> str:
     return f"{name} ({n:,})"
 
 
+def record_rate_label(special: bool, n: int) -> str:
+    """All rates (40) / Special rate (3)"""
+    return f"{SPECIAL_RATE if special else RATES_ALL} ({n:,})"
+
+
 def record_item_type_label(item_type: ItemType | None, n: int) -> str:
     """Small box (12) / All (40)"""
     return f"{CHOICE_ALL if item_type is None else ITEM_TYPE_NAMES[item_type]} ({n:,})"
@@ -979,6 +1033,7 @@ def record_item_type_label(item_type: ItemType | None, n: int) -> str:
 
 def records_filter_text(
     start: date | None, end: date | None, choice: Status | TxType | None, text: str, item_type: ItemType | None = None,
+    special: bool = False,
 ) -> str:
     """The Excel file's line under the title: what the list was filtered by."""
     parts = []
@@ -994,6 +1049,8 @@ def records_filter_text(
         parts.append(STATUS_NAMES[choice] if isinstance(choice, Status) else TYPE_NAMES[choice])
     if item_type is not None:
         parts.append(ITEM_TYPE_NAMES[item_type])
+    if special:
+        parts.append(SPECIAL_RATE)
     if text.strip():
         parts.append(f"Name or item code: “{text.strip()}”")
     return " · ".join(parts)

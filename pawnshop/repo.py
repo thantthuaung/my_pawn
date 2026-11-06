@@ -15,7 +15,7 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -26,6 +26,7 @@ from pawnshop.db import highest_item_number, transaction
 SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
 GO_LIVE = "go_live_date"  # the first day the shop used the app (spec 10.6)
 SHOP_NAME = "shop_name"  # who this copy is licensed to (About)
+SPECIAL_RATE = "special_rate"  # the change log's name for the boss's switch (spec 3.13)
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP,
@@ -68,6 +69,14 @@ class CaseStatus(StrEnum):
     RECEIPT_FOUND = "receipt_found"  # closed: the customer found the receipt
     NOT_FOUND = "not_found"  # closed: no matching loan
     MARKED = "marked"  # closed: marked "Receipt lost" in Admin, before cases (db migration 4)
+
+
+class CountStatus(StrEnum):
+    """Where a payment sent to be counted is (spec 3.12)."""
+
+    WAITING = "waiting"
+    COUNTED = "counted"  # saved as a payment
+    CANCELLED = "cancelled"  # dropped: nothing saved
 
 
 OPEN_CASES = (CaseStatus.SEARCHING, CaseStatus.FOUND, CaseStatus.PROOF)
@@ -199,6 +208,14 @@ class ReportedLost(RepoError):
         self.case_id = case_id
 
 
+class WaitingToBeCounted(RepoError):
+    """The loan's money is being counted, so its figures can't change (spec 3.12)."""
+
+    def __init__(self, number: int):
+        super().__init__(f"it is waiting to be counted (Count {number})")
+        self.number = number
+
+
 class LineState(StrEnum):
     WRITTEN = "written"
     WAITING = "waiting"  # with the boss
@@ -219,6 +236,7 @@ class NewLoan:
     original_amount: int
     description: str
     item_type: ItemType = ItemType.NORMAL
+    special_rate: bool = False  # the boss's switch (spec 3.13)
 
 
 @dataclass(frozen=True)
@@ -262,6 +280,8 @@ class Loan:
     has_open_job: bool  # receipt is with the boss
     lost_case: int | None  # the newest lost-receipt case linked to the loan, if any
     lost_case_status: CaseStatus | None
+    special_rate: bool  # the boss's switch is on (spec 3.13)
+    count_number: int | None  # "Count 3" while its money is being counted (spec 3.12)
 
     @property
     def forfeit_date(self) -> date:
@@ -348,6 +368,28 @@ class WriteJob:
     item_type: ItemType
     first_line_date: date  # the first line on the paper: pawn date
     first_line_amount: int  # ... and original amount
+
+
+@dataclass(frozen=True)
+class CountJob:
+    """A payment sent to be counted (spec 3.12). No payment is saved until it is counted."""
+
+    id: int
+    loan_id: int
+    job_date: date  # the business day: the payment is saved on this day
+    job_number: int  # "Count 3"
+    type: TxType  # redeem, renew or partial
+    months_paid: Decimal | None  # renew
+    principal_paid: int | None  # partial
+    new_rate: Decimal | None  # partial: the rate picked when it was sent
+    total: int
+    customer_name: str
+    item_code: str
+    item_type: ItemType
+    status: CountStatus
+    created_at: str
+    closed_at: str | None
+    transaction_id: int | None  # the payment, once counted
 
 
 @dataclass(frozen=True)
@@ -586,7 +628,8 @@ LOAN_FIELDS = """
             WHERE w.loan_id = loans.id AND w.given_back_at IS NULL) AS has_open_job,
     (SELECT c.id FROM lost_cases c WHERE c.loan_id = loans.id ORDER BY c.id DESC LIMIT 1) AS lost_case,
     (SELECT c.status FROM lost_cases c WHERE c.loan_id = loans.id ORDER BY c.id DESC LIMIT 1)
-        AS lost_case_status
+        AS lost_case_status,
+    (SELECT c.job_number FROM count_jobs c WHERE c.loan_id = loans.id AND c.status = 'waiting') AS count_number
 """
 LOAN_SELECT = f"SELECT {LOAN_FIELDS} FROM loans"
 
@@ -619,6 +662,8 @@ def loan_from_row(row: sqlite3.Row) -> Loan:
         has_open_job=bool(row["has_open_job"]),
         lost_case=row["lost_case"],
         lost_case_status=CaseStatus(row["lost_case_status"]) if row["lost_case_status"] else None,
+        special_rate=bool(row["special_rate"]),
+        count_number=row["count_number"],
     )
 
 
@@ -717,6 +762,27 @@ def _write_job(row: sqlite3.Row) -> WriteJob:
     )
 
 
+def _count_job(row: sqlite3.Row) -> CountJob:
+    return CountJob(
+        id=row["id"],
+        loan_id=row["loan_id"],
+        job_date=date.fromisoformat(row["job_date"]),
+        job_number=row["job_number"],
+        type=TxType(row["type"]),
+        months_paid=_opt_decimal(row["months_paid"]),
+        principal_paid=row["principal_paid"],
+        new_rate=_opt_decimal(row["new_rate"]),
+        total=row["total"],
+        customer_name=row["customer_name"],
+        item_code=row["item_code"],
+        item_type=ItemType(row["item_type"]),
+        status=CountStatus(row["status"]),
+        created_at=row["created_at"],
+        closed_at=row["closed_at"],
+        transaction_id=row["transaction_id"],
+    )
+
+
 def _check_total(actual: int, expected: int) -> None:
     if actual != expected:
         raise QuoteChanged(f"the total is now {actual}, but the screen showed {expected}")
@@ -725,6 +791,11 @@ def _check_total(actual: int, expected: int) -> None:
 def _check_not_reported_lost(loan: Loan) -> None:
     if loan.reported_lost:
         raise ReportedLost(loan.lost_case)
+
+
+def _check_not_waiting(loan: Loan) -> None:
+    if loan.count_number is not None:
+        raise WaitingToBeCounted(loan.count_number)
 
 
 def _optional_kyat(field: str, value: object) -> int | None:
@@ -1141,8 +1212,10 @@ class Repo:
 
     # ----------------------------------------------------------- night entry
 
-    def add_loans(self, new_loans: Iterable[NewLoan]) -> list[Loan]:
-        """Save tonight's loans in one database transaction, each with a pawn row."""
+    def add_loans(self, new_loans: Iterable[NewLoan], night_reason: str | None = None) -> list[Loan]:
+        """Save tonight's loans in one database transaction, each with a pawn row.
+        `night_reason`: the change log's reason for a loan with the special rate on."""
+        new_loans = list(new_loans)
         cleaned = [
             _convert(
                 {
@@ -1169,20 +1242,23 @@ class Repo:
         ids = []
         with transaction(self.conn):
             settings = self.rate_settings()
-            for loan in cleaned:
+            for loan, new in zip(cleaned, new_loans):
                 self._take_item_number(loan["item_code"], loan["pawn_date"])
-                rate = calc.pick_rate(loan["original_amount"], settings)
+                special = bool(new.special_rate)
+                rate = calc.loan_rate(loan["original_amount"], settings, special)
                 cur = self.conn.execute(
                     """
                     INSERT INTO loans (item_code, item_type, pawn_date, original_amount, customer_name,
-                        address, description, current_amount, current_rate,
+                        address, description, current_amount, current_rate, special_rate,
                         current_start_date, forfeit_from_date, status, created_at, updated_at)
                     VALUES (:item_code, :item_type, :pawn_date, :original_amount, :customer_name,
-                        :address, :description, :original_amount, :rate,
+                        :address, :description, :original_amount, :rate, :special,
                         :pawn_date, :pawn_date, 'active', :stamp, :stamp)
                     """,
-                    {**loan, "rate": _decimal_text(rate), "stamp": self._stamp()},
+                    {**loan, "rate": _decimal_text(rate), "special": int(special), "stamp": self._stamp()},
                 )
+                if special:
+                    self._audit(cur.lastrowid, SPECIAL_RATE, "0", "1", night_reason)
                 self._insert_transaction(
                     cur.lastrowid,
                     TxType.PAWN,
@@ -1217,6 +1293,7 @@ class Repo:
                 today,
                 principal_paid,
                 self.rate_settings(),
+                loan.special_rate,
             )
         except ValueError as error:
             raise InvalidInput(str(error)) from error
@@ -1242,10 +1319,16 @@ class Repo:
         Not for a receipt reported lost: that goes through its case.
         """
         with transaction(self.conn):
-            loan = self._active_loan(loan_id)
-            _check_not_reported_lost(loan)
+            loan = self._payable_loan(loan_id)
             tx_id, closed_ids = self._redeem(loan, today, expected_total)
         return self._redeem_result(tx_id, closed_ids)
+
+    def _payable_loan(self, loan_id: int) -> Loan:
+        """An active loan the Counter can take money for."""
+        loan = self._active_loan(loan_id)
+        _check_not_reported_lost(loan)
+        _check_not_waiting(loan)
+        return loan
 
     def _redeem(self, loan: Loan, today: date, expected_total: int) -> tuple[int, list[int]]:
         """Inside a transaction: (the redeem's id, the write jobs it closed)."""
@@ -1283,67 +1366,202 @@ class Repo:
     ) -> ActionResult:
         """Interest only. New start date, and a write job for the boss."""
         with transaction(self.conn):
-            loan = self._active_loan(loan_id)
-            _check_not_reported_lost(loan)
-            self._check_receipt_not_with_boss(loan.id)
-            quote = self.quote_renew(loan, today, months_paid)
-            _check_total(quote.total, expected_total)
-            tx_id = self._insert_transaction(
-                loan.id,
-                TxType.RENEW,
-                today,
-                months_owed=quote.owed.months,
-                months_paid=quote.months_paid,
-                interest=quote.interest,
-                principal_paid=0,
-                total_paid=quote.total,
-                new_amount=loan.current_amount,
-                new_start_date=quote.new_start,
-            )
-            self._write_loan(
-                loan.id,
-                _convert(
-                    {
-                        "current_start_date": quote.new_start,
-                        "forfeit_from_date": quote.new_start,  # renewals always move it
-                    }
-                ),
-            )
-            job_id = self._insert_write_job(loan.id, tx_id, today, quote.new_start, loan.current_amount)
+            loan = self._payable_loan(loan_id)
+            tx_id, job_id = self._renew(loan, today, months_paid, expected_total)
         return ActionResult(self.get_transaction(tx_id), self.get_write_job(job_id))
+
+    def _renew(self, loan: Loan, today: date, months_paid: Decimal | int, expected_total: int) -> tuple[int, int]:
+        """Inside a transaction: (the renewal's id, its write job's)."""
+        self._check_receipt_not_with_boss(loan.id)
+        quote = self.quote_renew(loan, today, months_paid)
+        _check_total(quote.total, expected_total)
+        tx_id = self._insert_transaction(
+            loan.id,
+            TxType.RENEW,
+            today,
+            months_owed=quote.owed.months,
+            months_paid=quote.months_paid,
+            interest=quote.interest,
+            principal_paid=0,
+            total_paid=quote.total,
+            new_amount=loan.current_amount,
+            new_start_date=quote.new_start,
+        )
+        self._write_loan(
+            loan.id,
+            _convert(
+                {
+                    "current_start_date": quote.new_start,
+                    "forfeit_from_date": quote.new_start,  # renewals always move it
+                }
+            ),
+        )
+        return tx_id, self._insert_write_job(loan.id, tx_id, today, quote.new_start, loan.current_amount)
 
     def partial_payment(
         self, loan_id: int, *, today: date, principal_paid: int, expected_total: int
     ) -> ActionResult:
         """All interest owed plus part of the loan. New amount and rate, and a write job."""
         with transaction(self.conn):
-            loan = self._active_loan(loan_id)
-            _check_not_reported_lost(loan)
-            self._check_receipt_not_with_boss(loan.id)
-            quote = self.quote_partial(loan, today, principal_paid)
-            _check_total(quote.total, expected_total)
-            tx_id = self._insert_transaction(
-                loan.id,
-                TxType.PARTIAL,
-                today,
-                months_owed=quote.owed.months,
-                months_paid=quote.owed.months,
-                interest=quote.interest,
-                principal_paid=quote.principal_paid,
-                total_paid=quote.total,
-                new_amount=quote.new_amount,
-                new_start_date=quote.new_start,
-            )
-            changes: dict[str, object] = {
-                "current_amount": quote.new_amount,
-                "current_rate": quote.new_rate,
-                "current_start_date": quote.new_start,
-            }
-            if self.partial_resets_forfeit():  # spec 10.1
-                changes["forfeit_from_date"] = quote.new_start
-            self._write_loan(loan.id, _convert(changes))
-            job_id = self._insert_write_job(loan.id, tx_id, today, quote.new_start, quote.new_amount)
+            loan = self._payable_loan(loan_id)
+            tx_id, job_id = self._partial(loan, today, principal_paid, expected_total)
         return ActionResult(self.get_transaction(tx_id), self.get_write_job(job_id))
+
+    def _partial(
+        self, loan: Loan, today: date, principal_paid: int, expected_total: int, new_rate: Decimal | None = None
+    ) -> tuple[int, int]:
+        """Inside a transaction: (the partial payment's id, its write job's). `new_rate`:
+        the rate picked when it was sent to be counted, even if the settings changed since."""
+        self._check_receipt_not_with_boss(loan.id)
+        quote = self.quote_partial(loan, today, principal_paid)
+        if new_rate is not None:
+            quote = replace(quote, new_rate=new_rate)
+        _check_total(quote.total, expected_total)
+        tx_id = self._insert_transaction(
+            loan.id,
+            TxType.PARTIAL,
+            today,
+            months_owed=quote.owed.months,
+            months_paid=quote.owed.months,
+            interest=quote.interest,
+            principal_paid=quote.principal_paid,
+            total_paid=quote.total,
+            new_amount=quote.new_amount,
+            new_start_date=quote.new_start,
+        )
+        changes: dict[str, object] = {
+            "current_amount": quote.new_amount,
+            "current_rate": quote.new_rate,
+            "current_start_date": quote.new_start,
+        }
+        if self.partial_resets_forfeit():  # spec 10.1
+            changes["forfeit_from_date"] = quote.new_start
+        self._write_loan(loan.id, _convert(changes))
+        return tx_id, self._insert_write_job(loan.id, tx_id, today, quote.new_start, quote.new_amount)
+
+    # ------------------------------------------------- money to count (spec 3.12)
+
+    def send_to_count(
+        self,
+        loan_id: int,
+        action: TxType,
+        *,
+        today: date,
+        expected_total: int,
+        months_paid: Decimal | int | None = None,
+        principal_paid: int | None = None,
+    ) -> CountJob:
+        """Saves no payment: a job with its number and the exact amount, for someone to
+        count. Checked as Collect would be, so what is sent can be saved when counted."""
+        with transaction(self.conn):
+            loan = self._payable_loan(loan_id)
+            new_rate = None
+            if action is TxType.REDEEM:
+                total = self.quote_redeem(loan, today).total
+            elif action is TxType.RENEW:
+                self._check_receipt_not_with_boss(loan.id)
+                quote = self.quote_renew(loan, today, months_paid)
+                total, months_paid = quote.total, quote.months_paid
+            elif action is TxType.PARTIAL:
+                self._check_receipt_not_with_boss(loan.id)
+                quote = self.quote_partial(loan, today, principal_paid)
+                total, new_rate = quote.total, quote.new_rate
+            else:
+                raise InvalidInput(f"{action} can't be sent to be counted")
+            _check_total(total, expected_total)
+            number = self.conn.execute(
+                "SELECT COALESCE(MAX(job_number), 0) + 1 FROM count_jobs WHERE job_date = ?", (today.isoformat(),)
+            ).fetchone()[0]
+            job_id = self.conn.execute(
+                """
+                INSERT INTO count_jobs (loan_id, job_date, job_number, type, months_paid, principal_paid,
+                    new_rate, total, customer_name, item_code, item_type, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    loan.id,
+                    today.isoformat(),
+                    number,
+                    action.value,
+                    None if action is not TxType.RENEW else _decimal_text(months_paid),
+                    None if action is not TxType.PARTIAL else principal_paid,
+                    None if new_rate is None else _decimal_text(new_rate),
+                    total,
+                    loan.customer_name,
+                    loan.item_code,
+                    loan.item_type.value,
+                    self._stamp(),
+                ),
+            ).lastrowid
+        return self.get_count_job(job_id)
+
+    def get_count_job(self, job_id: int) -> CountJob:
+        row = self.conn.execute("SELECT * FROM count_jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"counting job {job_id} not found")
+        return _count_job(row)
+
+    def waiting_count_jobs(self) -> list[CountJob]:
+        """The money still to count, oldest first, from any day."""
+        rows = self.conn.execute(
+            "SELECT * FROM count_jobs INDEXED BY idx_count_jobs_waiting"
+            " WHERE status = 'waiting' ORDER BY job_date, job_number"
+        )
+        return [_count_job(row) for row in rows]
+
+    def _waiting_count_job(self, job_id: int) -> CountJob:
+        job = self.get_count_job(job_id)
+        if job.status is not CountStatus.WAITING:
+            raise InvalidInput(f"Count {job.job_number} is already closed")
+        return job
+
+    def count_job_counted(self, job_id: int) -> ActionResult:
+        """The money is counted: save the payment exactly as Collect would have, with the
+        figures fixed when it was sent, on the day it was sent."""
+        with transaction(self.conn):
+            job = self._waiting_count_job(job_id)
+            loan = self._active_loan(job.loan_id)
+            write_job_id, closed_ids = None, []
+            if job.type is TxType.REDEEM:
+                tx_id, closed_ids = self._redeem(loan, job.job_date, job.total)
+            elif job.type is TxType.RENEW:
+                tx_id, write_job_id = self._renew(loan, job.job_date, job.months_paid, job.total)
+            else:
+                tx_id, write_job_id = self._partial(loan, job.job_date, job.principal_paid, job.total, job.new_rate)
+            self.conn.execute(
+                "UPDATE count_jobs SET status = 'counted', closed_at = ?, transaction_id = ? WHERE id = ?",
+                (self._stamp(), tx_id, job.id),
+            )
+        write_job = None if write_job_id is None else self.get_write_job(write_job_id)
+        closed = tuple(self.get_write_job(closed_id) for closed_id in closed_ids)
+        return ActionResult(self.get_transaction(tx_id), write_job, closed)
+
+    def cancel_count_job(self, job_id: int) -> CountJob:
+        """Drop it: nothing is saved. Its number is not given again that day."""
+        with transaction(self.conn):
+            self._waiting_count_job(job_id)
+            self.conn.execute(
+                "UPDATE count_jobs SET status = 'cancelled', closed_at = ? WHERE id = ?", (self._stamp(), job_id)
+            )
+        return self.get_count_job(job_id)
+
+    # --------------------------------------------------- special rate (spec 3.13)
+
+    def set_special_rate(self, loan_id: int, on: bool, reason: str | None = None) -> bool:
+        """The boss's switch (the screen asks for the password), logged. On: the lower rate
+        setting whatever the amount. Off: the rate is picked again from the amount.
+        False if it did not change."""
+        with transaction(self.conn):
+            loan = self._active_loan(loan_id)
+            _check_not_waiting(loan)  # the figures of what is being counted can't change
+            if loan.special_rate == bool(on):
+                return False
+            rate = calc.loan_rate(loan.current_amount, self.rate_settings(), bool(on))
+            self._write_loan(loan.id, {"special_rate": int(bool(on)), "current_rate": _decimal_text(rate)})
+            self._audit(loan.id, SPECIAL_RATE, int(loan.special_rate), int(bool(on)), reason)
+            if rate != loan.current_rate:
+                self._audit(loan.id, "current_rate", _decimal_text(loan.current_rate), _decimal_text(rate), reason)
+        return True
 
     def _insert_transaction(
         self,
@@ -1403,7 +1621,7 @@ class Repo:
         return cur.lastrowid
 
     def _write_loan(self, loan_id: int, values: dict[str, object]) -> None:
-        """Write already converted values. Column names come from _LOAN_FIELDS only."""
+        """Write already converted values. Column names come from this file only."""
         assignments = ", ".join(f"{field} = ?" for field in values)
         self.conn.execute(
             f"UPDATE loans SET {assignments}, updated_at = ? WHERE id = ?",
@@ -1509,6 +1727,7 @@ class Repo:
             changed = {f: v for f, v in new_values.items() if v != row[f]}
             if not changed:
                 return 0
+            _check_not_waiting(self.get_loan(loan_id))
             if "pawn_date" in changed:
                 self._check_after_go_live(changed.get("item_code", row["item_code"]), changed["pawn_date"])
             code = changed.get("item_code", row["item_code"])
@@ -1539,6 +1758,7 @@ class Repo:
         with transaction(self.conn):
             for loan_id in ids:
                 loan = self._active_loan(loan_id)
+                _check_not_waiting(loan)
                 if not calc.can_forfeit(loan.forfeit_from_date, today):
                     raise InvalidInput(
                         f"{loan.item_code} cannot be forfeited until {loan.forfeitable_from}"
@@ -1623,8 +1843,7 @@ class Repo:
         case = self._open_case(case_id)
         if case.status is not CaseStatus.SEARCHING:
             raise InvalidInput(f"{case.number} already has its loan")
-        loan = self._active_loan(loan_id)
-        _check_not_reported_lost(loan)  # in another open case
+        loan = self._payable_loan(loan_id)  # not in another open case, not being counted
         self.conn.execute("UPDATE lost_cases SET loan_id = ?, status = 'found' WHERE id = ?", (loan.id, case_id))
         self._lost_step(case_id, CaseStep.LINKED)
 

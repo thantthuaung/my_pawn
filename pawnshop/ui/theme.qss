@@ -271,7 +271,46 @@ QLabel[role="writeLine"] {
     font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
+/* "Money to count" strip */
+
+QLabel[role="countNumber"] {
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 10px;
+    border-radius: 12px;
+    background: #16233F;
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+QLabel[role="countCode"] {
+    font-size: 19px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+}
+
+QLabel[role="countAmount"] {
+    font-size: 19px;
+    font-weight: 700;
+}
+
+QLabel[role="countResult"] {
+    font-size: 15px;
+    font-weight: 600;
+    color: #145A3A;
+}
+
 /* Loan summary, receipt check */
+
+QFrame#itemBand {
+    background: #EFF0F2;
+    border-radius: 12px;
+}
+
+QLabel[role="itemCode"] {
+    font-size: 34px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+}
 
 QLabel[role="cardName"] {
     font-size: 17px;
@@ -413,6 +452,10 @@ QLabel[role="total"] {
     font-size: 46px;
     font-weight: 900; /* ExtraBold, see the top of this file */
     color: #141821;
+}
+
+QLabel[role="total"][long="true"] {
+    font-size: 34px;
 }
 
 QLabel[role="totalKs"] {
@@ -787,6 +830,42 @@ QPushButton#mainButton {
     max-height: 50px;
     border-radius: 12px;
     font-size: 17px;
+}
+
+QPushButton[variant="compact"] {
+    min-height: 28px; /* 34px */
+    max-height: 28px;
+    border-radius: 8px;
+}
+
+QPushButton[kind="link"][variant="compact"] {
+    min-height: 24px; /* 28px */
+    max-height: 24px;
+}
+
+QPushButton#sendButton {
+    min-height: 50px; /* 56px, like the main button beside it */
+    max-height: 50px;
+    border-radius: 12px;
+    font-size: 16px;
+    padding: 2px 12px;
+}
+
+QPushButton#sendButton:focus {
+    padding: 0 10px;
+}
+
+QPushButton[kind="switch"],
+QPushButton[kind="switch"]:focus,
+QPushButton[kind="switch"]:hover,
+QPushButton[kind="switch"]:disabled {
+    min-height: 32px;
+    max-height: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-size: 15px;
+    font-weight: 600;
 }
 
 QPushButton#nextButton {

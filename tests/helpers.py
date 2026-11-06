@@ -50,6 +50,8 @@ class Shop:
 
     def close(self):
         self.night.entries.clear()  # closing would otherwise ask about unsaved loans
+        for job in self.repo.waiting_count_jobs():  # ... or about money still to count
+            self.repo.cancel_count_job(job.id)
         self.window.close()
         self.boss.close()
         self.conn.close()

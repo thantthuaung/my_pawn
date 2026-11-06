@@ -690,6 +690,55 @@ class ConfirmPanel(QFrame):
         self.confirmed.emit()
 
 
+class Switch(QPushButton):
+    """A sliding on/off switch with its name beside it. A button underneath, so it works
+    with Tab, Space and Enter. Pressing it changes nothing by itself: the screen decides
+    (the Counter asks for the password first) and calls set_on."""
+
+    TRACK_WIDTH, TRACK_HEIGHT, GAP = 40, 22, 10
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setProperty("kind", "switch")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.on = False
+
+    def set_on(self, on: bool) -> None:
+        self.on = on
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        self.ensurePolished()
+        metrics = self.fontMetrics()
+        return QSize(self.TRACK_WIDTH + self.GAP + metrics.horizontalAdvance(self.text()) + 4, 32)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        top = (self.height() - self.TRACK_HEIGHT) / 2
+        track = QRectF(2, top, self.TRACK_WIDTH - 2, self.TRACK_HEIGHT)
+        if self.hasFocus():
+            painter.setPen(QPen(QColor("#9DB6F0"), 3))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(track.adjusted(-1, -1, 1, 1), self.TRACK_HEIGHT / 2 + 1, self.TRACK_HEIGHT / 2 + 1)
+        on_color = ACCENT if self.isEnabled() else "#8A93A1"
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(on_color if self.on else "#C9D0DA"))
+        painter.drawRoundedRect(track, self.TRACK_HEIGHT / 2, self.TRACK_HEIGHT / 2)
+        painter.setBrush(QColor(WHITE))
+        knob = self.TRACK_HEIGHT - 6
+        left = track.right() - knob - 3 if self.on else track.left() + 3
+        painter.drawEllipse(QRectF(left, top + 3, knob, knob))
+        painter.setPen(QColor(TEXT if self.isEnabled() else SECONDARY))
+        painter.setFont(self.font())
+        text_box = self.rect().adjusted(self.TRACK_WIDTH + self.GAP, 0, 0, 0)
+        painter.drawText(text_box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
+        painter.end()
+
+
 class Tile(QFrame):
     """A small grey box with a caption, a value and an optional detail line."""
 

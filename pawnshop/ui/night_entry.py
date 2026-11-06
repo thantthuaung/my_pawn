@@ -49,6 +49,7 @@ from pawnshop.ui.widgets import (
     MoneyInput,
     Notice,
     SuffixField,
+    Switch,
     button,
     field,
     label,
@@ -59,7 +60,7 @@ from pawnshop.ui.widgets import (
 
 # Tonight's entries table: (width without the cell padding, stretch) per column, like
 # the mockup's grid. Stretching columns share the spare room; every row uses the same.
-COLUMNS = [(16, 0), (92, 0), (152, 0), (112, 11), (172, 16), (92, 0), (36, 0), (152, 14)]
+COLUMNS = [(16, 0), (92, 0), (152, 0), (112, 11), (172, 16), (92, 0), (92, 0), (152, 14)]
 AMOUNT_COLUMN = 5  # right-aligned
 REMOVE_WIDTH = 40
 EVENING_ENDS = time(6)  # opened before 6:00 AM, the receipts are from the evening before
@@ -120,7 +121,7 @@ class NightEntryScreen(QWidget):
     def _build_form(self) -> QWidget:
         card = self.form_card = Card(s.ADD_LOAN_TITLE)
         card.body.setSpacing(16)
-        # Made in Tab order: date, item type, name, address, amount, description.
+        # Made in Tab order: date, item type, special rate, name, address, amount, description.
         self.date_input = DateInput(self._usual_day(), today=self.store.today)
         self.code_input = self._line("")  # shows the number; nothing can be typed in it
         self.code_input.setObjectName("itemNumber")
@@ -128,6 +129,7 @@ class NightEntryScreen(QWidget):
         self.code_input.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.type_row = ButtonRow("segment")
         self.type_row.set_options([(kind, s.ITEM_TYPE_NAMES[kind]) for kind in ItemType], ItemType.NORMAL)
+        self.special_switch = Switch(s.SPECIAL_RATE)
         self.name_input = self._line(s.PLACEHOLDER_NAME)
         self.address_input = self._line(s.PLACEHOLDER_ADDRESS)
         self.amount_input = MoneyInput()
@@ -151,7 +153,14 @@ class NightEntryScreen(QWidget):
         top = Qt.AlignmentFlag.AlignTop
         grid.addLayout(date_box, 0, 0, top)
         grid.addLayout(code_box, 0, 1, top)
-        grid.addLayout(field(s.ITEM_TYPE, self.type_row), 0, 2, 1, 2, top)
+        grid.addLayout(field(s.ITEM_TYPE, self.type_row), 0, 2, top)
+        special = QWidget()  # as tall as the buttons beside it, with the switch in the middle
+        special.setFixedHeight(self.type_row.sizeHint().height())
+        special_row = QHBoxLayout(special)
+        special_row.setContentsMargins(0, 0, 0, 0)
+        special_row.addWidget(self.special_switch)
+        special_row.addStretch()
+        grid.addWidget(special, 0, 3, Qt.AlignmentFlag.AlignBottom)
         grid.addLayout(field(s.FIELD_NAME, self.name_input), 1, 0, top)
         grid.addLayout(field(s.FIELD_ADDRESS, self.address_input), 1, 1, top)
         grid.addLayout(amount_box, 1, 2, top)
@@ -194,6 +203,7 @@ class NightEntryScreen(QWidget):
         self.store.item_numbers_changed.connect(self._show_number)
         self.store.restored.connect(self._show_number)
         self.amount_input.value_changed.connect(self._show_rate)
+        self.special_switch.clicked.connect(self._toggle_special)
         self.add_button.clicked.connect(self.add)
         self.clear_button.clicked.connect(self.clear_boxes)
         self._show_rate()
@@ -245,6 +255,10 @@ class NightEntryScreen(QWidget):
         if day is not None and code is None:
             self.code_warning.setText(s.SET_YEAR_LETTER.format(year=day.year))
 
+    def _toggle_special(self) -> None:
+        self.special_switch.set_on(not self.special_switch.on)
+        self._show_rate()
+
     def _rate_text(self, amount: int) -> str:
         """3% · 2,000,000 or less"""
         settings = self.store.repo.rate_settings()
@@ -254,7 +268,10 @@ class NightEntryScreen(QWidget):
 
     def _show_rate(self) -> None:
         amount = self.amount_input.value()
-        if amount:
+        if self.special_switch.on:
+            rate = calc.format_rate(calc.special_rate(self.store.repo.rate_settings()))
+            self.rate_chip.set(s.RATE_CHIP.format(rate=rate, band=s.RATE_BAND_SPECIAL), "renew")
+        elif amount:
             self.rate_chip.set(self._rate_text(amount), "info")
         else:
             self.rate_chip.set(s.RATE_FROM_AMOUNT, "neutral")
@@ -293,6 +310,7 @@ class NightEntryScreen(QWidget):
             return None
         return NewLoan(
             day, "", texts["name"], texts["address"], amount, texts["description"], self.type_row.current(),
+            self.special_switch.on,
         )
 
     def add(self) -> None:
@@ -334,6 +352,7 @@ class NightEntryScreen(QWidget):
             self._stop_editing()
         for box in (self.name_input, self.address_input, self.description_input):
             box.clear()
+        self.special_switch.set_on(False)
         self.amount_input.set_value(None)
         self.type_row.set_current(ItemType.NORMAL)
         self.form_error.hide()
@@ -355,6 +374,8 @@ class NightEntryScreen(QWidget):
         self.amount_input.set_value(line.original_amount)
         self.description_input.setText(line.description)
         self.type_row.set_current(line.item_type)
+        self.special_switch.set_on(line.special_rate)
+        self._show_rate()
         self.form_error.hide()
         self.list_error.hide()
         self.added.hide()
@@ -419,7 +440,7 @@ class NightEntryScreen(QWidget):
                     Text(entry.customer_name, "cellName"),
                     Text(entry.address, "cellSoft"),
                     Text(calc.format_ks(entry.original_amount), "cellAmount"),
-                    Text(calc.format_rate(calc.pick_rate(entry.original_amount, settings))),
+                    Text(self._line_rate(entry, settings)),
                     Text(entry.description, "cellSoft"),
                 ],
                 data=entry,
@@ -436,6 +457,12 @@ class NightEntryScreen(QWidget):
         self.table.setVisible(bool(count))
         self.list_hint.setVisible(bool(count))
         self.list_empty.setVisible(not count)
+
+    @staticmethod
+    def _line_rate(entry: NewLoan, settings: calc.RateSettings) -> str:
+        """3% / Special 2.5%"""
+        rate = calc.format_rate(calc.loan_rate(entry.original_amount, settings, entry.special_rate))
+        return s.CHIP_SPECIAL.format(rate=rate) if entry.special_rate else rate
 
     def remove(self, index: int) -> None:
         """Only the last line can be removed: its number is given to the next line."""
@@ -489,7 +516,7 @@ class NightEntryScreen(QWidget):
             return
         count, total = len(self.entries), sum(entry.original_amount for entry in self.entries)
         try:
-            self.store.add_loans(self.entries)
+            self.store.add_loans(self.entries, s.SPECIAL_REASON_NIGHT)
         except ItemCodeInUse as error:
             set_message(self.list_error, s.SAVE_CODE_IN_USE.format(code=error.item_code), "danger")
             return

@@ -344,6 +344,41 @@ def _v6_item_numbers_and_types(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _v7_count_jobs_and_special_rate(conn: sqlite3.Connection) -> None:
+    # Payments sent to be counted (spec 3.12) and the boss's special rate (spec 3.13).
+    # The partial index holds only the special loans, with all the Table's filters, so
+    # its filter counts and searches just those from the index alone (pawnshop/records.py).
+    statements = [
+        "ALTER TABLE loans ADD COLUMN special_rate INTEGER NOT NULL DEFAULT 0 CHECK (special_rate IN (0, 1))",
+        """
+        CREATE TABLE count_jobs (
+            id INTEGER PRIMARY KEY,
+            loan_id INTEGER NOT NULL REFERENCES loans (id),
+            job_date TEXT NOT NULL,
+            job_number INTEGER NOT NULL,
+            type TEXT NOT NULL CHECK (type IN ('redeem', 'renew', 'partial')),
+            months_paid TEXT,
+            principal_paid INTEGER,
+            new_rate TEXT,
+            total INTEGER NOT NULL,
+            customer_name TEXT NOT NULL,
+            item_code TEXT NOT NULL,
+            item_type TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'counted', 'cancelled')),
+            created_at TEXT NOT NULL,
+            closed_at TEXT,
+            transaction_id INTEGER REFERENCES transactions (id),
+            UNIQUE (job_date, job_number)
+        )
+        """,
+        "CREATE UNIQUE INDEX idx_count_jobs_waiting ON count_jobs (loan_id) WHERE status = 'waiting'",
+        "CREATE INDEX idx_loans_special ON loans (pawn_date, status, item_type, customer_name, item_code, special_rate)"
+        " WHERE special_rate = 1",
+    ]
+    for statement in statements:
+        conn.execute(statement)
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -353,6 +388,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v4_lost_receipt_cases,
     _v5_records_indexes_and_authorship,
     _v6_item_numbers_and_types,
+    _v7_count_jobs_and_special_rate,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

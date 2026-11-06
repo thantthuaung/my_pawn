@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 
@@ -47,8 +47,9 @@ EXPORT_LIMIT = 1_000_000  # Excel holds 1,048,576 rows a sheet; more needs a sho
 # whole table, so then reading in order needs matches² > WALK_SEARCH × rows.
 WALK = 20
 WALK_SEARCH = 2000
-# The item type is not in the sort indexes, so read in order each row tested is fetched:
-# about PAGE × rows / matches fetches against the matches, so matches² > PAGE × rows.
+# The item type and the special rate are not in the sort indexes, so read in order each row
+# tested is fetched: about PAGE × rows / matches fetches against the matches, so
+# matches² > PAGE × rows.
 WALK_ITEM_TYPE = PAGE
 
 
@@ -139,6 +140,7 @@ _ITEM_TYPE = {RecordList.LOANS: "loans.item_type", RecordList.PAYMENTS: "t.snap_
 _TYPE_INDEX ={RecordList.LOANS: "idx_loans_item_type", RecordList.PAYMENTS: "idx_transactions_item_type"}
 _DAY_INDEX = {RecordList.LOANS: "idx_loans_day_item_type", RecordList.PAYMENTS: "idx_transactions_day_item_type"}
 _SEARCH_INDEX = {RecordList.LOANS: "idx_loans_name", RecordList.PAYMENTS: "idx_transactions_name"}
+_SPECIAL_INDEX = "idx_loans_special"  # only the loans with the special rate, with all these (db migration 7)
 _LIKE = "LIKE ? ESCAPE '\\'"
 _ALIAS = {RecordList.LOANS: "loans.", RecordList.PAYMENTS: "t."}
 # A search finds a loan by its name and code now; a payment by them as they were
@@ -156,6 +158,7 @@ class Filters:
     choice: Status | TxType | None = None  # None: all
     text: str = ""  # part of the name or item code
     item_type: ItemType | None = None  # None: all
+    special: bool = False  # only the loans with the special rate (the Loans list)
 
     @property
     def dates(self) -> bool:
@@ -184,7 +187,7 @@ def in_order(repo: Repo, which: RecordList, filters: Filters, sort: Sort, shown:
     size = repo.conn.execute(f"SELECT MAX(id) FROM {_TABLE[which]}").fetchone()[0] or 0
     if clean_text(filters.text):
         return shown * shown > WALK_SEARCH * size
-    if filters.item_type is not None:
+    if filters.item_type is not None or filters.special:
         return shown * shown > WALK_ITEM_TYPE * size
     lead = COLUMNS[which][sort.column].sort[0]
     if (filters.dates and lead == _DAY[which]) or (filters.choice is not None and lead == _CHOICE[which]):
@@ -194,8 +197,11 @@ def in_order(repo: Repo, which: RecordList, filters: Filters, sort: Sort, shown:
 
 def _one_index(which: RecordList, filters: Filters) -> str:
     """The index that alone answers a search or the counts: the dates' when there are
-    dates, then the names' for a search, or else the item type's. SQLite left to itself
-    would use the index of a status or item type and fetch each of its rows to test it."""
+    dates, then the names' for a search, or else the item type's; for the special loans,
+    their own. SQLite left to itself would use the index of a status or item type and
+    fetch each of its rows to test it."""
+    if filters.special:
+        return _SPECIAL_INDEX
     if filters.dates:
         return _DAY_INDEX[which]
     return _SEARCH_INDEX[which] if clean_text(filters.text) else _TYPE_INDEX[which]
@@ -228,6 +234,8 @@ def _where(which: RecordList, filters: Filters, ordered: bool, sort: Sort) -> tu
     if filters.item_type is not None:
         conditions.append(f"{term(_ITEM_TYPE[which])} = ?")
         params.append(filters.item_type.value)
+    if filters.special:  # written out: the special index is only used for exactly this
+        conditions.append(f"{term('loans.special_rate')} = 1")
     if text:
         found = _found(which, "s." if found_first else _ALIAS[which])
         conditions.append(f"({found})")
@@ -272,8 +280,11 @@ def page_query(
         conditions.append(f"({', '.join(terms)}) {before} ({', '.join('?' * len(terms))})")
         params += list(after)
     fields = LOAN_FIELDS if which is RecordList.LOANS else "t.*"
+    table = _FROM[which]
+    if filters.special and not ordered and not clean_text(filters.text):
+        table += f" INDEXED BY {_SPECIAL_INDEX}"  # the few special loans, then sorted
     sql = (
-        f"SELECT {fields} FROM {_FROM[which]} WHERE {' AND '.join(conditions) or '1'}"
+        f"SELECT {fields} FROM {table} WHERE {' AND '.join(conditions) or '1'}"
         f" ORDER BY {', '.join(f'{term} {order}' for term in terms)} LIMIT ?"
     )
     return sql, [*params, limit]
@@ -296,6 +307,8 @@ def counts_query(which: RecordList, filters: Filters) -> tuple[str, list[object]
         found = _found(which, _ALIAS[which])
         conditions.append(f"({found})")
         params += [like_pattern(text)] * found.count("?")
+    if filters.special:
+        conditions.append("loans.special_rate = 1")
     table = f"{_FROM[which]} INDEXED BY {_one_index(which, filters)}"
     where = " AND ".join(conditions) or "1"
     kinds = f"{_ITEM_TYPE[which]}, {_CHOICE[which]}"
@@ -309,6 +322,11 @@ class Counts:
 
     which: RecordList
     cells: dict[tuple[Status | TxType, ItemType], int]
+    special_cells: dict[tuple[Status | TxType, ItemType], int] = field(default_factory=dict)  # the special loans
+
+    def only_special(self) -> Counts:
+        """The same counts for the loans with the special rate."""
+        return Counts(self.which, self.special_cells)
 
     def by_choice(self, item_type: ItemType | None = None) -> dict[Status | TxType, int]:
         """Each status or type, among the chosen item type (None: all)."""
@@ -332,8 +350,13 @@ class Counts:
 def counts(repo: Repo, which: RecordList, filters: Filters) -> Counts:
     """The counts for the buttons (only the dates and the search matter here)."""
     kind = Status if which is RecordList.LOANS else TxType
-    rows = repo.conn.execute(*counts_query(which, filters))
-    return Counts(which, {(kind(choice), ItemType(item_type)): n for item_type, choice, n in rows})
+
+    def cells(chosen: Filters) -> dict[tuple[Status | TxType, ItemType], int]:
+        rows = repo.conn.execute(*counts_query(which, chosen))
+        return {(kind(choice), ItemType(item_type)): n for item_type, choice, n in rows}
+
+    special = cells(replace(filters, special=True)) if which is RecordList.LOANS else {}
+    return Counts(which, cells(replace(filters, special=False)), special)
 
 
 def every_row(

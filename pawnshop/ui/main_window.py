@@ -264,6 +264,10 @@ class MainWindow(QMainWindow):
         if unsaved and not self.close_anyway(unsaved):
             event.ignore()
             return
+        waiting = len(self.store.repo.waiting_count_jobs())
+        if waiting and not self.close_with_money_to_count(waiting):
+            event.ignore()
+            return
         try:
             path = self.store.auto_backup()
             if path:
@@ -278,6 +282,16 @@ class MainWindow(QMainWindow):
         self.show_tab(self.night_gate)
         answer = QMessageBox.question(
             self, s.UNSAVED_TITLE, s.unsaved_question(unsaved),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def close_with_money_to_count(self, waiting: int) -> bool:
+        """Payments are waiting to be counted (spec 3.12): show them and ask before closing."""
+        self.tab_bar.setCurrentIndex(self.pages.indexOf(self.counter))
+        answer = QMessageBox.question(
+            self, s.COUNTS_WAITING_TITLE, s.counts_waiting_question(waiting),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

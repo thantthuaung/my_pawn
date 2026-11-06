@@ -18,7 +18,9 @@ from pathlib import Path
 
 from pawnshop.repo import ItemType, NewLoan
 
-VERSION = 2  # 2: each line has an item type (a version 1 line is Normal)
+# 2: each line has an item type (a version 1 line is Normal).
+# 3: each line has the special rate switch (off in older lines).
+VERSION = 3
 
 
 class DraftUnreadable(Exception):
@@ -57,6 +59,7 @@ def save(path: Path, entries: list[NewLoan], day: date) -> None:
                 "address": entry.address,
                 "original_amount": entry.original_amount,
                 "description": entry.description,
+                "special_rate": entry.special_rate,
             }
             for entry in entries
         ],
@@ -75,7 +78,7 @@ def load(path: Path) -> Draft | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data["version"] not in (1, VERSION):
+        if data["version"] not in (1, 2, VERSION):
             raise ValueError(f"version {data['version']}")
         entries = [
             NewLoan(
@@ -86,6 +89,7 @@ def load(path: Path) -> Draft | None:
                 original_amount=_whole_number(entry["original_amount"]),
                 description=str(entry["description"]),
                 item_type=ItemType(entry.get("item_type", ItemType.NORMAL)),
+                special_rate=entry.get("special_rate", False) is True,
             )
             for entry in data["entries"]
         ]

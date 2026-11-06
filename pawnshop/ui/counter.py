@@ -1,9 +1,10 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""Counter screen (spec 6.2): find the loan, check the receipt, collect the money.
+"""Counter screen (spec 6.2): find the loan, check the receipt, collect the money,
+or send it to be counted while serving the next customer (spec 3.12).
 
-Layout, top to bottom: the "Receipts for the boss" strip (one row of cards),
-then two columns. The left column finds the loan and picks the customer. The
+Layout, top to bottom: the "Receipts for the boss" strip (one row of cards), the
+"Money to count" strip (only while something is waiting), then two columns. The left column finds the loan and picks the customer. The
 right column shows the loan; it scrolls, but the Total to collect box is
 pinned under it so the total and the main button are always in view.
 The look follows design/mockup/counter.html.
@@ -18,6 +19,7 @@ from html import escape
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -31,6 +33,7 @@ from pawnshop import calc
 from pawnshop.calc import Interest, NewStartReason, RateBand
 from pawnshop.repo import (
     ActionResult,
+    CountJob,
     LineState,
     Loan,
     NotActive,
@@ -42,12 +45,14 @@ from pawnshop.repo import (
     Status,
     Transaction,
     TxType,
+    WaitingToBeCounted,
     WriteJob,
     case_number,
 )
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
+from pawnshop.ui.lock import password_box, password_problem
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
     SECONDARY,
@@ -64,6 +69,7 @@ from pawnshop.ui.widgets import (
     Notice,
     Row,
     SuffixField,
+    Switch,
     Tile,
     button,
     clear_layout,
@@ -72,6 +78,7 @@ from pawnshop.ui.widgets import (
     message,
     rich,
     scroll_area,
+    set_message,
     set_prop,
     tab_after,
     tabular,
@@ -79,6 +86,7 @@ from pawnshop.ui.widgets import (
 
 REDEEM, RENEW, PARTIAL = "redeem", "renew", "partial"
 RECEIPT_LINES_SHOWN = 2  # "Check the receipt" shows the last 2 lines until "Show all"
+LONG_TOTAL = 10_000_000  # from here the total's digits are smaller, to fit beside the buttons at 1366 wide
 TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
 
 fd = calc.format_date
@@ -86,15 +94,20 @@ ks = calc.format_ks
 
 
 def loan_chips(loan: Loan) -> list[tuple[str, str]]:
+    special = []
+    if loan.special_rate and loan.status is Status.ACTIVE:
+        special = [(s.CHIP_SPECIAL.format(rate=calc.format_rate(loan.current_rate)), "renew")]
     if loan.reported_lost:
-        return [(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number), "danger")]
+        return [(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number), "danger"), *special]
     if loan.status is Status.DONE:
         return [(s.CHIP_DONE_NO_RECEIPT if loan.redeemed_without_receipt else s.CHIP_DONE, "done")]
     if loan.status is Status.FORFEITED:
         return [(s.CHIP_FORFEITED, "danger")]
+    if loan.count_number is not None:
+        return [(s.CHIP_WAITING_COUNT.format(n=loan.count_number), "warning"), *special]
     if loan.has_open_job:
-        return [(s.CHIP_WITH_BOSS, "warning")]
-    return [(s.CHIP_ACTIVE, "active")]
+        return [(s.CHIP_WITH_BOSS, "warning"), *special]
+    return [(s.CHIP_ACTIVE, "active"), *special]
 
 
 def bold(text: str) -> str:
@@ -433,6 +446,228 @@ class JobStrip(QWidget):
         QTimer.singleShot(0, self._fit)
 
 
+# ------------------------------------------------------- "Money to count" strip
+
+
+class CountCard(QFrame):
+    """One payment waiting to be counted, with Counted ✓ and Cancel; or, for a moment
+    after either (`result`), what became of it, in the same place and with no buttons."""
+
+    def __init__(self, job: CountJob, today: date, fresh: bool, result: str | None):
+        super().__init__()
+        self.setObjectName("jobCard")
+        self.setProperty("fresh", fresh)
+        self.job = job
+        self.result = result
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 5, 10, 5)
+        row.setSpacing(12)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(label(s.COUNT_NUMBER.format(n=job.job_number), "countNumber"))
+        top.addWidget(label(job.customer_name, "jobName", wrap=True), 1)
+        if job.job_date != today:
+            top.addWidget(label(s.JOB_FROM_DAY.format(date=fd(job.job_date)), "small"))
+        top.addWidget(Chip(s.TYPE_NAMES[job.type], TYPE_CHIPS.get(job.type, "neutral")))
+        texts.addLayout(top)
+        self.code = self.amount = self.counted_button = self.cancel_button = None
+        if result is None:
+            details = QHBoxLayout()
+            details.setSpacing(12)
+            self.code = label(s.item_label(job), "countCode")
+            self.amount = tabular(label(s.COUNT_AMOUNT.format(total=ks(job.total)), "countAmount"))
+            details.addWidget(self.code)
+            details.addWidget(self.amount)
+            details.addStretch()
+            texts.addLayout(details)
+            row.addLayout(texts, 1)
+            buttons = QVBoxLayout()
+            buttons.setSpacing(0)
+            self.counted_button = button(s.COUNTED, "primary")
+            self.cancel_button = button(s.COUNT_CANCEL, "link")
+            for widget in (self.counted_button, self.cancel_button):
+                widget.setProperty("variant", "compact")
+                # By mouse, the cursor stays where the other staff member is typing.
+                widget.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+                buttons.addWidget(widget)
+            row.addLayout(buttons)
+        else:
+            texts.addWidget(label(result, "countResult", wrap=True))
+            row.addLayout(texts, 1)
+
+    def tab_widgets(self) -> list[QWidget]:
+        return [] if self.counted_button is None else [self.counted_button, self.cancel_button]
+
+
+class CountStrip(QFrame):
+    """The payments sent to be counted, oldest first, in one row (spec 3.12). It shows
+    only while there is something in it. After Counted ✓ or Cancel the card stays for a
+    moment saying what happened, so the others don't move under the mouse and a
+    double-click can't press the next card's button."""
+
+    MIN_CARD_WIDTH = 500  # cards share the row; never narrower than this
+    RESULT_MS = 10_000  # how long a card says what happened
+    focus_left = Signal()  # the keyboard was on a button that has gone
+
+    def __init__(self, store: Store, tab_anchor: QWidget):
+        """`tab_anchor`: its buttons come after this in the Tab order."""
+        super().__init__()
+        self.setObjectName("strip")
+        self.store, self.tab_anchor = store, tab_anchor
+        self.results: dict[int, tuple[CountJob, str]] = {}  # job id -> the job and what happened
+        self.cards: list[CountCard] = []
+        self._seen: set[int] | None = None  # job ids already shown, to spot the one just sent
+        self._fresh: int | None = None
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 6, 16, 6)
+        outer.setSpacing(8)
+        self.columns = QHBoxLayout()
+        self.columns.setSpacing(14)
+        self.heading = QWidget()
+        heading = QVBoxLayout(self.heading)
+        heading.setContentsMargins(0, 0, 0, 0)
+        heading.setSpacing(2)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        self.title = label(s.COUNT_STRIP_TITLE, "h3")
+        title_row.addWidget(self.title)
+        self.count = label("", "countBadge")
+        self.count.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title_row.addWidget(self.count)
+        heading.addLayout(title_row)
+        self.more = label("", "secondaryStrong")
+        heading.addWidget(self.more)
+        heading.addStretch()
+        self.columns.addWidget(self.heading)
+        self.row_widget = QWidget()
+        self.row = QHBoxLayout(self.row_widget)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(10)
+        self.scroll = scroll_area(self.row_widget, horizontal=True)
+        self.columns.addWidget(self.scroll, 1)
+        outer.addLayout(self.columns)
+        self.error = message("", "danger")
+        self.error.hide()
+        outer.addWidget(self.error)
+        self.batches = Batches(
+            self.scroll, self._card, lambda card, _: self.row.insertWidget(self.row.count() - 1, card, 0, Qt.AlignmentFlag.AlignTop),
+            horizontal=True,
+        )
+        self.batches.added.connect(self._cards_added)
+        bar = self.scroll.horizontalScrollBar()
+        bar.valueChanged.connect(self.update_more)
+        bar.rangeChanged.connect(self.update_more)
+        store.counts_changed.connect(self.refresh)
+        store.day_changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self) -> None:
+        waiting = self.store.repo.waiting_count_jobs()  # oldest first
+        ids = {job.id for job in waiting}
+        if self._seen is not None and ids - self._seen:
+            self._fresh = max(ids - self._seen)
+        self._seen = ids
+        self.count.setText(str(len(waiting)))
+        set_prop(self.count, "empty", not waiting)
+        clear_layout(self.row)
+        self.row.addStretch()
+        self.cards = []
+        shown = waiting + [job for job, _ in self.results.values()]
+        self.batches.reset(sorted(shown, key=lambda job: (job.job_date, job.job_number)))
+        self.setVisible(bool(shown))
+        self._fit()
+
+    def _card(self, job: CountJob) -> CountCard:
+        result = self.results.get(job.id)
+        card = CountCard(job, self.store.today(), job.id == self._fresh, result[1] if result else None)
+        if result is None:
+            card.counted_button.clicked.connect(lambda: self._counted(card))
+            card.cancel_button.clicked.connect(lambda: self._cancel(card))
+        self.cards.append(card)
+        return card
+
+    def _cards_added(self) -> None:
+        tab_after(self.tab_anchor, [widget for card in self.cards for widget in card.tab_widgets()])
+        self._fit()
+
+    def _counted(self, card: CountCard) -> None:
+        had_focus = card.isAncestorOf(QApplication.focusWidget())
+        job = card.job
+        try:
+            result = self.store.count_job_counted(job.id)
+        except RepoError as error:
+            set_message(self.error, s.COUNT_FAILED.format(n=job.job_number, reason=error), "danger")
+            return
+        text = s.COUNT_SAVED_REDEEM if result.write_job is None else s.COUNT_SAVED_TRAY.format(n=result.write_job.job_number)
+        self._finished(job, text, had_focus)
+
+    def _cancel(self, card: CountCard) -> None:
+        had_focus = card.isAncestorOf(QApplication.focusWidget())
+        job = card.job
+        try:
+            self.store.cancel_count_job(job.id)
+        except RepoError as error:
+            set_message(self.error, s.COUNT_FAILED.format(n=job.job_number, reason=error), "danger")
+            return
+        self._finished(job, s.COUNT_CANCELLED, had_focus)
+
+    def _finished(self, job: CountJob, text: str, had_focus: bool) -> None:
+        self.error.hide()
+        self.results[job.id] = (job, text)
+        QTimer.singleShot(self.RESULT_MS, self, lambda: self.forget(job.id))
+        self.refresh()
+        if had_focus:
+            self.focus_left.emit()
+
+    def forget(self, job_id: int) -> None:
+        """The moment is over: its card goes."""
+        if self.results.pop(job_id, None) is not None:
+            self.refresh()
+
+    def _available(self) -> int:
+        """Width for the cards, worked out from this widget's width (the row may not be laid out yet)."""
+        self.ensurePolished()
+        margins = self.layout().contentsMargins()
+        return (
+            self.width() - 2 * self.frameWidth() - margins.left() - margins.right()
+            - self.heading.sizeHint().width() - self.columns.spacing()
+        )
+
+    def card_width(self) -> int:
+        gap, available = self.row.spacing(), self._available()
+        columns = max(1, (available + gap) // (self.MIN_CARD_WIDTH + gap))
+        return max(self.MIN_CARD_WIDTH, (available - gap * (columns - 1)) // columns)
+
+    def _fit(self) -> None:
+        """As tall as the tallest card, plus the sideways scroll bar only when it is needed."""
+        width = self.card_width()
+        height = 0
+        for card in self.cards:
+            card.setFixedWidth(width)
+            card.ensurePolished()
+            height = max(height, card.sizeHint().height(), card.heightForWidth(width))
+        total = len(self.cards) * width + max(0, len(self.cards) - 1) * self.row.spacing()
+        bar = self.scroll.horizontalScrollBar().sizeHint().height() if total > self._available() else 0
+        self.scroll.setFixedHeight(height + bar)
+        QTimer.singleShot(0, self, self.update_more)
+
+    def update_more(self) -> None:
+        left = self.scroll.horizontalScrollBar().value()
+        right = left + self.scroll.viewport().width()
+        hidden = sum(1 for card in self.cards if card.x() < left or card.x() + card.width() > right) + self.batches.left()
+        self.more.setText(s.STRIP_MORE.format(n=hidden) if hidden else "")
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self, self._fit)
+
+
 # ---------------------------------------------------------------- the screen
 
 
@@ -460,6 +695,9 @@ class CounterScreen(QWidget):
         outer = self.outer
         self.strip = JobStrip(store)
         outer.addWidget(self.strip)
+        self.count_strip = CountStrip(store, self.strip.hide_button)
+        self.count_strip.focus_left.connect(self._back_to_work)
+        outer.addWidget(self.count_strip)
         columns = QHBoxLayout()
         columns.setSpacing(24)
         columns.addWidget(self._build_left())
@@ -613,9 +851,18 @@ class CounterScreen(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(label(loan.customer_name, "cardName", wrap=True), 1)
-        for text, kind in loan_chips(loan):
+        chips = loan_chips(loan)
+        roomy = len(chips) == 1 and loan.count_number is None  # otherwise they get a row of their own
+        for text, kind in chips if roomy else ():
             top.addWidget(Chip(text, kind), 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(top)
+        if not roomy:
+            own_row = QHBoxLayout()
+            own_row.setSpacing(6)
+            for text, kind in chips:
+                own_row.addWidget(Chip(text, kind))
+            own_row.addStretch()
+            layout.addLayout(own_row)
         layout.addWidget(label(loan.address, "address", wrap=True))
         layout.addWidget(label(loan.description, "small", wrap=True))
         card.clicked.connect(lambda loan_id=loan.id: self.pick(loan_id))
@@ -678,6 +925,8 @@ class CounterScreen(QWidget):
         self.lost_block = LostBlock()
         self.lost_block.open_case.connect(self.open_case)
         page.addWidget(self.lost_block)
+        self.waiting_notice = Notice("warning")  # there too: the money is being counted
+        page.addWidget(self.waiting_notice)
 
         self.result_card = Card()
         self.result_card.body.setSpacing(16)
@@ -761,6 +1010,21 @@ class CounterScreen(QWidget):
     def _build_summary(self) -> QWidget:
         card = Card()
         card.body.setSpacing(20)
+        # The item, big, so it can be fetched while the money is counted (spec 3.12).
+        self.item_band = QFrame()
+        self.item_band.setObjectName("itemBand")
+        band = QHBoxLayout(self.item_band)
+        band.setContentsMargins(16, 8, 16, 8)
+        band.setSpacing(14)
+        band.addWidget(icons.icon_label("package", TEXT, 32, 1.6))
+        band_texts = QVBoxLayout()
+        band_texts.setSpacing(0)
+        self.item_caption = label(s.ITEM_CAPTION, "fetchCaption")
+        self.item_code = label("", "itemCode")
+        band_texts.addWidget(self.item_caption)
+        band_texts.addWidget(self.item_code)
+        band.addLayout(band_texts, 1)
+        card.body.addWidget(self.item_band)
         top = QHBoxLayout()
         top.setSpacing(12)
         who = QVBoxLayout()
@@ -779,9 +1043,12 @@ class CounterScreen(QWidget):
         self.sum_forfeit = label("", "small")
         self.sum_forfeit.setAlignment(Qt.AlignmentFlag.AlignRight)
         status.addWidget(self.sum_forfeit)
+        self.special_switch = Switch(s.SPECIAL_RATE)
+        status.addWidget(self.special_switch, 0, Qt.AlignmentFlag.AlignRight)
         status.addStretch()
         top.addLayout(status)
         card.body.addLayout(top)
+        card.body.addWidget(self._build_special_ask())
         tiles = QHBoxLayout()
         tiles.setSpacing(12)
         self.tile_original = Tile(s.TILE_ORIGINAL)
@@ -793,8 +1060,76 @@ class CounterScreen(QWidget):
         card.body.addLayout(tiles)
         return card
 
+    def _build_special_ask(self) -> QWidget:
+        """The boss's password, in place, every time the switch is pressed (spec 3.13)."""
+        self.special_ask = QWidget()
+        ask = QVBoxLayout(self.special_ask)
+        ask.setContentsMargins(0, 0, 0, 0)
+        ask.setSpacing(8)
+        self.special_ask_title = label("", "fieldLabel")
+        ask.addWidget(self.special_ask_title)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.special_password = password_box()
+        row.addWidget(self.special_password, 1)
+        self.special_cancel_button = button(s.CANCEL)
+        self.special_yes_button = button("", "primary")
+        row.addWidget(self.special_cancel_button)
+        row.addWidget(self.special_yes_button)
+        ask.addLayout(row)
+        self.special_error = message("", "danger")
+        self.special_error.hide()
+        ask.addWidget(self.special_error)
+        self.special_ask.hide()
+        self.special_switch.clicked.connect(self._ask_special)
+        self.special_cancel_button.clicked.connect(self._special_cancelled)
+        self.special_yes_button.clicked.connect(self._check_special)
+        self.special_password.returnPressed.connect(self._check_special)
+        self.special_password.textEdited.connect(self.special_error.hide)
+        return self.special_ask
+
+    def _close_special_ask(self) -> None:
+        self.special_password.clear()
+        self.special_error.hide()
+        self.special_ask.hide()
+
+    def _ask_special(self) -> None:
+        on = not self.loan.special_rate
+        self.special_ask_title.setText(s.SPECIAL_ASK_ON if on else s.SPECIAL_ASK_OFF)
+        self.special_yes_button.setText(s.SPECIAL_TURN_ON if on else s.SPECIAL_TURN_OFF)
+        self.special_password.clear()
+        self.special_error.hide()
+        self.special_ask.show()
+        self.special_password.setFocus()
+
+    def _special_cancelled(self) -> None:
+        self.special_switch.setFocus()  # first: hiding what has the focus scrolls the page to the next box
+        self._close_special_ask()
+
+    def _check_special(self) -> None:
+        problem = password_problem(self.store, self.special_password.text(), s.SPECIAL_NEEDS_PASSWORD)
+        if problem:
+            set_message(self.special_error, problem, "danger")
+            self.special_password.clear()
+            self.special_password.setFocus()
+            return
+        self.special_switch.setFocus()  # first: hiding what has the focus scrolls the page to the next box
+        try:
+            self.store.set_special_rate(self.loan.id, not self.loan.special_rate, s.SPECIAL_REASON_COUNTER)
+        except RepoError as error:
+            self.special_password.clear()
+            set_message(self.special_error, s.SAVE_FAILED.format(reason=error), "danger")
+            self.special_password.setFocus()
+            return
+        self._close_special_ask()
+
     def _fill_summary(self) -> None:
         loan = self.loan
+        self._close_special_ask()
+        self.item_code.setText(s.item_label(loan))
+        self.special_switch.set_on(loan.special_rate)
+        self.special_switch.setVisible(loan.status is Status.ACTIVE)
+        self.special_switch.setEnabled(loan.count_number is None)  # the figures being counted can't change
         self.sum_name.setText(loan.customer_name)
         self.sum_address.setText(loan.address)
         self.sum_description.setText(loan.description)
@@ -812,6 +1147,8 @@ class CounterScreen(QWidget):
         settings = self.store.repo.rate_settings()
         low = calc.rate_band(loan.current_amount, settings) is RateBand.LOW
         band = (s.RATE_BAND_LOW if low else s.RATE_BAND_HIGH).format(threshold=ks(settings.threshold))
+        if loan.special_rate:
+            band = s.RATE_BAND_SPECIAL
         paid_ahead = calc.is_paid_ahead(loan.current_start_date, self.store.today())
         self.tile_original.set(calc.paper_line(loan.pawn_date, loan.original_amount))
         self.tile_current.set(s.AMOUNT_KS.format(amount=ks(loan.current_amount)))
@@ -995,8 +1332,8 @@ class CounterScreen(QWidget):
         inner.setObjectName("totalBox")
         wrapper.addWidget(inner)
         row = QHBoxLayout(inner)
-        row.setContentsMargins(22, 14, 22, 14)
-        row.setSpacing(24)
+        row.setContentsMargins(18, 14, 18, 14)
+        row.setSpacing(16)
 
         left = QVBoxLayout()
         left.setSpacing(4)
@@ -1014,22 +1351,28 @@ class CounterScreen(QWidget):
         left.addStretch()
         row.addLayout(left, 1)
 
-        action = QWidget()
-        action.setMinimumWidth(360)
-        action.setMaximumWidth(500)
+        action = QWidget()  # as wide as its two buttons need, at least half the row
+        action.setMaximumWidth(560)
         action_layout = QVBoxLayout(action)
         action_layout.setContentsMargins(0, 0, 0, 0)
         action_layout.setSpacing(12)
         self.next_text = label("", "totalNext", wrap=True)
         action_layout.addWidget(self.next_text)
         action_layout.addStretch()
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
         self.main_button = button("", "primary")
         self.main_button.setObjectName("mainButton")
-        action_layout.addWidget(self.main_button)
+        buttons.addWidget(self.main_button, 1)
+        self.send_button = button(s.SEND_TO_COUNT)
+        self.send_button.setObjectName("sendButton")
+        buttons.addWidget(self.send_button)
+        action_layout.addLayout(buttons)
         self.confirm = ConfirmPanel(s.YES_COLLECTED, s.GO_BACK, size="large")
         action_layout.addWidget(self.confirm)
         row.addWidget(action, 1)
         self.main_button.clicked.connect(self._ask_confirm)
+        self.send_button.clicked.connect(self._send_to_count)
         self.confirm.confirmed.connect(self._collect)
         self.confirm.cancelled.connect(self._confirm_cancelled)
         return self.total_box
@@ -1062,13 +1405,16 @@ class CounterScreen(QWidget):
         today = self.store.today()
         self.confirm.hide()
         self.main_button.show()
+        self.send_button.show()
         self.next_text.show()
+        self.item_caption.setText(s.ITEM_CAPTION)
         self._action = self._quote_total = None
         self._confirm_detail = ""
         self.collect_message.hide()
         self.rate_warning_holder.hide()
         self.boss_note_holder.hide()
         self.lost_block.hide()
+        self.waiting_notice.hide()
 
         if loan.reported_lost:  # no Redeem, Renew or Partial payment for it (spec 3.10)
             self.collect_card.hide()
@@ -1086,6 +1432,12 @@ class CounterScreen(QWidget):
                 self._show_old_receipt()
             else:
                 self.done_notice.set(self._closed_text(), "neutral", s.NOTHING_TO_COLLECT)
+            return
+        if loan.count_number is not None:  # it can't be paid again until counted or cancelled (spec 3.12)
+            self.collect_card.hide()
+            self.total_box.hide()
+            self.done_notice.hide()
+            self.waiting_notice.set(s.WAITING_COUNT_TITLE.format(n=loan.count_number), "warning", s.WAITING_COUNT_DO)
             return
         self.done_notice.hide()
         self.collect_card.show()
@@ -1106,6 +1458,7 @@ class CounterScreen(QWidget):
             if open_jobs:
                 self.collect_message.set(s.RECEIPT_WITH_BOSS_WARNING, "warning")
             self._show_total(quote.total, quote.interest, s.NEXT_REDEEM, s.BUTTON_REDEEM, s.CONFIRM_REDEEM)
+            self.item_caption.setText(s.FETCH_ITEM)
             self._action = (REDEEM, None)
             return
 
@@ -1184,7 +1537,8 @@ class CounterScreen(QWidget):
             band = (s.RATE_BAND_LOW_TEXT if low else s.RATE_BAND_HIGH_TEXT).format(
                 threshold=ks(settings.threshold)
             )
-            text = s.RATE_CHANGES.format(
+            template = s.RATE_CHANGES_SPECIAL if loan.special_rate else s.RATE_CHANGES
+            text = template.format(
                 band=band,
                 direction=s.RATE_UP if quote.new_rate > loan.current_rate else s.RATE_DOWN,
                 old=calc.format_rate(loan.current_rate),
@@ -1236,6 +1590,7 @@ class CounterScreen(QWidget):
         self._quote_total = total
         self._confirm_detail = confirm_detail
         self.total_value.setText(s.NO_TOTAL if total is None else ks(total))
+        set_prop(self.total_value, "long", total is not None and total >= LONG_TOTAL)
         self.total_ks.setVisible(total is not None)
         if total is None:
             self.total_chip.hide()
@@ -1244,6 +1599,7 @@ class CounterScreen(QWidget):
         self.next_text.setText(next_text)
         self.main_button.setText(button_text.format(total=s.NO_TOTAL if total is None else ks(total)))
         self.main_button.setEnabled(total is not None)
+        self.send_button.setEnabled(total is not None)
 
     def _blocked(self, text: str) -> None:
         self.collect_message.set(text, "warning")
@@ -1255,6 +1611,7 @@ class CounterScreen(QWidget):
         if self._action is None or self._quote_total is None:
             return
         self.main_button.hide()
+        self.send_button.hide()
         self.next_text.hide()
         self.confirm.ask(
             s.CONFIRM_COLLECT.format(total=ks(self._quote_total), name=self.loan.customer_name),
@@ -1263,8 +1620,40 @@ class CounterScreen(QWidget):
 
     def _confirm_cancelled(self) -> None:
         self.main_button.show()
+        self.send_button.show()
         self.next_text.show()
         self.main_button.setFocus()
+
+    def _send_to_count(self) -> None:
+        """Saves no payment: a counting job, and the Counter clears for the next customer (spec 3.12)."""
+        if self._action is None or self._quote_total is None:
+            return
+        kind, value = self._action
+        try:
+            self.store.send_to_count(
+                self.loan.id, TxType(kind), expected_total=self._quote_total,
+                months_paid=value if kind == RENEW else None,
+                principal_paid=value if kind == PARTIAL else None,
+            )
+        except QuoteChanged:
+            self._reload_loan()
+            self.collect_message.set(s.QUOTE_CHANGED, "danger")
+            return
+        except (ReceiptWithBoss, NotActive, ReportedLost, WaitingToBeCounted):
+            self._reload_loan()  # the screen now shows why
+            return
+        except RepoError as error:
+            self._reload_loan()
+            self.collect_message.set(s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.next_customer()
+
+    def _back_to_work(self) -> None:
+        """The keyboard was on a Counted ✓ or Cancel that has gone."""
+        if self.loan is None:
+            self.date_input.start_typing()
+        elif self.main_button.isVisibleTo(self):
+            self.main_button.setFocus()
 
     def _collect(self) -> None:
         loan, total, (kind, value) = self.loan, self._quote_total, self._action

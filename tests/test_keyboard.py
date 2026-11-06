@@ -125,6 +125,44 @@ def test_the_tabs_open_with_ctrl_and_a_number_and_unlock_with_enter(shop):
     assert focus(shop) is shop.counter.date_input.edit
 
 
+def test_send_to_count_and_counted_with_the_keyboard_only(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-14", name="U Kyaw Min")
+    start(shop)
+    c = shop.counter
+    type_text(shop, "10 Sep 2026")
+    press(shop, Qt.Key.Key_Tab)
+    type_text(shop, "455000")
+    press(shop, Qt.Key.Key_Return)  # search
+    press(shop, Qt.Key.Key_Return)  # pick the customer
+    assert focus(shop) is c.main_button
+    press(shop, Qt.Key.Key_Tab)
+    assert focus(shop) is c.send_button
+    press(shop, Qt.Key.Key_Return)  # Send to count: nothing saved, ready for the next customer
+    assert focus(shop) is c.date_input.edit
+    assert shop.repo.get_loan(loan.id).status is Status.ACTIVE
+    [card] = c.count_strip.cards
+    tab_to(shop, card.counted_button)
+    press(shop, Qt.Key.Key_Tab)
+    assert focus(shop) is card.cancel_button
+    press(shop, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+    press(shop, Qt.Key.Key_Return)  # Counted ✓
+    assert shop.repo.get_loan(loan.id).status is Status.DONE
+    assert focus(shop) is c.date_input.edit  # back to work, not lost with the button
+
+
+def test_the_special_rate_switch_with_the_keyboard_only(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    start(shop)
+    c = shop.find(loan)
+    tab_to(shop, c.special_switch)
+    press(shop, Qt.Key.Key_Return)
+    assert focus(shop) is c.special_password
+    type_text(shop, PASSWORD)
+    press(shop, Qt.Key.Key_Return)
+    assert shop.repo.get_loan(loan.id).special_rate
+    assert focus(shop) is c.special_switch
+
+
 def test_night_entry_with_the_keyboard_only(shop):
     start(shop)
     unlock_with_keys(shop, Qt.Key.Key_2)

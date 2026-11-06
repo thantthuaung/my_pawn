@@ -85,7 +85,7 @@ def test_upgrading_keeps_existing_codes_and_counts_them_as_used(tmp_path):
 
     conn = db.connect(path)
     repo = Repo(conn)
-    assert db.schema_version(conn) == 6
+    assert db.schema_version(conn) == db.SCHEMA_VERSION
     loans = repo.all_loans()
     assert [loan.item_code for loan in loans] == ["B-14", "W-12", "W-3", "W-12A"]  # unchanged
     assert {loan.item_type for loan in loans} == {ItemType.NORMAL}

@@ -429,7 +429,7 @@ class EditSection(QWidget):
         if amount == self.loan.current_amount:
             rate = self.loan.current_rate
         else:
-            rate = calc.pick_rate(amount, self.store.repo.rate_settings())
+            rate = calc.loan_rate(amount, self.store.repo.rate_settings(), self.loan.special_rate)
         self.rate_input.setText(_rate_text(rate))
 
     def _capitals(self, text: str) -> None:
@@ -486,8 +486,9 @@ class EditSection(QWidget):
         amount = self.current_input.value()
         if amount:
             settings = self.store.repo.rate_settings()
-            rate = calc.format_rate(calc.pick_rate(amount, settings))
-            self.rate_hint.setText(s.RATE_HINT.format(rate=rate, amount=calc.format_ks(amount)))
+            rate = calc.format_rate(calc.loan_rate(amount, settings, self.loan.special_rate))
+            template = s.RATE_HINT_SPECIAL if self.loan.special_rate else s.RATE_HINT
+            self.rate_hint.setText(template.format(rate=rate, amount=calc.format_ks(amount)))
         self.rate_hint.setVisible(bool(amount))
         start = self._date(self.forfeit_from_input)
         if isinstance(start, date):

@@ -70,6 +70,17 @@ def pick_rate(amount: int, settings: RateSettings) -> Decimal:
     return settings.rate_high
 
 
+def special_rate(settings: RateSettings) -> Decimal:
+    """The boss's special rate (spec 3.13): the lower of the two rate settings."""
+    return min(settings.rate_low, settings.rate_high)
+
+
+def loan_rate(amount: int, settings: RateSettings, special: bool = False) -> Decimal:
+    """The rate to give a loan of `amount`: the special rate if it has the switch on,
+    otherwise picked from the amount."""
+    return special_rate(settings) if special else pick_rate(amount, settings)
+
+
 # --------------------------------------------------------- 3.2 Counting time
 
 
@@ -299,11 +310,13 @@ def quote_partial(
     today: date,
     principal_paid: int,
     settings: RateSettings,
+    special: bool = False,
 ) -> PartialQuote:
     """Pay all the rounded interest owed plus part of the loan.
 
     The new rate is picked from `settings`, which must be the settings in
-    force today (assumption 10.3). While paid ahead the start date is kept
+    force today (assumption 10.3); a loan with the special rate keeps to the
+    lower setting instead (spec 3.13). While paid ahead the start date is kept
     (assumption 10.2); otherwise it becomes today.
     """
     _check_amount(amount)
@@ -315,7 +328,7 @@ def quote_partial(
     owed = months_owed(start, today)
     interest = interest_for(amount, rate, owed.months)
     new_amount = amount - principal_paid
-    new_rate = pick_rate(new_amount, settings)
+    new_rate = loan_rate(new_amount, settings, special)
     if owed.reason is MonthsReason.PAID_AHEAD:
         new_start, reason = start, NewStartReason.PAID_AHEAD_KEPT
     else:

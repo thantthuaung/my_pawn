@@ -54,11 +54,11 @@ def test_tab_goes_through_the_boxes_in_order(shop):
     night = open_night_entry(shop)
     night.date_input.setFocus()
     order = []
-    for _ in range(6):
+    for _ in range(7):
         order.append(shop.window.focusWidget())
         QTest.keyClick(shop.window.focusWidget(), Qt.Key.Key_Tab)
     assert order == [
-        night.date_input.edit, night.type_row.buttons[ItemType.NORMAL], night.name_input,
+        night.date_input.edit, night.type_row.buttons[ItemType.NORMAL], night.special_switch, night.name_input,
         night.address_input, night.amount_input, night.description_input,
     ]
 

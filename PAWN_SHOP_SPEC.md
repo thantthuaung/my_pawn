@@ -73,6 +73,7 @@ README.md
 - The two rates and the 2,000,000 threshold are settings the owner can change in Admin.
 - Each loan stores the rate it was given. Changing the settings only affects new loans and new partial payments, never past transactions.
 - After a partial payment, the rate is picked again from the new amount. Example: 2,400,000 at 2.5% pays off 500,000 → 1,900,000 at 3%.
+- The boss can give a loan the **special rate**: the lower rate whatever the amount (3.13).
 
 ### 3.2 Counting time
 
@@ -132,7 +133,7 @@ The screen shows the reason in words, e.g. "Leftover 11 or more days count as a 
 ### 3.6 Partial payment
 
 - The customer pays the full rounded interest owed plus some of the loan (more than 0, less than the current amount; for the whole amount, use Redeem).
-- New amount = current amount − amount paid off. The rate is picked again (3.1).
+- New amount = current amount − amount paid off. The rate is picked again (3.1), unless the loan has the special rate (3.13).
 - New start date = **today**.
 - The receipt now needs a new line, written by the boss (3.9).
 
@@ -225,6 +226,33 @@ Changed 7 Nov 2026. This replaces the old box codes that staff typed in, and the
 - All types share one number series. The type is a label shown with the code everywhere: `W-1234 · Small box`.
 - History and exports show the type as it was at the time, like the name and code.
 
+### 3.12 Counting the money while serving the next customer
+
+Added 7 Nov 2026. The amounts are large and counted by hand. With the paper book, the staff member writing gave the item number to a second staff member, who counted the money while the first carried on with the next customer. The app allows the same. **Collect still works as before**; this is a second way to take a payment.
+
+- **Send to count**, next to the Collect button, saves no payment. It makes a **counting job** with its own number, "Count 1, 2, 3…": a running number per day that is never given twice in a day and is separate from the boss's receipt numbers. The job holds the action (Redeem, Renew or Partial payment), the customer, the item code and type, and the exact amount to collect. The Counter then clears for the next customer.
+- It is available whenever Collect is: a Redeem while the receipt is with the boss is allowed (and warned about) as with Collect; Renew and Partial payment wait for the receipt (3.9).
+- The waiting jobs show in the **Money to count** strip (6.2). Each job has two buttons:
+  - **Counted ✓** saves the payment exactly as Collect would have, with the figures fixed when it was sent. It is one press, with no Yes/No question: the amount is on the card, and the staff member has just counted it. Its business day is the day it was sent, even if it is counted after midnight. A partial payment uses the rate picked when it was sent, even if the rate settings changed since.
+  - **Cancel** drops the job. Nothing is saved, and the loan can be paid again at the figures of that moment. A cancelled job's number is not given again that day.
+- For Renew and Partial payment, the boss's receipt job (3.9) is made when the money is counted, not when it is sent. Until then nothing changes on the receipt.
+- **While a loan is waiting to be counted**, its status chip is "Waiting to be counted: Count 3" and it can't be paid again: the Counter shows that in Collect's place, and the repository refuses a payment. So that the figures can't change under the job, the repository also refuses, until the job is counted or cancelled: the Special rate switch (3.13), Admin's Edit a loan, forfeiting it, and linking it to a lost-receipt case. A loan has one waiting job at most.
+- Only counted payments go into totals, Reports, History and the night checks: until then there is no transaction at all.
+- Waiting jobs are kept in the database, so they survive closing the app. **Closing the app with jobs still waiting asks first.** Jobs from earlier days stay in the strip, with their date, until counted or cancelled.
+
+### 3.13 Special rate
+
+Added 7 Nov 2026. Some special customers get the lower rate even when the amount is 2,000,000 or less.
+
+- The boss turns it on or off with the **Special rate** switch on the Counter (6.2), which needs the password every time. Night entry, already behind the password, has the same switch for new loans (6.4).
+- While it is on, the loan uses the **lower of the two rate settings** (2.5% today) whatever the amount. It applies to the payment being made now and to every payment after it: the whole of the interest owed is worked out at the new rate.
+- It stays on for that loan. Renewals keep the rate, and a partial payment takes the lower rate setting of that day (3.1, 10.3) instead of picking from the new amount. Example: 1,900,000 with the special rate, paying off 500,000 → 1,400,000, still at 2.5%.
+- Turning it off picks the rate again from the current amount and the settings of that day (3.1).
+- As with every loan, the rate is stored on the loan: changing the rate settings later changes a special loan's rate only at its next partial payment.
+- Staff see a "Special 2.5%" chip on the loan, with the loan's own rate, but can't change it.
+- Every switch on or off goes in the change log, including a new loan saved at Night entry with it on; a change of the rate is its own row. Payments keep the rate actually used, as for every loan.
+- Admin's Edit a loan does not have the switch. A new current amount typed there fills in the special rate, and the boss can still change the rate by hand.
+
 ## 4. Test cases (must pass in `tests/test_calc.py`)
 
 Rates:
@@ -303,6 +331,7 @@ Exact interest can need more than two decimal places (e.g. 2,000,001 × 2.5% = 5
 | description | including weight |
 | current_amount | |
 | current_rate | |
+| special_rate | 1 while the boss's Special rate switch is on (3.13), otherwise 0 |
 | current_start_date | |
 | forfeit_from_date | the 1-year forfeit clock counts from here (see 10.1) |
 | status | `active` / `done` / `forfeited` |
@@ -347,6 +376,27 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | created_at | |
 | given_back_at | NULL while open; the time the job was closed |
 | close_reason | NULL when given back normally; why it was closed automatically (e.g. the loan was redeemed while the receipt was with the boss, see 3.9) |
+
+**count_jobs**: payments sent to be counted (3.12)
+
+| Column | Notes |
+|---|---|
+| id | |
+| loan_id | |
+| job_date | the business day: the payment is saved on this day, even if counted after midnight |
+| job_number | "Count n": running number per day, unique with the day; cancelled jobs still count |
+| type | `redeem` / `renew` / `partial` |
+| months_paid | Renew only |
+| principal_paid | Partial payment only |
+| new_rate | Partial payment only: the rate picked when it was sent |
+| total | the exact amount to collect |
+| customer_name, item_code, item_type | as they were when it was sent |
+| status | `waiting` / `counted` / `cancelled` |
+| created_at | |
+| closed_at | when it was counted or cancelled |
+| transaction_id | the payment, once counted |
+
+A unique index allows a loan one waiting job only.
 
 **audit_log**: every Admin change, never edited or deleted
 
@@ -403,7 +453,7 @@ Migration 6 starts it with 2024 Z, 2025 B and 2026 W. A number already on a loan
 
 `rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to", set in Admin), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change.
 
-**Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone. Migration 6 adds the item type: `(item_type, status, date)` and `(date, status, item_type, name, code)` indexes (the same for payments, with the snapshot's type and the loan), and the name indexes hold the type too. The counts and a search read one index alone: the dates' with dates, the names' for a search without dates, or else the item type's.
+**Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone. Migration 6 adds the item type: `(item_type, status, date)` and `(date, status, item_type, name, code)` indexes (the same for payments, with the snapshot's type and the loan), and the name indexes hold the type too. The counts and a search read one index alone: the dates' with dates, the names' for a search without dates, or else the item type's. Migration 7 adds a partial index for the Special rate filter: the date, status, item type, name, code and the flag, holding only the special loans, so its count and search read just those.
 
 Wrap every money action in a single database transaction. For example, a renewal updates the loan, inserts the transaction and inserts the write job all together, or not at all.
 
@@ -412,7 +462,7 @@ Wrap every money action in a single database transaction. For example, a renewal
 One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒 | **Admin** 🔒 | **History** 🔒 | **Lost receipts**, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong. At the right of the header: **Lock** (on an unlocked tab), **Boss screen** and **About** (6.9).
 
 ### 6.1 Password
-- **One password** unlocks Night entry, Reports, Admin and History. Counter, Lost receipts and the Boss screen need no password; in Lost receipts, recording the proof, redeeming without the receipt and closing as not found ask for it in place (3.10).
+- **One password** unlocks Night entry, Reports, Admin and History. Counter, Lost receipts and the Boss screen need no password; in Lost receipts, recording the proof, redeeming without the receipt and closing as not found ask for it in place (3.10), and so does the Counter's Special rate switch, every time (3.13).
 - On first run, ask the owner to set the password.
 - Store it hashed (`hashlib.pbkdf2_hmac` with a random salt), never in plain text.
 - A tab locks again when the user leaves it or presses **Lock**.
@@ -425,21 +475,29 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 - Each card has a **Given back** button with the inline Yes/No check.
 - When the strip is empty: "Nothing waiting. The tray is empty."
 
+**Strip under it: "Money to count (n)"** (3.12)
+- One row of cards, oldest first, at every window size; more than fit scroll sideways, with "+n more". It shows only while there is something in it, so it costs no height the rest of the time.
+- Each card: "Count 3", the customer, the item code and type large enough to fetch by, the action, the amount, and **Counted ✓** and **Cancel**. Jobs from earlier days show their date.
+- The Tab key reaches the two buttons, but a mouse click on them does not take the cursor away from what the other staff member is typing.
+- After either button, the card stays in its place for a few seconds saying what happened ("Saved. Put the receipt in the boss's tray: No. 4", "Saved. Loan marked Done.", "Cancelled. Nothing was saved."), so the other cards don't move under the mouse, and a double-click can't press the next card's button.
+
 **Left column**
 1. **Find the loan**
    - Inputs: original date (date input, format `d MMM yyyy`) and original amount (formats with commas while typing).
    - Search button; Enter also searches.
    - Searches for an exact match on `pawn_date` + `original_amount`, any status.
 2. **Pick the customer**
-   - Matching loans as large clickable cards: name, address, description/weight, and a status chip (Active, Receipt with boss, Done, Forfeited, "Receipt reported lost (LR-12)", "Done · no receipt").
+   - Matching loans as large clickable cards: name, address, description/weight, and a status chip (Active, Receipt with boss, "Waiting to be counted: Count 3", Done, Forfeited, "Receipt reported lost (LR-12)", "Done · no receipt"), and "Special 2.5%" on an active loan with the special rate.
    - Hint: "Ask the customer's name and address first, then choose."
    - No match: "No loan found for {date} and {amount}. Check the date and amount on the first line of the receipt."
 
 **Right column**, once a loan is picked
 - **Loan summary:**
+  - the item code and type, big (`W-1234 · Small box`), as soon as the loan is chosen and before any money is collected, so the item can be fetched while the money is counted. For a Redeem it is captioned "Fetch the item", otherwise "Item".
   - name, address, description
   - status chip and forfeit date
-  - four tiles: Original (date · amount), Current amount, Rate (with its band), Counting from.
+  - four tiles: Original (date · amount), Current amount, Rate (with its band, or "Special rate"), Counting from.
+  - on an active loan, the **Special rate** switch (3.13). Pressing it asks for the password in place, then turns it on or off, and the figures below follow at once. It can't be pressed while the loan is waiting to be counted.
 - **Check the receipt:**
   - Every line that should be on the paper, oldest first: pawn, then each renewal or partial payment.
   - The last written line is green and labelled "Last line on the paper".
@@ -462,8 +520,10 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
     - the total in very large text (about 46px)
     - the rounding chip
     - one sentence on what happens next
-    - a main button such as "Collect 482,500 Ks and release item"
+    - a main button such as "Collect 482,500 Ks and release item", and next to it **Send to count** (3.12)
   - The main button opens an inline confirm: "Collect {total} Ks from {name}?" with **Go back** and **Yes, money collected**. No pop-up dialogs.
+  - **Send to count** makes the counting job at once and clears the Counter for the next customer.
+- **Waiting to be counted (3.12):** a notice takes Collect's place: "Waiting to be counted: Count 3. Press Counted ✓ or Cancel in Money to count first."
 - **Lost receipts (3.10):** for a loan in an open case, a red box takes Collect's place (and Total to collect's, so it stays in view), with **Open case LR-12**. For a loan redeemed without the receipt, a red box takes "Nothing to collect"'s place.
 - **After saving**
   - Redeem: "Fetch the item **W-1234 · Small box**" in very large text, plus a reminder to check the item against the description.
@@ -486,11 +546,12 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
   - date on the receipt (defaults to today)
   - item number (3.11): shows the next number for the date's year, and can't be typed in. A year with no letter shows "Set the letter for 2027 in Admin" and **Add** is refused.
   - item type: three buttons beside the number, Normal, Small box and Package, with Normal chosen by default (and again after each line)
+  - the **Special rate** switch (3.13), off by default (and again after each line). No second password: Night entry is already behind it.
   - name
   - address
   - amount
   - description and weight
-- The rate chip updates as the amount is typed.
+- The rate chip updates as the amount is typed ("2.5% · Special rate" with the switch on). Tonight's list shows "Special 2.5%" in the Rate column for such a line.
 - **Tab** moves through the fields and **Enter** adds the loan to tonight's list. The cursor returns to the first useful field: the name.
 - After adding a line, its number and type show big ("Write on the item: **W-1234 · Small box**"), so staff can write it on the item.
 - Validation: all fields are required and the amount must be > 0.
@@ -557,7 +618,7 @@ Read-only: nothing here can change or delete a record. **Diary | Table** next to
 - **Diary:** everything that happened on one day, in time order (payments and forfeits on their business day, Night entry saves, receipts given back, Admin changes and lost-receipt steps when they were done), with type buttons and a search; **All days** searches every day. Names, codes, item types and first lines are as they were at the time. Clicking a row opens that loan's whole history. Export to Excel writes the day (or what All days found).
 - **Table:** every record in one long table.
   - **Loans | Payments**: every loan; or every pawn, redeem, renew, partial payment and forfeit (names, codes and item types as they were then).
-  - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments, the **Item type** (each with buttons with counts), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin).
+  - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments, the **Item type** (each with buttons with counts), for Loans **All rates | Special rate** (also with counts; loans with the switch on now, 3.13), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin).
   - Clicking a column heading sorts by it (dates and amounts newest or largest first, text A to Z); a second click turns the order round. Ties go by status (or type), date, then id.
   - It must stay fast with millions of rows: the database filters and sorts, and the table reads 200 rows at a time, the next 200 when scrolled to the bottom, never all at once. Each page starts just after the last row of the one before (its sort values and id), so a page deep down costs the same as the first. Every sort order has an index (section 5); when many rows match, the list is read in its order and tested row by row, and when few match, they are found through an index first and then sorted.
   - Double-click (or Enter) on a row opens that loan's history, with **Back to the table**.
@@ -648,3 +709,5 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 10. New (25 Oct 2026): the start-up intro, the Axora brand animation, replaces the start-up screen; About shows the crystal A (6.9).
 11. Changed (3 Nov 2026): the intro no longer fades the Counter up at the end. It ends when the logo has blurred away (7.74 s) and the Counter is simply there (6.9).
 12. Changed (7 Nov 2026): Night entry gives the item numbers (a yearly letter and a running number) and each item has a type (3.11, 6.4). This replaces the box codes typed in by hand, and the reuse of codes of done or forfeited loans.
+13. New (7 Nov 2026): counting the money while serving the next customer: Send to count and the Money to count strip (3.12, 6.2); the item code and type show big as soon as a loan is chosen.
+14. New (7 Nov 2026): the boss's Special rate for special customers: the lower rate whatever the amount (3.13).
