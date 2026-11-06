@@ -366,7 +366,7 @@ def time_intro(frames_per_second: int = 60, size: tuple[int, int] | None = None)
     return how many frames a second its busiest quarter of a second managed, and when that was."""
     from PySide6.QtGui import QImage, QPainter
 
-    from pawnshop.ui.intro import END, Scene
+    from pawnshop.ui.intro import FINISH, Scene
     from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH
 
     _app()
@@ -382,7 +382,7 @@ def time_intro(frames_per_second: int = 60, size: tuple[int, int] | None = None)
         return time.perf_counter() - start
 
     paint(0)  # the first frame, which the app shows while it opens, makes what is kept
-    frames = [(i / frames_per_second, paint(i / frames_per_second)) for i in range(int(END * frames_per_second) + 1)]
+    frames = [(i / frames_per_second, paint(i / frames_per_second)) for i in range(int(FINISH * frames_per_second) + 1)]
     span = max(1, frames_per_second // 4)
     busiest = max(range(len(frames) - span + 1), key=lambda i: sum(s for _, s in frames[i:i + span]))
     seconds = sum(s for _, s in frames[busiest:busiest + span]) / span

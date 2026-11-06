@@ -53,8 +53,9 @@ venv\Scripts\python scripts\time_lists.py
   **1366 × 768**, Scale **100%**.
 - [ ] Open the sample: type `C:\PawnShop\App\PawnShop.exe --sample` and press
   Enter. The app fills the screen and the taskbar shows.
-- [ ] **Start-up intro:** the Axora animation plays in the window first (about 9
-  seconds) and moves smoothly, without jerks; at the end the Counter fades up.
+- [ ] **Start-up intro:** the Axora animation plays in the window first (about 8
+  seconds) and moves smoothly, without jerks; when the logo has blurred away, the
+  Counter shows at once.
   Close the app and open it again, then click during the intro: the Counter
   shows at once. The bottom-right corner of the intro says V1.0.
 - [ ] **Screen size:** on the Counter, type the date 15 days ago and `500,000`,

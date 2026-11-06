@@ -44,9 +44,9 @@ it is developed on a Mac.
 | **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
 
-When the app starts, the **Axora intro** plays first (8.8 seconds): particles
-gather, the crystal A turns in, AXORA appears, then the logo blurs away and the
-Counter fades up. **A click or any key skips straight to the Counter** (Ctrl,
+When the app starts, the **Axora intro** plays first (about 8 seconds):
+particles gather, the crystal A turns in, AXORA appears, then the logo blurs away
+and the Counter is there, with no fade. **A click or any key skips straight to the Counter** (Ctrl,
 Shift or Alt on their own don't, so Alt+Tab to another program leaves it be). The
 app opens its database while the intro plays, so the intro never makes it slower;
 if the database is still being upgraded (a new version, the first time), the

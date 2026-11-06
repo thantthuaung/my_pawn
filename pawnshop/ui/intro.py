@@ -2,15 +2,17 @@
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The start-up intro: the Axora brand animation (Navy), drawn with QPainter.
 
-A port of design/axora/axora-intro.html. As there, one number t (seconds, 0 to 8.8)
-drives everything: its CSS keyframes are the tracks below (percentages of 8.8 s,
-straight lines between them) and its canvas draw() is Scene._canvas.
-Phases: 01 Gather 0–2 s · 02 Form 2–3.8 s · 03 Emerge 3.8–6.8 s · 04 Arrive 6.8–8.8 s.
+A port of design/axora/axora-intro.html. As there, one number t (seconds) drives
+everything: its CSS keyframes are the tracks below (percentages of 8.8 s, straight
+lines between them) and its canvas draw() is Scene._canvas.
+Phases: 01 Gather 0–2 s · 02 Form 2–3.8 s · 03 Emerge 3.8–6.8 s · 04 Arrive 6.8 s on.
 
 It fills the main window. It starts in a window of its own while the database opens,
 then carries on over the main window once that is built (Intro.over), the Counter
-waiting beneath. At the end the logo blurs away and the Counter fades up over the
-navy. A click or any key skips straight to the Counter. If the app is still loading at
+waiting beneath. At the end the logo blurs away; once it has gone (7.74 s) the intro
+ends and the Counter is simply there. (The reference fades the Counter up, rising,
+over its last second; the shop didn't want that.) A click or any key skips straight
+to the Counter. If the app is still loading at
 6.8 s (a database upgrade), the logo holds until it is ready, then the ending plays.
 On a PC too slow for 30 frames a second the blur gets simpler (Scene.quality)."""
 from __future__ import annotations
@@ -25,7 +27,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QEvent, QLineF, QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush, QCloseEvent, QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPaintEvent, QPen,
-    QPixmap, QPolygonF, QRadialGradient, QTransform,
+    QPolygonF, QRadialGradient, QTransform,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -35,7 +37,7 @@ from pawnshop.ui.axora import ROOT, SIZE, THEME, blur, css, draw_blurred, new_im
 
 log = logging.getLogger("pawnshop")
 
-END = 8.8  # seconds
+END = 8.8  # seconds: the reference's length; its keyframes are percentages of this
 HOLD = 6.8  # 04 Arrive starts here; while the app is still loading, the finished logo waits here
 FRAME_MS = 16  # about 60 frames a second
 MAX_STEP = .05  # a late frame moves the intro on by at most this, as in the reference
@@ -57,9 +59,8 @@ FLASH = ((35, 0), (40, .7), (48, 0))
 BEAM = ((30, (0, 0)), (37, (.7, 1)), (44, (0, 1.3)))  # opacity, scaleY (of the line turned 20°)
 IDENTITY = ((78, (1, 1, 0)), (88, (0, 1.15, 14)))  # opacity, scale, blur
 CORNERS = ((78, 1), (88, 0))
-COUNTER = ((85, (0, 15)), (100, (1, 0)))  # opacity, translateY
 STILL_FROM = 55  # percent: from here the A has stopped turning
-SHOWING_FROM = .85 * END  # the Counter starts to fade up
+FINISH = .88 * END  # the logo has blurred away: the intro ends and the Counter shows (7.74 s)
 
 # The page's sizes (CSS px).
 WORD_FONTS = ["Arial", "Helvetica", "Liberation Sans"]
@@ -207,8 +208,6 @@ class Scene:
 
     def __init__(self):
         self.quality = 2  # of the blur: 2 full, 1 simpler, 0 none (axora.blur)
-        self.counter: QPixmap | None = None  # the main window, fading up at the end
-        self.counter_at = QPointF(0, 0)
         self.layout: Layout | None = None
         self._pens: tuple[float, dict, dict] | None = None
 
@@ -344,8 +343,7 @@ class Scene:
 
         The soft layers (the background's glows, the floor, the particles, the beam, the
         flash) are painted at one pixel per CSS px, as on the shop's screen, even on a
-        sharper one, and copied up; the logo, the corners and the Counter are painted
-        sharp on top. The glows are painted at 16 bits a channel and a level of noise
+        sharper one, and copied up; the logo and the corners are painted sharp on top. The glows are painted at 16 bits a channel and a level of noise
         added as they come down to the screen's 8 (dithering, as the browser does), or
         the dark gradients show rings."""
         layout = self._prepare(w, h, p.device().devicePixelRatioF())
@@ -384,7 +382,6 @@ class Scene:
             for image, at in self._corners:
                 p.drawImage(at, image)
             p.setOpacity(1)
-        self._counter(p, t)
 
     def _nebula(self, p: QPainter, layout: Layout, t: float) -> None:
         """.nebula: two soft ellipses of navy and blue, growing slowly (inset −30%)."""
@@ -693,17 +690,6 @@ class Scene:
         p.drawText(QPointF(layout.tag_x, layout.tag_baseline + rise), layout.tag_text)
         p.setOpacity(p.opacity() / opacity)
 
-    def _counter(self, p: QPainter, t: float) -> None:
-        """The Counter fades up, rising 15 px (a picture of the real main window beneath)."""
-        if self.counter is None:
-            return
-        opacity, rise = track(t, COUNTER)
-        if opacity <= 0:
-            return
-        p.setOpacity(opacity)
-        p.drawPixmap(self.counter_at + QPointF(0, rise), self.counter)
-        p.setOpacity(1)
-
 
 class IntroView(QWidget):
     """Shows the intro: first as a window of its own, then over the main window."""
@@ -833,33 +819,18 @@ class Intro(QObject):
                 self.alone.deleteLater()
                 self.alone = None
         t = self.t + step
-        ready = self.window is not None and self._ticks_ready >= 3
-        if t >= HOLD and not ready:
+        if t >= HOLD and self.window is None:
             self.held += t - max(self.t, HOLD)
             t = HOLD
-        elif t >= HOLD and self._picture_needed():
-            self._take_picture()
-        self.t = min(t, END)
-        if self.t >= END:
-            self.finish()
+        self.t = min(t, FINISH)
+        if self.t >= FINISH:
+            self.finish()  # the logo has gone: the Counter, at once
             return
         # Once the main window is up, its overlay is the one on screen (the intro's own
         # window is beneath it until it closes, and keeps its last frame).
         view = self.overlay or self.alone
         if view:
             view.update()
-
-    def _picture_needed(self) -> bool:
-        counter = self.scene.counter
-        page = self.window.centralWidget() if hasattr(self.window, "centralWidget") else self.window
-        return counter is None or counter.deviceIndependentSize().toSize() != page.size()
-
-    def _take_picture(self) -> None:
-        """A picture of the main window for the Counter to fade up (taken while the logo
-        stands still, so the moment it takes isn't seen)."""
-        page = self.window.centralWidget() if hasattr(self.window, "centralWidget") else self.window
-        self.scene.counter = page.grab()
-        self.scene.counter_at = QPointF(page.mapTo(self.window, page.rect().topLeft()))
 
     def painted(self, seconds: float) -> None:
         self.has_painted = True
@@ -890,7 +861,6 @@ class Intro(QObject):
                 view.hide()
                 view.deleteLater()
         self.overlay = self.alone = None
-        self.scene.counter = None
         if self.window is not None:
             self.window.activateWindow()
         self.finished.emit()

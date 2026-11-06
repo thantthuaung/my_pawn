@@ -18,7 +18,7 @@ from pawnshop import db, security
 from pawnshop.repo import Repo
 from pawnshop.ui import axora, intro
 from pawnshop.ui import strings as s
-from pawnshop.ui.intro import END, HOLD, Intro, Scene
+from pawnshop.ui.intro import FINISH, HOLD, Intro, Scene
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH
 
 FRAMES = Path(__file__).parent.parent / "design" / "axora" / "frames"
@@ -89,12 +89,12 @@ def test_the_intro_plays_and_then_the_counter_opens(qapp, opening):
     finished = []
     intro_.finished.connect(lambda: finished.append(True))
     play(startup, 3.0)
-    assert 2.9 < intro_.t < 3.1 and intro_.scene.counter is None
-    play(startup, HOLD - 3.0 + .1)
-    assert intro_.scene.counter is not None  # the picture of the Counter, taken while the logo stood still
+    assert 2.9 < intro_.t < 3.1 and not finished
+    play(startup, FINISH - 3.0 - .1)
+    assert not finished and intro_.overlay.isVisible()  # the logo still blurring away
     assert intro_.held == 0  # it was ready: no waiting on the logo
-    play(startup, END - intro_.t + .1)
-    assert finished and intro_.done and intro_.overlay is None and intro_.alone is None
+    play(startup, .2)  # the logo has gone: the Counter, at once
+    assert finished and intro_.t == FINISH and intro_.done and intro_.overlay is None and intro_.alone is None
     qapp.processEvents()
     assert window.isVisible() and window.pages.currentWidget() is window.counter
 
@@ -149,8 +149,8 @@ def test_it_holds_on_the_logo_until_the_app_is_ready(qapp, shop):
         assert waiting.t == HOLD and 2.1 < waiting.held < 2.3 and waiting.waiting and not waiting.done
         waiting.over(shop.window)  # loaded: the main window is built
         play(waiting, .2)
-        assert waiting.scene.counter is not None and waiting.t > HOLD
-        play(waiting, END - HOLD)
+        assert waiting.t > HOLD and not waiting.done
+        play(waiting, FINISH - HOLD)
         assert waiting.done and waiting.alone is None and waiting.overlay is None
     finally:
         waiting.finish()
@@ -256,18 +256,19 @@ def test_the_word_and_logo_are_the_same_on_sharper_screens(qapp, t, area):
         assert abs(spread2 / spread - 1) < .03 and abs(light2 / light - 1) < .06, ratio
 
 
-def test_the_ending_shows_the_counter_over_the_navy(qapp):
-    scene = Scene()
-    counter = QImage(1366, 690, QImage.Format.Format_RGB32)
-    counter.fill(QColor("#F3F4F6"))
-    from PySide6.QtGui import QPixmap
+def test_the_intro_ends_when_the_logo_has_gone(qapp):
+    """At FINISH (7.74 s) the logo and the corner labels have blurred away and only the dark
+    background is left; then the intro ends and the Counter is simply there (no fade, no rise)."""
 
-    scene.counter = QPixmap.fromImage(counter)
-    assert frame(0, scene).pixelColor(683, 345) == QColor("#0B1220")  # navy, nothing yet
-    assert frame(END, scene).pixelColor(683, 345) == QColor("#F3F4F6")  # the Counter, in full
-    halfway = frame(8.14, scene)
-    assert halfway.pixelColor(683, 5) != QColor("#F3F4F6")  # rising: the top is still the intro
-    assert QColor("#0B1220").lightness() < halfway.pixelColor(683, 345).lightness() < QColor("#F3F4F6").lightness()
+    def brightest(image, area):
+        x0, y0, x1, y1 = area
+        return max(sum(image.pixelColor(x, y).getRgb()[:3]) / 3 for y in range(y0, y1, 2) for x in range(x0, x1, 2))
+
+    corners = (20, 20, 220, 40)
+    assert brightest(frame(6.0), LOGO_AREA) > 200 and brightest(frame(6.0), corners) > 70  # AXORA, the labels
+    end = frame(FINISH)
+    assert brightest(end, LOGO_AREA) < 100 and brightest(end, corners) < 40
+    assert FINISH == pytest.approx(7.744)
 
 
 def test_the_dark_glow_is_dithered_and_the_bare_background_is_exact(qapp):
@@ -361,4 +362,4 @@ def test_the_timing_command_times_the_intro(qapp):
     from scripts.time_lists import time_intro
 
     fps, at = time_intro(frames_per_second=5)
-    assert fps > 0 and 0 <= at <= END
+    assert fps > 0 and 0 <= at <= FINISH
