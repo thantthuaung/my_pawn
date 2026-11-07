@@ -545,7 +545,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 
 - Form fields:
   - date on the receipt (defaults to today)
-  - item number (3.11): shows the next number for the date's year, and can't be typed in. A year with no letter shows "Set the letter for 2027 in Admin" and **Add** is refused.
+  - **Next number** (3.11): the number the next loan will get, for the date's year, greyed and smaller, so it doesn't read as one to write. It can't be typed in. While a line is being edited, the box is captioned "Item number" and shows that line's own number. A year with no letter shows "Set the letter for 2027 in Admin" and **Add** is refused.
   - item type: three buttons beside the number, Normal, Small box and Package, with Normal chosen by default (and again after each line)
   - the **Special rate** switch (3.13), off by default (and again after each line). No second password: Night entry is already behind it.
   - name
@@ -554,7 +554,11 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
   - description and weight
 - The rate chip updates as the amount is typed ("2.5% · Special rate" with the switch on). Tonight's list shows "Special 2.5%" in the Rate column for such a line.
 - **Tab** moves through the fields and **Enter** adds the loan to tonight's list. The cursor returns to the first useful field: the name.
-- After adding a line, its number and type show big ("Write on the item: **W-1234 · Small box**"), so staff can write it on the item.
+- After adding a line, its own highlighted box **above the form** says what to write: "✓ Added. Write on the item: **W-1234 · Small box** (U Kyaw Min · Gold chain 8 pè)", with the code and type big and the customer's name and item description beside them.
+  - It stays until the next line is added, then shows that one: through Save, Clear boxes and editing another line.
+  - Editing the line it shows changes what it says. Removing that line hides it, because its number goes to the next loan.
+- The newest line in tonight's list is highlighted in the same colour.
+- The form, Add loan, this box and Save all fit without scrolling at 1366 × 768.
 - Validation: all fields are required and the amount must be > 0.
 - "Tonight's entries" table, with a count and total lent:
   - Only the last line has a remove button. **Delete** removes it too, and **Enter** does nothing on this list.

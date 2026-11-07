@@ -49,6 +49,7 @@ END_ROW_HEIGHT = 52  # a row with an end button
 END_BUTTON = 40
 LINE_SPACING = 2  # between the lines of a Lines cell
 BORDER, LINE, HEAD, HOVER, FOCUS = "#EEF0F3", "#EEF0F3", "#F6F7F9", "#F6F7F9", "#EEF3FD"
+HIGHLIGHT = "#EAF5EF"  # a row to notice (Night entry's newest line)
 FOOT_LINE = "#DDE2E8"
 
 # The text roles of the cells, as theme.qss styles the cell labels: (px, weight, colour).
@@ -108,6 +109,7 @@ class Row:
     clickable: bool = False
     foot: bool = False  # the totals row at the bottom (Reports)
     end_tip: str = ""  # the end button's name (Night entry: "Remove W-14, U Mya")
+    highlight: bool = False  # a row to notice; the keyboard's row and the mouse's show over it
     docs: dict[int, QTextDocument] = field(default_factory=dict, repr=False)  # its Rich cells, laid out
 
 
@@ -371,6 +373,8 @@ class FastTable(QWidget):
             background = FOCUS
         elif self._hover is not None and self._hover[0] == index and row.clickable:
             background = HOVER
+        elif row.highlight:
+            background = HIGHLIGHT
         if background:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(background))

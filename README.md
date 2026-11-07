@@ -392,8 +392,11 @@ number, like **W-1234**. Staff can't type over it. All the numbers come from the
 the old year's letter. Each year has its own letter (2024 Z, 2025 B, 2026 W),
 and its numbers start again at 1.
 
-- After adding a line, its number shows big, **W-1234 · Small box**, to write on
-  the item.
+- After adding a line, a highlighted box above the form says what to write on the
+  item: **W-1234 · Small box**, with the customer's name and the description beside
+  it. It stays until the next line is added. The newest line in tonight's list is
+  highlighted too. The grey **Next number** box in the form is only the number the
+  next loan will get.
 - There are no gaps and no repeats, and a saved number is never used again,
   whatever happens to the loan later. Loans from before this keep their codes.
 - Once a line is in tonight's list its number is fixed, because it may already

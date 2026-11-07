@@ -24,7 +24,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QShowEvent
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QVBoxLayout, QWidget
 
 from pawnshop import calc, night_draft
 from pawnshop.calc import RateBand
@@ -38,11 +38,13 @@ from pawnshop.repo import (
     item_code,
     series_number,
 )
+from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.fast_table import FastTable, Row, Text
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
+    TONES,
     ButtonRow,
     Card,
     Chip,
@@ -56,6 +58,7 @@ from pawnshop.ui.widgets import (
     message,
     page_scroll,
     set_message,
+    set_prop,
 )
 
 # Tonight's entries table: (width without the cell padding, stretch) per column, like
@@ -93,12 +96,14 @@ class NightEntryScreen(QWidget):
         self.restored = False  # the list was brought back from last time
         self.editing: int | None = None  # the line in the form, if one is being edited
         self.day_before_edit: date | None = None
+        self.added_line: NewLoan | None = None  # the line the "Write on the item" box shows
         store.night_lines = lambda: self.entries  # Admin won't change numbers while these wait
 
         content = QWidget()
         page = QVBoxLayout(content)
-        page.setContentsMargins(32, 24, 32, 24)
-        page.setSpacing(20)
+        # A little closer than other pages, so the box of what to write, the form and Save fit at 1366 × 768.
+        page.setContentsMargins(32, 16, 32, 16)
+        page.setSpacing(14)
         heading = QVBoxLayout()
         heading.setSpacing(4)
         heading.addWidget(label(s.NIGHT_TITLE, "pageTitle"))
@@ -106,6 +111,7 @@ class NightEntryScreen(QWidget):
         page.addLayout(heading)
         self.notice = Notice("success")  # saved, or brought back from last time
         page.addWidget(self.notice)
+        page.addWidget(self._build_added())
         page.addWidget(self._build_form())
         page.addWidget(self._build_list())
         page.addStretch()
@@ -115,6 +121,31 @@ class NightEntryScreen(QWidget):
         self._restore()
         self._refresh_list()
         self._show_number()
+
+    # --------------------------------------------------- "Write on the item"
+
+    def _build_added(self) -> QWidget:
+        """The line just added: its number to write on the item, in its own box above
+        the form, so it isn't mixed up with the next number inside the form."""
+        self.added = QFrame()
+        self.added.setObjectName("addedBox")
+        row = QHBoxLayout(self.added)
+        row.setContentsMargins(16, 6, 16, 6)
+        row.setSpacing(12)
+        row.addWidget(icons.icon_label("check", TONES["success"], 26), 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(label(s.WRITE_ON_ITEM, "addedCaption"), 0, Qt.AlignmentFlag.AlignVCenter)
+        self.added_code = label("", "writeCode")
+        row.addWidget(self.added_code, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.added_details = label("", "addedDetails", wrap=True)
+        row.addWidget(self.added_details, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.added.hide()
+        return self.added
+
+    def _show_added(self, line: NewLoan) -> None:
+        self.added_line = line
+        self.added_code.setText(s.item_label(line))
+        self.added_details.setText(s.ADDED_DETAILS.format(name=line.customer_name, description=line.description))
+        self.added.show()
 
     # ----------------------------------------------------------------- form
 
@@ -144,6 +175,7 @@ class NightEntryScreen(QWidget):
         self.date_warning.hide()
         date_box.addWidget(self.date_warning)
         code_box = field(s.FIELD_CODE, self.code_input)
+        self.code_caption = code_box.itemAt(0).widget()
         self.code_warning = label("", "fieldWarning", wrap=True)
         self.code_warning.hide()
         code_box.addWidget(self.code_warning)
@@ -181,16 +213,6 @@ class NightEntryScreen(QWidget):
             buttons.addWidget(widget)
         self.add_icon = self.add_button.icon()
         buttons.addStretch()
-        # The line just added: its number, big, to write on the item.
-        self.added = QWidget()
-        added = QHBoxLayout(self.added)
-        added.setContentsMargins(0, 0, 0, 0)
-        added.setSpacing(12)
-        added.addWidget(label(s.WRITE_ON_ITEM, "writeCaption"), 0, Qt.AlignmentFlag.AlignVCenter)
-        self.added_code = label("", "writeCode")
-        added.addWidget(self.added_code)
-        self.added.hide()
-        buttons.addWidget(self.added)
         card.body.addLayout(buttons)
 
         for box in (self.name_input, self.address_input, self.amount_input, self.description_input):
@@ -244,7 +266,10 @@ class NightEntryScreen(QWidget):
 
     def _show_number(self) -> None:
         """The number box: the line being edited, or the next number for the date's year."""
-        if self.editing is not None:
+        editing = self.editing is not None
+        self.code_caption.setText(s.FIELD_CODE_EDITING if editing else s.FIELD_CODE)
+        set_prop(self.code_input, "editing", editing)
+        if editing:
             self.code_input.setText(self.entries[self.editing].item_code)
             self.code_warning.hide()
             return
@@ -328,6 +353,8 @@ class NightEntryScreen(QWidget):
                 return
             line = replace(line, item_code=old.item_code)
             self.entries[self.editing] = line
+            if self.added_line is not None and self.added_line.item_code == line.item_code:
+                self._show_added(line)  # the line it shows was changed
         else:
             code = self._next_code(line.pawn_date.year)
             if code is None:
@@ -335,11 +362,10 @@ class NightEntryScreen(QWidget):
                 return
             line = replace(line, item_code=code)
             self.entries.append(line)
+            self._show_added(line)
         self.list_error.hide()
         self._list_changed()
         self.clear_boxes()
-        self.added_code.setText(s.item_label(line))
-        self.added.show()
 
     def _form_problem(self, text: str, box: QWidget) -> None:
         set_message(self.form_error, text, "danger")
@@ -378,7 +404,6 @@ class NightEntryScreen(QWidget):
         self._show_rate()
         self.form_error.hide()
         self.list_error.hide()
-        self.added.hide()
         self._show_number()
         self.name_input.setFocus()
 
@@ -445,6 +470,7 @@ class NightEntryScreen(QWidget):
                 ],
                 data=entry,
                 clickable=True,
+                highlight=number == count,  # the newest line
                 # Only the last line can go, so no number is ever left out (the × button's name).
                 end_tip=s.REMOVE_ENTRY.format(code=entry.item_code, name=entry.customer_name) if number == count else "",
             )
@@ -470,9 +496,11 @@ class NightEntryScreen(QWidget):
             return
         if self.editing == index:
             self._stop_editing()
-        del self.entries[index]
+        removed = self.entries.pop(index)
+        if self.added_line is not None and self.added_line.item_code == removed.item_code:
+            self.added_line = None  # its number goes to the next loan: not one to write any more
+            self.added.hide()
         self.list_error.hide()
-        self.added.hide()
         self._list_changed()
         self.name_input.setFocus()
 
@@ -533,7 +561,6 @@ class NightEntryScreen(QWidget):
             return
         self.entries = []
         self.list_error.hide()
-        self.added.hide()
         self._list_changed()  # deletes the file
         body = ""
         try:

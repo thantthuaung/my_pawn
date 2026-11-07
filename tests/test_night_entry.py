@@ -7,14 +7,16 @@ import json
 from datetime import date, datetime, time, timedelta
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox
 
-from helpers import TODAY, Shop, visible_texts
+from helpers import TODAY, Shop, fully_visible, visible_texts
 from pawnshop import night_draft
 from pawnshop.repo import ItemType, NewLoan, TxType
 from pawnshop.ui import strings as s
+from pawnshop.ui.fast_table import HIGHLIGHT
+from pawnshop.ui.main_window import MIN_HEIGHT
 
 
 def open_night_entry(shop):
@@ -89,16 +91,153 @@ def test_staff_cannot_type_over_the_number(shop):
     assert codes(night) == ["W-1"]
 
 
-def test_the_number_shows_big_after_adding_a_line(shop):
+def test_what_to_write_on_the_item_has_its_own_box_above_the_form(shop):
     night = open_night_entry(shop)
     assert not night.added.isVisible()
-    type_loan(night)
+    night.type_row.buttons[ItemType.PACKAGE].click()
+    type_loan(night, name="U Kyaw Min", description="Gold chain 8 pè")
+    shop.settle()
+    assert night.added.isVisible()
+    assert night.added_code.text() == "W-1 · Package"
+    assert night.added_details.text() == "(U Kyaw Min · Gold chain 8 pè)"
+    assert "Added. Write on the item:" in visible_texts(night.added)
+    # Out of the form, and above it.
+    assert not night.form_card.isAncestorOf(night.added)
+    assert night.added.geometry().bottom() < night.form_card.geometry().top()
+    assert night.added_code.font().pixelSize() > night.name_input.font().pixelSize()
+    assert night.code_input.text() == "W-2"  # the next number stays in the form
+
+
+def test_the_box_stays_until_the_next_line_is_added_then_shows_that_one(shop):
+    night = open_night_entry(shop)
+    type_loan(night, name="Daw Su Su")
+    night.clear_button.click()
     assert night.added.isVisible() and night.added_code.text() == "W-1 · Normal"
     night.type_row.buttons[ItemType.SMALL_BOX].click()
-    type_loan(night, name="U Hla")
+    type_loan(night, name="U Hla", description="Bangle")
     assert night.added_code.text() == "W-2 · Small box"
+    assert night.added_details.text() == "(U Hla · Bangle)"
+
+    # Editing another line isn't adding one: it goes on showing the newest.
+    night.edit(0)
+    shop.settle()
+    assert night.added.isVisible() and night.added_code.text() == "W-2 · Small box"
+    night.name_input.setText("Daw Su Su Win")
+    night.add_button.click()
+    assert night.added_code.text() == "W-2 · Small box"
+    assert night.added_details.text() == "(U Hla · Bangle)"
+
+    # Saving isn't either: the number may not be written yet.
     night.save_button.click()
+    shop.settle()
+    assert night.added.isVisible() and night.added_code.text() == "W-2 · Small box"
+    type_loan(night, name="Ko Aye")
+    assert night.added_code.text() == "W-3 · Normal"
+
+
+def test_editing_the_line_the_box_shows_changes_it(shop):
+    night = open_night_entry(shop)
+    type_loan(night, name="Daw Su Su", description="Gold chain")
+    night.edit(0)
+    night.name_input.setText("Daw Su Su Win")
+    night.type_row.buttons[ItemType.PACKAGE].click()
+    night.add_button.click()
+    assert night.added_code.text() == "W-1 · Package"
+    assert night.added_details.text() == "(Daw Su Su Win · Gold chain)"
+
+
+def test_removing_the_line_the_box_shows_hides_it(shop):
+    """Its number goes to the next loan, so it is not one to write any more."""
+    night = open_night_entry(shop)
+    type_loan(night)
+    type_loan(night, name="U Hla")
+    assert night.added_code.text() == "W-2 · Normal"
+    night.remove(1)
     assert not night.added.isVisible()
+    assert night.code_input.text() == "W-2"
+    type_loan(night, name="Ko Aye")
+    assert night.added.isVisible() and night.added_code.text() == "W-2 · Normal"
+
+
+def test_the_form_box_is_the_next_number_greyed_and_smaller(shop):
+    night = open_night_entry(shop)
+    assert night.code_caption.text() == "Next number"
+    assert night.code_input.text() == "W-1"
+    night.name_input.setText("W-1")  # the same text, to compare how they are drawn
+    shop.settle()
+    assert night.code_input.height() < night.name_input.height()
+    assert night.code_input.font().pixelSize() < night.name_input.font().pixelSize()
+
+    def darkest(box):
+        image = box.grab().toImage()
+        # Inside the border: the text is the darkest thing there.
+        spots = (image.pixelColor(x, y).lightness() for x in range(8, 70) for y in range(4, image.height() - 4))
+        return min(spots)
+
+    assert darkest(night.code_input) > darkest(night.name_input) + 40  # greyed
+    night.name_input.clear()
+
+
+def test_while_editing_the_box_is_that_lines_own_number(shop):
+    night = open_night_entry(shop)
+    type_loan(night)
+    night.edit(0)
+    shop.settle()
+    assert night.code_caption.text() == "Item number" and night.code_input.text() == "W-1"
+    assert night.code_input.property("editing") is True
+    night.clear_button.click()  # Cancel
+    shop.settle()
+    assert night.code_caption.text() == "Next number" and night.code_input.text() == "W-2"
+    assert night.code_input.property("editing") is False
+
+
+def test_the_newest_line_is_highlighted(shop):
+    night = open_night_entry(shop)
+    type_loan(night)
+    assert [row.highlight for row in night.table.rows] == [True]
+    type_loan(night, name="U Hla")
+    type_loan(night, name="Ko Aye")
+    table = night.table
+    assert [row.highlight for row in table.rows] == [False, False, True]
+    shop.settle()
+
+    def colour_of(index):
+        spot = table.row_rect(index).topLeft() + QPoint(6, 6)
+        return table.grab().toImage().pixelColor(spot).name().upper()
+
+    assert colour_of(2) == HIGHLIGHT
+    assert colour_of(0) != HIGHLIGHT
+    night.edit(0)  # editing an earlier line: the newest is still the newest
+    shop.settle()
+    assert [row.highlight for row in table.rows] == [False, False, True]
+    night.clear_button.click()
+    night.remove(2)  # the line before it is the newest now
+    shop.settle()
+    assert [row.highlight for row in table.rows] == [False, True]
+    assert colour_of(1) == HIGHLIGHT
+
+
+@pytest.mark.parametrize("height", [728, MIN_HEIGHT])
+def test_it_all_fits_on_a_1366x768_screen(shop, height):
+    """1366×768 less the taskbar (728), and less the title bar too (the minimum)."""
+    shop.window.resize(1366, height)
+    night = open_night_entry(shop)
+    night.type_row.buttons[ItemType.SMALL_BOX].click()
+    type_loan(
+        night, name="Daw Khin Mar Mar Aye Thandar Win", description="Gold necklace with ruby pendant · 1 kyattha 2 pè",
+    )
+    shop.repo.set_next_item_number(2026, 1234, "From the paper book")
+    type_loan(night, name="U Kyaw Min")
+    shop.settle()
+    on_screen = [
+        night.added, night.added_code, night.added_details, night.date_input, night.code_input, night.type_row,
+        night.special_switch, night.name_input, night.address_input, night.amount_input, night.description_input,
+        night.add_button, night.clear_button, night.save_button,
+    ]
+    for widget in on_screen:
+        assert fully_visible(shop.window, widget), widget
+    assert night.added_code.width() >= night.added_code.sizeHint().width()
+    assert night.window().width() == 1366
 
 
 def test_each_item_has_a_type_normal_by_default(shop):
@@ -297,7 +436,7 @@ def test_edit_an_earlier_line_it_keeps_its_number(shop):
     assert night.add_button.text() == "Add loan" and night.clear_button.text() == "Clear boxes"
     assert night.date_input.value() == TODAY  # the date it had before
     assert night.code_input.text() == "W-3"
-    assert night.added_code.text() == "W-1 · Small box"
+    assert night.added_code.text() == "W-2 · Normal"  # it goes on showing the newest line
 
 
 def test_f2_edits_the_chosen_line(shop):

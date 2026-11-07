@@ -1144,16 +1144,39 @@ QLabel[role="pageHint"] {
 }
 
 /* Under the item code: "B-14 is already used by another loan." */
+/* Next number: the number the next loan will get, so quiet and small: not one to write */
 QLineEdit#itemNumber {
-    font-weight: 800;
-    color: #141821;
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: #566070;
     background: #F6F7F9;
 }
 
-QLabel[role="writeCaption"] {
-    font-size: 15px;
-    font-weight: 600;
-    color: #566070;
+/* While a line is being edited it shows that line's own number */
+QLineEdit#itemNumber[editing="true"] {
+    font-weight: 800;
+    color: #141821;
+}
+
+/* The line just added: what to write on the item */
+QFrame#addedBox {
+    background: #EAF5EF;
+    border: 2px solid #145A3A;
+    border-radius: 14px;
+}
+
+QLabel[role="addedCaption"] {
+    font-size: 16px;
+    font-weight: 700;
+    color: #145A3A;
+}
+
+QLabel[role="addedDetails"] {
+    font-size: 16px;
+    color: #141821;
 }
 
 QLabel[role="writeCode"] {

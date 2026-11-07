@@ -73,9 +73,10 @@ venv\Scripts\python scripts\time_lists.py
 - [ ] **About:** the ⓘ button shows the crystal A and "Licensed to: Sample Pawn Shop". Right-click
   `C:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
   version 1.0, Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.
-- [ ] **Item numbers:** Night entry (password `1234`) shows the next number, and
-  it can't be typed over. Add a line with **Small box** chosen: its number shows
-  big, with "Small box". Add another, then click the first line, change the name
+- [ ] **Item numbers:** Night entry (password `1234`) shows the next number, greyed,
+  and it can't be typed over. Add a line with **Small box** chosen: the green box
+  above the form says to write its number, with "Small box" and the customer's name,
+  and the line is highlighted in the list. Add another, then click the first line, change the name
   and press **Save line**: it keeps its number. Only the last line has an ×.
 - [ ] **Money to count:** on the Counter, choose a loan: its item code shows big at
   once. Press **Send to count**: the Counter clears, and a **Count 1** card shows at
