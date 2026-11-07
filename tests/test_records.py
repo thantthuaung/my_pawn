@@ -311,6 +311,10 @@ def test_the_table_on_screen_sorts_item_codes_by_number(shop):
     view.sort_by(1)
     shop.settle()
     assert [row[1].split(" · ")[0] for row in view.model.cells] == CODES_IN_ORDER
+    assert view.summary.text() == "10 loans · sorted by Item code, lowest year and number first"  # not "A to Z"
+    view.sort_by(1)
+    shop.settle()
+    assert view.summary.text() == "10 loans · sorted by Item code, highest year and number first"
 
 
 def test_finding_a_code_still_has_its_plain_index(repo):

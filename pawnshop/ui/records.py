@@ -416,7 +416,10 @@ class RecordsView(QWidget):
             self.summary.setText(s.RECORDS_DATES_BACKWARDS)
             return
         column = r.COLUMNS[self.which][self.sort.column]
-        kind = "date" if column.key.endswith("date") else "amount" if column.newest_first else "text"
+        if column.key == "item_code":  # by the year and number, so not "A to Z"
+            kind = "code"
+        else:
+            kind = "date" if column.key.endswith("date") else "amount" if column.newest_first else "text"
         direction = s.SORT_DIRECTIONS[kind][self.sort.descending]
         self.summary.setText(s.RECORDS_SORTED.format(
             rows=s.record_rows(self.which, self.total()), column=HEADINGS[self.which][self.sort.column],

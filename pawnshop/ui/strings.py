@@ -996,6 +996,7 @@ SORT_DIRECTIONS = {  # (ascending, descending)
     "date": ("oldest first", "newest first"),
     "amount": ("smallest first", "largest first"),
     "text": ("A to Z", "Z to A"),
+    "code": ("lowest year and number first", "highest year and number first"),
 }
 RECORDS_EMPTY = {"loans": "No loans match.", "payments": "No payments match."}
 RECORDS_DATES_BACKWARDS = "The From date is after the To date."
