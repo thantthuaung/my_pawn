@@ -616,7 +616,8 @@ def test_the_header_fits_at_the_minimum_width(shop, sample, receipts):
     assert badge.text() == "12" and badge.isVisible()
     assert last_tab.contains(badge.geometry().adjusted(-8, 0, 8, 0))  # inside its tab, clear of the edge
     assert window.boss_button.text() == "" and window.boss_button.toolTip() == "Boss screen"
-    row = [window.tab_bar, window.counter.strip.bar, window.today_label, window.boss_button]
+    assert window.customer_button.text() == "" and window.customer_button.toolTip() == "Customer screen"
+    row = [window.tab_bar, window.counter.strip.bar, window.today_label, window.boss_button, window.customer_button]
     for widget in row:
         assert fully_visible(window, widget)
         assert widget.width() >= widget.sizeHint().width()  # not squashed

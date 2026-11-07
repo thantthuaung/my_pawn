@@ -81,7 +81,7 @@ QTabBar {
 
 QTabBar::tab {
     height: 44px;
-    padding: 0 12px; /* the mockup's 18px and 6px, closer so six tabs and About fit at 1366 wide */
+    padding: 0 10px; /* the mockup's 18px and 6px, closer so six tabs and the buttons fit at 1366 wide */
     margin-right: 2px;
     border: none;
     border-radius: 10px;
@@ -99,7 +99,7 @@ QTabBar::tab:selected {
 /* Room for Lost receipts' count pill (main_window.TabBar): the padding, the pill (up to
    two digits) and a gap before it. */
 QTabBar[badge="true"]::tab:last {
-    padding-right: 52px;
+    padding-right: 50px;
 }
 
 QTabBar::tab:hover:!selected {
@@ -772,8 +772,8 @@ QPushButton:hover {
 /* Only an icon (About; the Boss screen on narrow windows): a square */
 QPushButton[variant="icon"] {
     padding: 0;
-    min-width: 44px;
-    max-width: 44px;
+    min-width: 42px;
+    max-width: 42px;
 }
 
 QPushButton:focus {
@@ -1457,6 +1457,53 @@ QPlainTextEdit {
 QPlainTextEdit:focus {
     border: 3px solid #9DB6F0;
     padding: 6px 8px;
+}
+
+/* -------------------------------------------------------- customer screen */
+
+QWidget#customerScreen {
+    background: #0F1828;
+}
+
+QLabel[role="customerTitle"] {
+    font-size: 46px;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+
+QFrame#customerLine {
+    background: #FFFFFF;
+    border-radius: 18px;
+}
+
+QLabel[role="customerName"] {
+    font-size: 52px;
+    font-weight: 700;
+    color: #141821;
+}
+
+QLabel[role="customerAmount"] {
+    font-size: 56px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+    color: #141821;
+}
+
+QLabel[role="customerMore"] {
+    font-size: 44px;
+    font-weight: 700;
+    color: #C9D0DA;
+}
+
+QLabel[role="customerShop"] {
+    font-size: 88px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+    color: #FFFFFF;
+}
+
+/* The header's Customer screen button while the window is open */
+QPushButton[open="true"] {
+    background: #E3ECFB;
+    border-color: #1B4AA8;
 }
 
 /* ------------------------------------------------------------ boss screen */

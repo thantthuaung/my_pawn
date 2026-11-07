@@ -25,6 +25,7 @@ it is developed on a Mac.
     - [Item numbers and item types](#item-numbers-and-item-types)
     - [Counting the money while serving the next customer](#counting-the-money-while-serving-the-next-customer)
     - [Special rate](#special-rate)
+    - [The Customer screen](#the-customer-screen)
 10. [Lost receipts](#lost-receipts)
 11. [Reports and Excel](#reports-and-excel)
     - [History](#history)
@@ -39,6 +40,7 @@ it is developed on a Mac.
 
 | Tab | Password | What it is for |
 |---|---|---|
+| **Customer screen** | no | A separate window for customers, from the header button: the names and amounts still being counted. Nothing else. |
 | **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number. |
 | **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
@@ -468,6 +470,36 @@ Some special customers get the lower rate (2.5% today) even when the amount is
 - Every switch on or off is in the change log, and payments keep the rate actually
   used.
 - History's table has an **All rates | Special rate** filter on the Loans list.
+
+## The Customer screen
+
+A separate read-only window for customers, opened with the **Customer screen**
+button in the header (the two people icon, next to the Boss screen's). Press it
+again to close the window. F11 toggles full screen and Esc leaves it.
+
+While money is being counted it says *"Please wait while we count your money"*,
+then each waiting customer's **full name and amount**, oldest first, in text big
+enough to read from a few metres away. It shows **nothing else, ever**: no item
+codes, ID numbers, addresses or payment types. A counted or cancelled line simply
+disappears. If there are more lines than fit, it shows the oldest and "+ 3 more".
+When nothing is waiting it shows only the shop name (Admin → Shop name).
+
+If it was open when the app closed, it opens again on start.
+
+To change its words, for example to Burmese, edit the `CUSTOMER_` lines in
+`pawnshop/ui/strings.py`.
+
+**Which screen it goes on:** Admin → Screens.
+
+| Screens connected | Boss screen | Customer screen |
+|---|---|---|
+| 3 or more | full screen on the second | full screen on the third |
+| 2 | full screen on the second | a normal window |
+| 1 | a normal window | a normal window |
+
+In Admin → Screens the boss can pick differently. The main screen stays with the
+Counter. Picking the screen the other window is on swaps them, and an open window
+moves at once. This computer remembers it, and a restore keeps it.
 
 ## Lost receipts
 

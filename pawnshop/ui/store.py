@@ -16,6 +16,8 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from pawnshop import backup
 from pawnshop.repo import (
+    BOSS_SCREEN_ON,
+    CUSTOMER_SCREEN_ON,
     ActionResult,
     CaseStatus,
     CountJob,
@@ -38,6 +40,8 @@ class Store(QObject):
     restored = Signal()  # every record was replaced from a backup
     item_numbers_changed = Signal()  # Admin set a year's letter or the next number
     counts_changed = Signal()  # a payment was sent to be counted, counted or cancelled
+    shop_name_changed = Signal()  # Admin set the shop name (the empty Customer screen shows it)
+    screens_changed = Signal()  # Admin picked which screen shows the Boss and Customer screens
 
     def __init__(self, repo: Repo, today: Callable[[], date] = date.today, db_path: Path | None = None):
         """`db_path`: the database file, for backups (None: no automatic backups)."""
@@ -158,8 +162,16 @@ class Store(QObject):
         return count
 
     def set_shop_name(self, name: str, reason: str) -> bool:
-        """Admin: the shop this copy is licensed to (About). Nothing else shows it."""
-        return self.repo.set_shop_name(name, reason)
+        """Admin: the shop this copy is licensed to (About, and the empty Customer screen)."""
+        changed = self.repo.set_shop_name(name, reason)
+        self.shop_name_changed.emit()
+        return changed
+
+    def set_screens(self, boss_key: str, customer_key: str) -> None:
+        """Admin: which screen shows the Boss screen and which the Customer screen (ui/screens.py)."""
+        self.repo.remember(BOSS_SCREEN_ON, boss_key)
+        self.repo.remember(CUSTOMER_SCREEN_ON, customer_key)
+        self.screens_changed.emit()
 
     def set_go_live_date(self, day: date, reason: str) -> bool:
         """Admin: the first day in the app (spec 10.6). The Counter, Night entry and Reports use it."""
@@ -252,5 +264,6 @@ class Store(QObject):
         self.loans_changed.emit()
         self.jobs_changed.emit()
         self.counts_changed.emit()
+        self.shop_name_changed.emit()
         self.lost_changed.emit()
         return before

@@ -31,8 +31,12 @@ AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); ne
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP,
 }
+BOSS_SCREEN_ON, CUSTOMER_SCREEN_ON = "boss_screen_on", "customer_screen_on"  # which screen shows them
+CUSTOMER_SCREEN_OPEN = "customer_screen_open"  # "1" while it is open, so it opens again on start
 # About this computer, not Admin changes, so saved without a change-log row.
-REMEMBERED_SETTINGS = {"export_folder", "last_backup_at", "last_backup_file"}
+REMEMBERED_SETTINGS = {
+    "export_folder", "last_backup_at", "last_backup_file", BOSS_SCREEN_ON, CUSTOMER_SCREEN_ON, CUSTOMER_SCREEN_OPEN,
+}
 # A restore brings back the records, but these stay as they were on this computer.
 KEPT_ON_RESTORE = ("password_hash", "password_salt", "backup_folder", SAMPLE_MARKER, *sorted(REMEMBERED_SETTINGS))
 
@@ -390,6 +394,14 @@ class CountJob:
     created_at: str
     closed_at: str | None
     transaction_id: int | None  # the payment, once counted
+
+
+@dataclass(frozen=True)
+class WaitingLine:
+    """All the Customer screen is ever given of a counting job (spec 6.10)."""
+
+    customer_name: str
+    total: int
 
 
 @dataclass(frozen=True)
@@ -1508,6 +1520,14 @@ class Repo:
             " WHERE status = 'waiting' ORDER BY job_date, job_number"
         )
         return [_count_job(row) for row in rows]
+
+    def waiting_lines(self) -> list[WaitingLine]:
+        """For the Customer screen, oldest first: only the names and the amounts."""
+        rows = self.conn.execute(
+            "SELECT customer_name, total FROM count_jobs INDEXED BY idx_count_jobs_waiting"
+            " WHERE status = 'waiting' ORDER BY job_date, job_number"
+        )
+        return [WaitingLine(row["customer_name"], row["total"]) for row in rows]
 
     def _waiting_count_job(self, job_id: int) -> CountJob:
         job = self.get_count_job(job_id)

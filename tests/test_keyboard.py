@@ -97,7 +97,7 @@ def test_the_receipt_strip_with_the_keyboard_only(shop):
     strip = shop.counter.strip
     card = strip.cards[0]
     shop.window.tab_bar.setFocus()
-    press(shop, Qt.Key.Key_Tab, times=4)  # Boss screen, About, Hide, Given back: the order on screen
+    press(shop, Qt.Key.Key_Tab, times=5)  # Boss screen, Customer screen, About, Hide, Given back: the order on screen
     assert focus(shop) is card.given_back_button
     press(shop, Qt.Key.Key_Return)
     assert focus(shop) is card.confirm.yes_button

@@ -18,12 +18,13 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication, QKeyEvent
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QKeyEvent
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
 from pawnshop.repo import Repo
+from pawnshop.ui import screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.intro import Intro
@@ -110,20 +111,12 @@ def setup_error_log(log_path: Path) -> None:
 
 
 def show_boss_screen(boss: BossScreen) -> None:
-    """Full screen on the second monitor if there is one, otherwise a normal window."""
+    """Full screen on its own screen if it has one (Admin → Screens), otherwise a normal window."""
     if boss.isVisible():
         boss.raise_()
         boss.activateWindow()
         return
-    primary = QGuiApplication.primaryScreen()
-    others = [screen for screen in QGuiApplication.screens() if screen != primary]
-    if others:
-        boss.winId()  # create the native window so it can be put on a screen
-        boss.windowHandle().setScreen(others[0])
-        boss.setGeometry(others[0].geometry())
-        boss.showFullScreen()
-    else:
-        boss.show()
+    screens.place(boss, screens.targets(boss.store.repo).boss)
 
 
 class IsSample(Exception):
@@ -200,9 +193,10 @@ class Startup(QObject):
         self.intro.over(window)
         # Maximized: on a 1366×768 screen a normal window would reach under the taskbar.
         window.showMaximized()
-        if len(QGuiApplication.screens()) > 1:
+        if screens.targets(repo).boss is not None:
             show_boss_screen(boss)
-            window.activateWindow()  # the keyboard stays on the Counter, not the boss's screen
+        window.reopen_customer_screen()
+        window.activateWindow()  # the keyboard stays on the Counter, not the other screens
         self.intro.start()
         log.info("Started with %s, font %s", self.db_path, QFontInfo(QApplication.instance().font()).family())
 

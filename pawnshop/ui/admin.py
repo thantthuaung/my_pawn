@@ -46,6 +46,7 @@ from pawnshop.repo import (
     series_number,
 )
 from pawnshop.ui import icons
+from pawnshop.ui import screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import loan_chips
 from pawnshop.ui.date_picker import DateInput
@@ -1239,6 +1240,56 @@ class BackupSection(QWidget):
         self._say(s.RESTORED.format(file=self.restore_file.name, copy=breakable(copy)), "success")
 
 
+class ScreensSection(QWidget):
+    """Which screen shows the Boss screen and which the Customer screen (spec 6.10)."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.SCREENS_TITLE, s.SCREENS_HINT)
+        card.body.setSpacing(16)
+        self.note = label("", "secondary", wrap=True)
+        card.body.addWidget(self.note)
+        self.boss_row = ButtonRow("month")
+        self.customer_row = ButtonRow("month")
+        card.body.addLayout(field(s.SCREENS_BOSS, self.boss_row))
+        card.body.addLayout(field(s.SCREENS_CUSTOMER, self.customer_row))
+        layout.addWidget(card)
+        self.boss_row.changed.connect(lambda key: self._picked(key, self.customer_row.current(), True))
+        self.customer_row.changed.connect(lambda key: self._picked(self.boss_row.current(), key, False))
+
+    def refresh(self) -> None:
+        others = screens.other_screens()
+        self.note.setText(s.SCREENS_ONE if not others else s.SCREENS_TWO if len(others) == 1 else "")
+        self.note.setVisible(len(others) < 2)
+        options = [(screens.NORMAL, s.SCREEN_NORMAL_WINDOW)] + [
+            (
+                screens.screen_key(screen, others),
+                s.screen_label(number, screen.name(), screen.size().width(), screen.size().height()),
+            )
+            for number, screen in enumerate(others, 2)  # the main screen is Screen 1
+        ]
+        now = screens.targets(self.store.repo)
+        self.boss_row.set_options(options, screens.key_or_normal(now.boss, others))
+        self.customer_row.set_options(options, screens.key_or_normal(now.customer, others))
+
+    def _picked(self, boss_key: str, customer_key: str, boss_moved: bool) -> None:
+        """Two windows can't share a screen: the other one takes the place this one left."""
+        now = screens.targets(self.store.repo)
+        others = screens.other_screens()
+        if boss_key == customer_key != screens.NORMAL:
+            if boss_moved:
+                customer_key = screens.key_or_normal(now.boss, others)
+            else:
+                boss_key = screens.key_or_normal(now.customer, others)
+        self.store.set_screens(boss_key, customer_key)
+        self.refresh()
+        row, key = (self.boss_row, boss_key) if boss_moved else (self.customer_row, customer_key)
+        row.buttons[key].setFocus()  # the buttons were made again: the keyboard stays on the choice
+
+
 class LogSection(QWidget):
     """The change log, newest first, read-only."""
 
@@ -1325,10 +1376,12 @@ class AdminScreen(QWidget):
         self.password = PasswordSection(store)
         self.backup = BackupSection(store)
         self.shop = ShopSection(store)
+        self.screens = ScreensSection(store)
         self.change_log = LogSection(store)
         self.sections: dict[str, QWidget] = {
             "edit": self.edit, "forfeit": self.forfeit, "rates": self.rates, "golive": self.go_live,
-            "numbers": self.numbers, "password": self.password, "backup": self.backup, "shop": self.shop, "log": self.change_log,
+            "numbers": self.numbers, "password": self.password, "backup": self.backup, "shop": self.shop,
+            "screens": self.screens, "log": self.change_log,
         }
         # Only the chosen section is shown; hidden ones take no room, so the page
         # is only as tall as the section on screen.

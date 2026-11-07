@@ -85,6 +85,12 @@ venv\Scripts\python scripts\time_lists.py
 - [ ] **Special rate:** on a loan of 2,000,000 or less, press **Special rate**. It
   asks for the password (`1234`), then the rate is 2.5% and the total changes.
   Admin → Change log has it.
+- [ ] **Customer screen:** press the two people button in the header. It opens and
+  shows the shop name. Send a loan to count: its name and amount appear on it at
+  once. Press **Counted ✓**: the line disappears. Close the app and open it again:
+  the window opens again. With **three screens**, check it opens on its own screen,
+  then try Admin → **Screens**: picking the Boss screen's screen swaps them. Read it
+  from where a customer stands.
 - [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A
   new `.db` file is on the drive.
 - [ ] Close the app with its **X** (not by closing Command Prompt). A new file

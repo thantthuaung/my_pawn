@@ -1,7 +1,7 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Main window (spec 6): one header row with the tabs, today's date, Lock, the Boss
-screen button and About. Night entry, Reports, Admin and History sit behind the one password
+screen and Customer screen buttons and About. Night entry, Reports, Admin and History sit behind the one password
 (lock.py); a tab locks again when the user leaves it or presses Lock. Lost receipts is
 open to staff, with a count of the customers due back today."""
 from __future__ import annotations
@@ -24,12 +24,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pawnshop.ui import icons
+from pawnshop.repo import CUSTOMER_SCREEN_OPEN
+from pawnshop.ui import icons, screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.about import AboutDialog
 from pawnshop.ui.admin import AdminScreen
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
+from pawnshop.ui.customer_screen import CustomerScreen
 from pawnshop.ui.history import HistoryScreen
 from pawnshop.ui.lock import LockGate
 from pawnshop.ui.lost_receipts import LostReceiptsScreen
@@ -46,6 +48,7 @@ MIN_WIDTH, MIN_HEIGHT = 1366, 690
 # Narrower than this, the Boss screen button shows only its icon (its name is the tooltip),
 # so the six tabs, the receipts bar, the date and About fit in one row.
 BOSS_TEXT_FROM = 1500
+CUSTOMER_TEXT_FROM = 1700  # and the Customer screen button
 
 
 class TabBar(QTabBar):
@@ -54,7 +57,7 @@ class TabBar(QTabBar):
     right, and the pill is put there. A tab button would land where each platform's
     style puts it, not inside the tab's padding."""
 
-    PILL_RIGHT = 12 + 2  # the tab's right padding and the gap after it (theme.qss)
+    PILL_RIGHT = 10 + 2  # the tab's right padding and the gap after it (theme.qss)
 
     def __init__(self):
         super().__init__()
@@ -97,6 +100,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = store
         self.boss_screen = boss_screen
+        self.customer_screen = CustomerScreen(store)
+        self.closing = False
         self.setWindowTitle(s.APP_TITLE)
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
 
@@ -111,7 +116,7 @@ class MainWindow(QMainWindow):
         header.setObjectName("header")
         row = QHBoxLayout(header)
         row.setContentsMargins(32, 12, 32, 12)
-        row.setSpacing(8)
+        row.setSpacing(7)
         self.tab_bar = TabBar()
         self.tab_bar.setDrawBase(False)
         self.tab_bar.setExpanding(False)
@@ -151,6 +156,10 @@ class MainWindow(QMainWindow):
         self.boss_button.setToolTip(s.OPEN_BOSS_SCREEN)
         self.boss_button.setAccessibleName(s.OPEN_BOSS_SCREEN)
         row.addWidget(self.boss_button)
+        self.customer_button = button(s.OPEN_CUSTOMER_SCREEN, icon="users")
+        self.customer_button.setToolTip(s.OPEN_CUSTOMER_SCREEN)
+        self.customer_button.setAccessibleName(s.OPEN_CUSTOMER_SCREEN)
+        row.addWidget(self.customer_button)
         self.about_button = button("", icon="info")
         self.about_button.setText("")  # only its icon, in a square button
         self.about_button.setProperty("variant", "icon")
@@ -185,6 +194,9 @@ class MainWindow(QMainWindow):
         self.tab_bar.currentChanged.connect(self._tab_changed)
         self.lock_button.clicked.connect(self.lock)
         self.boss_button.clicked.connect(show_boss_screen)
+        self.customer_button.clicked.connect(self.toggle_customer_screen)
+        self.customer_screen.open_changed.connect(self._customer_screen_changed)
+        store.screens_changed.connect(self._move_other_screens)
         self.about_button.clicked.connect(self.show_about)
         self.reports.open_admin.connect(self.open_forfeit_items)
         self.counter.open_case.connect(self.open_lost_case)
@@ -237,6 +249,41 @@ class MainWindow(QMainWindow):
         """When the app starts, after the intro: a new year with no letter yet (spec 3.11)."""
         remind_year_letter(self, self.store)
 
+    # ------------------------------------------------------- the other screens
+
+    def toggle_customer_screen(self) -> None:
+        """The header button: opens it, and closes it again, so staff need not reach for
+        a window on another screen, with no keyboard or mouse near it."""
+        if self.customer_screen.isVisible():
+            self.customer_screen.close()
+            return
+        screens.place(self.customer_screen, screens.targets(self.store.repo).customer)
+        self.activateWindow()  # the keyboard stays on the Counter
+
+    def reopen_customer_screen(self) -> None:
+        """When the app starts: if it was open when the app closed, it opens again."""
+        if self.store.repo.get_setting(CUSTOMER_SCREEN_OPEN) == "1":
+            self.toggle_customer_screen()
+
+    def _customer_screen_changed(self, is_open: bool) -> None:
+        """Remembered as soon as it changes, so a power cut doesn't lose it. The app
+        closing it (closeEvent) is not someone closing it."""
+        tip = s.CLOSE_CUSTOMER_SCREEN if is_open else s.OPEN_CUSTOMER_SCREEN
+        self.customer_button.setToolTip(tip)
+        self.customer_button.setAccessibleName(tip)
+        set_prop(self.customer_button, "open", is_open)
+        if not self.closing:
+            self.store.repo.remember(CUSTOMER_SCREEN_OPEN, "1" if is_open else "0")
+
+    def _move_other_screens(self) -> None:
+        """Admin → Screens: what is open moves at once."""
+        now = screens.targets(self.store.repo)
+        if self.boss_screen.isVisible():
+            screens.place(self.boss_screen, now.boss)
+        if self.customer_screen.isVisible():
+            screens.place(self.customer_screen, now.customer)
+        self.activateWindow()
+
     def show_about(self) -> None:
         """The ⓘ button: the app, who made it and the shop it is licensed to."""
         self.about = AboutDialog(self.store, self)
@@ -247,6 +294,9 @@ class MainWindow(QMainWindow):
         wide = self.width() >= BOSS_TEXT_FROM
         self.boss_button.setText(f" {s.OPEN_BOSS_SCREEN}" if wide else "")
         set_prop(self.boss_button, "variant", None if wide else "icon")
+        wide = self.width() >= CUSTOMER_TEXT_FROM
+        self.customer_button.setText(f" {s.OPEN_CUSTOMER_SCREEN}" if wide else "")
+        set_prop(self.customer_button, "variant", None if wide else "icon")
 
     def open_lost_case(self, case_id: int) -> None:
         """The Counter's "Open case LR-12": that case in Lost receipts."""
@@ -274,7 +324,9 @@ class MainWindow(QMainWindow):
                 log.info("Automatic backup when closing: %s", path)
         except (OSError, sqlite3.Error):
             log.error("The automatic backup when closing failed", exc_info=True)
+        self.closing = True
         self.boss_screen.close()
+        self.customer_screen.close()
         super().closeEvent(event)
 
     def close_anyway(self, unsaved: int) -> bool:

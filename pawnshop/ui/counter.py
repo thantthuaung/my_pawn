@@ -311,8 +311,8 @@ class JobStrip(QWidget):
         """3 receipts for the boss · Show"""
         bar = ClickableCard("stripBar")
         row = QHBoxLayout(bar)
-        row.setContentsMargins(6, 6, 14, 6)
-        row.setSpacing(8)
+        row.setContentsMargins(6, 6, 10, 6)
+        row.setSpacing(6)
         tray = QLabel()
         tray.setObjectName("barIcon")
         tray.setFixedSize(32, 32)

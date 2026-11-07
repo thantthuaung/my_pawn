@@ -27,6 +27,8 @@ APP_TITLE = about.APP_NAME
 ABOUT = "About"
 SAMPLE_BANNER = "SAMPLE DATA"
 OPEN_BOSS_SCREEN = "Boss screen"
+OPEN_CUSTOMER_SCREEN = "Customer screen"
+CLOSE_CUSTOMER_SCREEN = "Close the customer screen"
 TAB_COUNTER = "Counter"
 TAB_NIGHT_ENTRY = "Night entry"
 TAB_REPORTS = "Reports"
@@ -290,6 +292,14 @@ COUNT_FAILED = "Count {n} was not saved: {reason}"
 WAITING_COUNT_TITLE = "Waiting to be counted: Count {n}"
 WAITING_COUNT_DO = "Press Counted ✓ or Cancel in Money to count first."
 COUNTS_WAITING_TITLE = "Money still to count"
+
+# --------------------------------------------------------- customer screen
+# Everything customers read. Change these to show it in Burmese (spec 6.10).
+
+CUSTOMER_WINDOW_TITLE = "Customer screen (F11: full screen)"
+CUSTOMER_TITLE = "Please wait while we count your money"
+CUSTOMER_AMOUNT = "{amount} Ks"
+CUSTOMER_MORE = "+ {n} more"
 
 # ------------------------------------------------------------ special rate
 
@@ -579,6 +589,7 @@ ADMIN_SECTIONS = {
     "password": ("Password", "Change it"),
     "backup": ("Backup", "Save or restore records"),
     "shop": ("Shop name", "Shown in About"),
+    "screens": ("Screens", "Boss and customer"),
     "log": ("Change log", "Every admin change"),
 }
 SEARCH_LOANS = "Search by name, address or item code"
@@ -1069,8 +1080,25 @@ LICENSED_TO = "Licensed to: {shop}"
 NO_SHOP_NAME = "not set yet (Admin → Shop name)"
 CLOSE = "Close"
 XL_CREDIT = f"Made with {about.APP_NAME} {about.VERSION} by {about.AUTHOR} · {about.COPYRIGHT}"
+SCREENS_TITLE = "Screens"
+SCREENS_HINT = (
+    "Which screen shows the Boss screen and which shows the Customer screen. The Counter stays on the main "
+    "screen. An open window moves at once, and this computer remembers it."
+)
+SCREENS_BOSS = "Boss screen shows on"
+SCREENS_CUSTOMER = "Customer screen shows on"
+SCREEN_NORMAL_WINDOW = "A normal window"
+SCREENS_ONE = "Only the main screen is connected, so both open as normal windows."
+SCREENS_TWO = "One other screen is connected, so only one of them can have it. The other opens as a normal window."
+
+
+def screen_label(number: int, name: str, width: int, height: int) -> str:
+    """Screen 2 · DELL P2419H · 1920 × 1080"""
+    return f"Screen {number} · {name} · {width} × {height}"
+
+
 SHOP_TITLE = "Shop name"
-SHOP_HINT = "The shop this copy of the app is licensed to. About shows it as “Licensed to”."
+SHOP_HINT = "The shop this copy of the app is licensed to. About shows it as “Licensed to”, and the Customer screen shows it when nothing is waiting."
 SHOP_FIELD = "Shop name"
 SAVE_SHOP = "Save shop name"
 SHOP_EMPTY = "Type the shop's name."

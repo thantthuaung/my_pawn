@@ -237,6 +237,7 @@ Added 7 Nov 2026. The amounts are large and counted by hand. With the paper book
   - **Cancel** drops the job. Nothing is saved, and the loan can be paid again at the figures of that moment. A cancelled job's number is not given again that day.
 - For Renew and Partial payment, the boss's receipt job (3.9) is made when the money is counted, not when it is sent. Until then nothing changes on the receipt.
 - **While a loan is waiting to be counted**, its status chip is "Waiting to be counted: Count 3" and it can't be paid again: the Counter shows that in Collect's place, and the repository refuses a payment. So that the figures can't change under the job, the repository also refuses, until the job is counted or cancelled: the Special rate switch (3.13), Admin's Edit a loan, forfeiting it, and linking it to a lost-receipt case. A loan has one waiting job at most.
+- The **Customer screen** (6.10) shows the waiting lines to customers: only the name and the amount.
 - Only counted payments go into totals, Reports, History and the night checks: until then there is no transaction at all.
 - Waiting jobs are kept in the database, so they survive closing the app. **Closing the app with jobs still waiting asks first.** Jobs from earlier days stay in the strip, with their date, until counted or cancelled.
 
@@ -451,7 +452,7 @@ Migration 6 starts it with 2024 Z, 2025 B and 2026 W. A number already on a loan
 
 **settings**: key/value
 
-`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to", set in Admin), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change.
+`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to" and the empty Customer screen, set in Admin), `boss_screen_on` and `customer_screen_on` (which screen shows them), `customer_screen_open` (1 while it is open), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change. The three screen settings are about this computer: they are not in the change log, and a restore keeps them.
 
 **Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone. Migration 6 adds the item type: `(item_type, status, date)` and `(date, status, item_type, name, code)` indexes (the same for payments, with the snapshot's type and the loan), and the name indexes hold the type too. The counts and a search read one index alone: the dates' with dates, the names' for a search without dates, or else the item type's. Migration 7 adds a partial index for the Special rate filter: the date, status, item type, name, code and the flag, holding only the special loans, so its count and search read just those.
 
@@ -532,7 +533,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 
 ### 6.3 Boss screen (second monitor)
 
-- A separate top-level window, read-only. If a second screen is connected (`QGuiApplication.screens()`), open it full screen on that screen. F11 toggles full screen. It can also be opened from a menu or button.
+- A separate top-level window, read-only. If a second screen is connected (`QGuiApplication.screens()`), open it full screen on that screen: the one picked in Admin → Screens (6.6), or else the first one that is free. F11 toggles full screen. It can also be opened from a menu or button.
 - Dark background (#0F1828) with large white cards readable from a distance:
   - header: "Receipts to write" and a count pill ("3 waiting" / "All done")
   - each card: big number, name (about 32px), item code and item type, type chip, first line on the paper, and "Write this line" in very large text (about 50px)
@@ -595,7 +596,8 @@ A left menu with these sections:
   - Both are logged in the change log.
 - **Rates:** the two rates and the threshold, plus a note: "New rates apply to new loans only." Shows the rounding rule as text. Logs changes.
 - **Password:** change it.
-- **Shop name:** the shop this copy is licensed to, shown in About. Logged.
+- **Shop name:** the shop this copy is licensed to, shown in About and on the empty Customer screen (6.10). Logged.
+- **Screens:** which screen shows the Boss screen and which shows the Customer screen (6.10). The choices are "A normal window" and each screen other than the main one, which stays with the Counter. Picking the screen the other window is on swaps them. An open window moves at once. This computer remembers it (not in the change log; a restore keeps it).
 - **Backup:**
   - Shows the last backup time and file, and the backup folder.
   - **Back up now** copies the database with the `sqlite3` backup API to `pawnshop_YYYY-MM-DD_HHMM.db`.
@@ -638,6 +640,26 @@ Author: **Thant Thu Aung (Teddy)**. The app is proprietary.
 - A copyright header at the top of every source file, and a `LICENSE` file: proprietary, all rights reserved, no copying, changing or selling without written permission.
 - The credit line at the bottom of every Excel export (6.5).
 - The database keeps `author` and `created_year` in its settings (section 5).
+
+### 6.10 Customer screen
+
+Added 7 Nov 2026. A separate read-only window for customers to read from a few metres away, like the Boss screen. It shows the Money to count list (3.12).
+
+- **Opening it:** its own button in the header. Pressed again, it closes the window. F11 toggles full screen, and Esc leaves full screen.
+- **What it shows:** a title, "Please wait while we count your money", then the waiting lines, oldest first: the customer's full name and the amount to collect, e.g. `U Kyaw Min    482,500 Ks`.
+- **Nothing else, ever:** no item codes, ID numbers, addresses, descriptions, payment types or count numbers. The repository gives this window only the names and the amounts, so it can't show anything else.
+- **Big text**, readable from a few metres away, on the Boss screen's dark background.
+- **All its text is in `strings.py`**, so it can be changed to Burmese later.
+- **It follows at once**, within a second, when a line is sent, counted or cancelled, whatever the main window shows. A counted or cancelled line simply disappears.
+- **More lines than fit:** the oldest ones, and "+ 3 more". As many fit as the window's height allows.
+- **Nothing waiting:** only the shop name from Admin. With no shop name set, an empty screen.
+- **Which screen:**
+  - It opens full screen on the screen picked in Admin → Screens (6.6).
+  - With nothing picked, the Boss screen takes the first screen other than the main one and the Customer screen the next. So with three screens, each has its own.
+  - With only two screens, the Boss screen has the second one and the Customer screen opens as a normal window, unless Admin says otherwise. With one screen, both are normal windows.
+  - A picked screen that is not connected is remembered for when it is back; meanwhile the first free screen is used.
+  - Two identical monitors are told apart by their serial number, or else by their place, left to right.
+- **Next time:** if it was open when the app closed, even through a power cut, it opens again on start. If someone closed it, it stays closed.
 
 ## 7. Design
 
@@ -711,3 +733,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 12. Changed (7 Nov 2026): Night entry gives the item numbers (a yearly letter and a running number) and each item has a type (3.11, 6.4). This replaces the box codes typed in by hand, and the reuse of codes of done or forfeited loans.
 13. New (7 Nov 2026): counting the money while serving the next customer: Send to count and the Money to count strip (3.12, 6.2); the item code and type show big as soon as a loan is chosen.
 14. New (7 Nov 2026): the boss's Special rate for special customers: the lower rate whatever the amount (3.13).
+15. New (7 Nov 2026): the Customer screen, showing customers the waiting names and amounts, and Admin → Screens for a shop with three screens (6.10, 6.6).
