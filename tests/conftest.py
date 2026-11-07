@@ -20,6 +20,21 @@ atexit.register(shutil.rmtree, TEST_DATA_DIR, ignore_errors=True)
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+PROJECT = Path(__file__).resolve().parent.parent
+TOOLS_FOLDERS = {".git", "venv", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
+
+
+def files_under(folder: Path) -> set[str]:
+    """Every file under `folder`, but for what tools and the Mac keep there by themselves."""
+    found = set()
+    for here, folders, names in os.walk(folder):
+        folders[:] = [name for name in folders if name not in TOOLS_FOLDERS]
+        found.update(os.path.join(here, name) for name in names if name != ".DS_Store")
+    return found
+
+
+PROJECT_FILES = files_under(PROJECT)  # as the test run starts
+
 
 @pytest.fixture(scope="session")
 def qapp():
@@ -73,6 +88,18 @@ def never_the_real_data_folder(monkeypatch):
     monkeypatch.setattr(Path, "mkdir", guarded_mkdir)
     monkeypatch.setattr(Path, "open", guarded_open)
     monkeypatch.setattr(os, "replace", guarded_replace)
+
+
+@pytest.fixture(autouse=True)
+def nothing_new_in_the_project_folder():
+    """A test run never leaves new files in the project folder. Looked at after each test,
+    so the failure names the test that did it, and git ignoring the file can't hide it."""
+    yield
+    left = files_under(PROJECT) - PROJECT_FILES
+    if left:
+        PROJECT_FILES.update(left)  # fails this test, not every one after it
+        names = ", ".join(sorted(os.path.relpath(path, PROJECT) for path in left))
+        pytest.fail(f"this test left new files in the project folder: {names}. Use tmp_path.")
 
 
 @pytest.fixture(autouse=True)

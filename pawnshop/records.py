@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 
+from pawnshop.db import item_code_order, item_code_order_sql
 from pawnshop.repo import (
     LOAN_FIELDS,
     ItemType,
@@ -100,7 +101,10 @@ def _amount(amount: int | None) -> int:
 
 LOAN_COLUMNS = (
     _loan_column("pawn_date", "loans.pawn_date", lambda loan: loan.pawn_date.isoformat(), True),
-    _loan_column("item_code", "loans.item_code", lambda loan: loan.item_code),
+    _loan_column(
+        "item_code", item_code_order_sql("loans.item_code", "loans.pawn_date"),
+        lambda loan: item_code_order(loan.item_code, loan.pawn_date),
+    ),
     _loan_column("customer_name", "loans.customer_name", lambda loan: loan.customer_name),
     _loan_column("address", "loans.address", lambda loan: loan.address),
     _loan_column("description", "loans.description", lambda loan: loan.description),
@@ -116,7 +120,10 @@ PAYMENT_COLUMNS = (
     _payment_column("business_date", "t.business_date", lambda t: t.business_date.isoformat(), True),
     _payment_column("type", "t.type", lambda t: t.type.value),
     _payment_column("customer_name", "t.snap_customer_name", lambda t: t.snapshot.customer_name),
-    _payment_column("item_code", "t.snap_item_code", lambda t: t.snapshot.item_code),
+    _payment_column(
+        "item_code", item_code_order_sql("t.snap_item_code", "t.snap_first_line_date"),
+        lambda t: item_code_order(t.snapshot.item_code, t.snapshot.first_line_date),
+    ),
     _payment_column("interest", "COALESCE(t.interest_collected, -1)", lambda t: _amount(t.interest_collected), True),
     _payment_column("loan_paid", "COALESCE(t.principal_paid, -1)", lambda t: _amount(t.principal_paid), True),
     _payment_column("collected", "COALESCE(t.total_paid, -1)", lambda t: _amount(t.total_paid), True),

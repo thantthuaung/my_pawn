@@ -13,7 +13,7 @@ from helpers import PASSWORD, TODAY
 from pawnshop import db, export
 from pawnshop import records as r
 from pawnshop.records import Filters, RecordList, Sort
-from pawnshop.repo import ItemType, NewLoan, NewLostCase, Proof, Repo, Status, Told, TxType, transaction_from_row
+from pawnshop.repo import ItemType, Loan, NewLoan, NewLostCase, Proof, Repo, Status, Told, TxType, transaction_from_row
 from pawnshop.ui import strings as s
 
 LOANS, PAYMENTS = RecordList.LOANS, RecordList.PAYMENTS
@@ -59,12 +59,13 @@ def everything(repo, which):
 def read_all(repo, which, filters, sort, limit=7):
     """Every row, a page at a time, as the table reads them."""
     found, after = [], None
-    while True:
+    for _ in range(10_000):  # a fixed number of pages: broken paging fails, it can't run forever
         rows = r.page(repo, which, filters, sort, after, limit)
         found += [row.record.id for row in rows]
         if len(rows) < limit:
             return found
         after = rows[-1].after
+    pytest.fail("paging never reached the end of the list")
 
 
 # ============================================================== the rules
@@ -177,6 +178,144 @@ def test_a_search_reads_one_index_alone_whatever_else_is_chosen(repo, which):
             # What the search finds doesn't depend on the way it is read.
             found = {row.record.id for row in r.page(repo, which, f, r.NEWEST_FIRST, ordered=False)}
             assert found == {row.record.id for row in r.page(repo, which, f, r.NEWEST_FIRST, ordered=True)}
+
+
+# ------------------------------------------------- item codes (spec 6.8)
+
+
+def numbered_loans(repo):
+    """Item numbers across three years, whose letters aren't in alphabetical order, and
+    codes not in that form. Added out of order, so the ids don't give the answer away."""
+    def add(code, day):
+        repo.add_loans([NewLoan(day, code, f"Customer {code}", "Road", 100_000, "Ring")])
+
+    add("W-1", date(2026, 3, 1))
+    add("W-2", date(2026, 1, 15))
+    repo.set_next_item_number(2026, 10, "From the paper book")
+    add("W-10", date(2026, 1, 2))
+    repo.set_next_item_number(2026, 100, "From the paper book")
+    add("W-100", date(2026, 1, 1))
+    add("W-12A", date(2026, 2, 1))
+    add("BOX 3", date(2026, 2, 2))
+    repo.set_next_item_number(2025, 3, "From the paper book")
+    add("B-3", date(2025, 5, 1))
+    repo.set_next_item_number(2025, 20, "From the paper book")
+    add("B-20", date(2025, 2, 1))
+    repo.set_next_item_number(2024, 7, "From the paper book")
+    add("Z-7", date(2024, 12, 31))
+    add("OLD-5", date(2024, 1, 1))
+
+
+CODES_IN_ORDER = ["Z-7", "B-3", "B-20", "W-1", "W-2", "W-10", "W-100", "BOX 3", "OLD-5", "W-12A"]
+CODE_COLUMN = {LOANS: 1, RecordList.PAYMENTS: 3}
+
+
+def codes_of(rows):
+    return [row.record.item_code if isinstance(row.record, Loan) else row.record.snapshot.item_code for row in rows]
+
+
+@pytest.mark.parametrize("which", list(RecordList))
+@pytest.mark.parametrize("ordered", [True, False])
+def test_item_codes_sort_by_pawn_year_then_number_never_the_letter(repo, which, ordered):
+    numbered_loans(repo)
+    rows = r.page(repo, which, Filters(), Sort(CODE_COLUMN[which], False), ordered=ordered)
+    assert codes_of(rows) == CODES_IN_ORDER
+    # A second click turns all of it round.
+    rows = r.page(repo, which, Filters(), Sort(CODE_COLUMN[which], True), ordered=ordered)
+    assert codes_of(rows) == CODES_IN_ORDER[::-1]
+
+
+@pytest.mark.parametrize("which", list(RecordList))
+@pytest.mark.parametrize("descending", [False, True])
+def test_paging_through_item_codes_loses_and_repeats_nothing(repo, which, descending):
+    numbered_loans(repo)
+    # The same year and number under another letter, and with leading zeros: ties.
+    repo.add_loans([
+        NewLoan(date(2026, 4, 1), "B-10", "Same number", "Road", 100_000, "Ring"),
+        NewLoan(date(2026, 4, 2), "C-010", "Same number", "Road", 100_000, "Ring"),
+    ])
+    sort = Sort(CODE_COLUMN[which], descending)
+    everything = r.page(repo, which, Filters(), sort)
+    for limit in (1, 2, 3):
+        pages, after = [], None
+        for _ in range(len(everything) + 1):  # a fixed number of pages: broken paging fails, it can't run forever
+            rows = r.page(repo, which, Filters(), sort, after, limit=limit)
+            pages += rows
+            if len(rows) < limit:
+                break
+            after = rows[-1].after
+        else:
+            pytest.fail("paging never reached the end of the list")
+        assert [row.record.id for row in pages] == [row.record.id for row in everything]
+    assert len(everything) == 12
+
+
+def test_a_payment_sorts_by_the_pawn_year_of_its_loan_not_its_own_day(repo):
+    """B-3, pawned in December 2025, renewed in 2026: still with 2025's numbers, before W-1."""
+    repo.set_next_item_number(2025, 3, "From the paper book")
+    [old] = repo.add_loans([NewLoan(date(2025, 12, 20), "B-3", "U Mya", "Road", 100_000, "Ring")])
+    repo.add_loans([NewLoan(date(2026, 1, 2), "W-1", "U Hla", "Road", 100_000, "Ring")])
+    later = date(2026, 3, 1)
+    repo.renew(old.id, today=later, months_paid=1, expected_total=repo.quote_renew(old, later, 1).total)
+    rows = r.page(repo, PAYMENTS, Filters(), Sort(CODE_COLUMN[PAYMENTS], False))
+    assert [(t.record.snapshot.item_code, t.record.type) for t in rows] == [
+        ("B-3", TxType.PAWN), ("B-3", TxType.RENEW), ("W-1", TxType.PAWN),
+    ]
+
+
+def test_item_codes_sort_within_a_filter_too(repo):
+    numbered_loans(repo)
+    rows = r.page(repo, LOANS, Filters(date(2026, 1, 1), date(2026, 12, 31)), Sort(1, False))
+    assert codes_of(rows) == ["W-1", "W-2", "W-10", "W-100", "BOX 3", "W-12A"]
+    rows = r.page(repo, LOANS, Filters(text="W-1"), Sort(1, False), ordered=False)
+    assert codes_of(rows) == ["W-1", "W-10", "W-100", "W-12A"]
+
+
+def test_the_item_code_order_is_the_same_in_python_and_in_the_database(repo):
+    """The next page starts from the Python value: if they differed, rows would be lost."""
+    day = date(2026, 10, 21)
+    sql = db.item_code_order_sql("code", "day")
+    codes = [
+        "W-1", "W-10", "W-007", "W-0", "W-", "w-5", "WW-5", "W-5A", "W-1-2", " W-1", "-5", "5", "W-١٢", "ဒေါ်-1", "",
+        "A-" + "9" * 30, "Z-" + "0" * 30 + "5",
+    ]
+    for code in codes:
+        [(value,)] = repo.conn.execute(f"SELECT {sql} FROM (SELECT ? AS code, ? AS day)", (code, day.isoformat()))
+        assert value == db.item_code_order(code, day), code
+
+
+def test_new_form_means_one_capital_a_dash_and_only_digits():
+    day = date(2026, 10, 21)
+    for code in ("W-1", "B-0014", "Z-999999"):
+        assert db.item_code_order(code, day).startswith("02026"), code
+    for code in ("W-12A", "WW-5", "w-5", "W-", "BOX 3", "W-1-2", "ဒေါ်-1"):
+        assert db.item_code_order(code, day) == f"1{code}", code
+    # Leading zeros don't change the number.
+    assert db.item_code_order("W-007", day) == db.item_code_order("B-7", day)
+
+
+@pytest.mark.parametrize("which", list(RecordList))
+def test_sorting_by_item_code_reads_its_own_index(repo, which):
+    numbered_loans(repo)
+    index = "idx_loans_code_order" if which is LOANS else "idx_transactions_code_order"
+    first = r.page(repo, which, Filters(), Sort(CODE_COLUMN[which], False), limit=2)
+    for after in (None, first[-1].after):
+        steps = plan(repo, *r.page_query(which, Filters(), Sort(CODE_COLUMN[which], False), after, 200, True))
+        assert any(index in step for step in steps), steps
+        assert not any("TEMP B-TREE" in step for step in steps), steps
+
+
+def test_the_table_on_screen_sorts_item_codes_by_number(shop):
+    numbered_loans(shop.repo)
+    view = open_table(shop)
+    view.sort_by(1)
+    shop.settle()
+    assert [row[1].split(" · ")[0] for row in view.model.cells] == CODES_IN_ORDER
+
+
+def test_finding_a_code_still_has_its_plain_index(repo):
+    steps = plan(repo, "SELECT id FROM loans WHERE item_code = ?", ("W-1",))
+    assert any("idx_loans_code " in f"{step} " for step in steps), steps
 
 
 def test_how_a_list_is_read_depends_on_how_many_rows_match(repo):
@@ -346,12 +485,12 @@ def test_export_writes_what_the_filters_show_in_that_order_without_id_numbers(sh
     assert book.active.auto_filter.ref == f"A{heading + 1}:S{heading + 1 + 11}"
 
 
-def test_more_rows_than_excel_holds_asks_for_a_shorter_date_range(shop, monkeypatch):
+def test_more_rows_than_excel_holds_asks_for_a_shorter_date_range(shop, monkeypatch, tmp_path):
     fill(shop.repo, 30)
     view = open_table(shop)
     monkeypatch.setattr(r, "EXPORT_LIMIT", 31)
     asked = []
-    save_as(monkeypatch, "never.xlsx", asked)
+    save_as(monkeypatch, tmp_path / "exported.xlsx", asked)
     view.export_button.click()
     assert asked == []  # no file asked for
     assert view.notice.title.text() == "Too many rows for Excel"

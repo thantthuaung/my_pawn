@@ -320,6 +320,7 @@ def test_a_database_from_before_this_version_is_upgraded(tmp_path):
     add_loan(repo)
     for statement in (
         "DROP TABLE count_jobs", "DROP INDEX idx_loans_special", "ALTER TABLE loans DROP COLUMN special_rate",
+        "DROP INDEX idx_loans_code_order", "DROP INDEX idx_transactions_code_order",
         "UPDATE settings SET value = '6' WHERE key = 'schema_version'",
     ):
         conn.execute(statement)

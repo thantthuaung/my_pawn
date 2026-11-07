@@ -609,6 +609,8 @@ and a table of all the records:
   button shows how many), **All rates | Special rate** for loans, and a **Name or
   item code** search.
 - Click a column heading to sort by it; click it again to turn the order round.
+  Item codes sort by the loan's pawn year, then the number, so W-2 comes before
+  W-10, and any code not in that form comes after them, in text order.
   The arrow in the heading shows the order. Double-click a row (or press Enter)
   to see that loan's whole history; **Back to the table** returns.
 - **Export to Excel** writes exactly what the table shows, filtered and in the

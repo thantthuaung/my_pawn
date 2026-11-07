@@ -6,9 +6,11 @@ No Qt here, so the database can be tested on its own.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 
@@ -379,6 +381,40 @@ def _v7_count_jobs_and_special_rate(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+_ITEM_NUMBER = re.compile(r"[A-Z]-[0-9]+")  # the new form (spec 3.11): W-1234
+
+
+def item_code_order_sql(code: str, day: str) -> str:
+    """The sort order of item codes (spec 6.8), as SQL. `code`: the code's column, `day`: the
+    pawn date's. By the pawn year, then the number, never the letter: the letters are not in
+    alphabetical order. Codes not in the new form go after them, in text order. Migration 8's
+    indexes hold exactly this expression: to change it, add a migration with new indexes.
+
+    It is text, so one index reads it in order. The number is padded with spaces, which sort
+    before digits: this can't overflow, however many digits a typed code has."""
+    return (
+        f"(CASE WHEN {code} GLOB '[A-Z]-[0-9]*' AND substr({code}, 3) NOT GLOB '*[^0-9]*'"
+        f" THEN '0' || substr({day}, 1, 4) || printf('%20s', ltrim(substr({code}, 3), '0'))"
+        f" ELSE '1' || {code} END)"
+    )
+
+
+def item_code_order(code: str, day: date) -> str:
+    """The same value as item_code_order_sql, in Python: where the next page of a list starts."""
+    if _ITEM_NUMBER.fullmatch(code):
+        return f"0{day.isoformat()[:4]}{code[2:].lstrip('0').rjust(20)}"
+    return f"1{code}"
+
+
+def _v8_item_code_order(conn: sqlite3.Connection) -> None:
+    # History's table reads item codes in their sort order from these (pawnshop/records.py).
+    # The plain code indexes stay: they find a code.
+    loans = item_code_order_sql("item_code", "pawn_date")
+    transactions = item_code_order_sql("snap_item_code", "snap_first_line_date")
+    conn.execute(f"CREATE INDEX idx_loans_code_order ON loans ({loans}, status, pawn_date)")
+    conn.execute(f"CREATE INDEX idx_transactions_code_order ON transactions ({transactions}, type, business_date)")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -389,6 +425,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v5_records_indexes_and_authorship,
     _v6_item_numbers_and_types,
     _v7_count_jobs_and_special_rate,
+    _v8_item_code_order,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
