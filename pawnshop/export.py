@@ -252,11 +252,12 @@ def _entry_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) ->
 
     out.line([s.ENTRY_REPORT], font=HEADING, fit=0)
     out.heading_row(s.XL_ENTRY_COLUMNS)
-    for loan in report.new_loans:  # by item number
-        rate, rate_format = _rate(loan.current_rate)
+    for entry in report.new_loans:  # by item number; the rate as it was on the pawn day
+        loan = entry.loan
+        rate, rate_format = _rate(entry.rate)
         out.line(
             [s.item_label(loan), loan.customer_name, loan.address, loan.original_amount, rate,
-             s.XL_YES if loan.special_rate else None, loan.description],
+             s.XL_YES if entry.special_rate else None, loan.description],
             formats={4: rate_format},
         )
     if report.new_loans:

@@ -385,18 +385,18 @@ class ReportsScreen(QWidget):
         rows = [
             Row(
                 [
-                    Text(s.item_label(loan), "cellCode"),
-                    Text(loan.customer_name, "cellName"),
-                    Text(calc.format_ks(loan.original_amount), "cellAmount"),
-                    Text(s.entry_rate(loan.current_rate, loan.special_rate)),
-                    Text(loan.description, "cellSoft"),
+                    Text(s.item_label(entry.loan), "cellCode"),
+                    Text(entry.loan.customer_name, "cellName"),
+                    Text(calc.format_ks(entry.loan.original_amount), "cellAmount"),
+                    Text(s.entry_rate(entry.rate, entry.special_rate)),  # on the pawn day
+                    Text(entry.loan.description, "cellSoft"),
                 ],
-                data=loan,
+                data=entry.loan,
             )
-            for loan in shown
+            for entry in shown
         ]
         if shown:
-            lent = sum(loan.original_amount for loan in shown)
+            lent = sum(entry.loan.original_amount for entry in shown)
             totals_row = [s.loans_count(len(shown)), "", calc.format_ks(lent), "", ""]
             rows.append(Row([Text(text, "cellTotal") for text in totals_row], foot=True))
         self.entry_table.set_rows(rows)

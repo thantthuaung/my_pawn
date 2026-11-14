@@ -323,6 +323,7 @@ class Snapshot:
     first_line_date: date  # the first line on the receipt: pawn date
     first_line_amount: int  # ... and original amount
     item_type: ItemType = ItemType.NORMAL
+    special_rate: bool = False  # the boss's switch (spec 3.13); on the pawn row: on the pawn day
 
 
 @dataclass(frozen=True)
@@ -429,6 +430,15 @@ class Payment:
     customer_name: str
     item_code: str
     item_type: ItemType
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One loan of the Reports Entry report (spec 6.5)."""
+
+    loan: Loan
+    rate: Decimal  # on the pawn day: a later partial payment, switch or rate setting doesn't change it
+    special_rate: bool  # on the pawn day
 
 
 @dataclass(frozen=True)
@@ -751,6 +761,7 @@ def transaction_from_row(row: sqlite3.Row) -> Transaction:
             item_type=ItemType(row["snap_item_type"]),
             first_line_date=date.fromisoformat(row["snap_first_line_date"]),
             first_line_amount=row["snap_first_line_amount"],
+            special_rate=bool(row["snap_special_rate"]),
         ),
     )
 
@@ -1163,9 +1174,26 @@ class Repo:
             (day.isoformat(),),
         )
 
-    def loans_with_pawn_date(self, day: date) -> list[Loan]:
-        """Reports' Entry report: the loans pawned on `day`."""
-        return self._loans("loans.pawn_date = ?", (day.isoformat(),))
+    def entries_on(self, day: date) -> list[Entry]:
+        """Reports' Entry report: the loans pawned on `day`, each with its rate and special
+        rate as they were on the pawn day, from its pawn row (spec 6.5)."""
+        loans = self._loans("loans.pawn_date = ?", (day.isoformat(),))
+        pawned = {
+            row["loan_id"]: row
+            for row in self.conn.execute(
+                "SELECT loan_id, rate_used, snap_special_rate FROM transactions WHERE type = 'pawn'"
+                " AND loan_id IN (SELECT id FROM loans WHERE pawn_date = ?)",
+                (day.isoformat(),),
+            )
+        }
+        entries = []
+        for loan in loans:
+            row = pawned.get(loan.id)
+            if row is None or row["rate_used"] is None:  # never from this app: Night entry saves both
+                entries.append(Entry(loan, loan.current_rate, loan.special_rate))
+            else:
+                entries.append(Entry(loan, Decimal(row["rate_used"]), bool(row["snap_special_rate"])))
+        return entries
 
     def loans_past_forfeit(self, today: date) -> list[Loan]:
         """Active loans past their forfeit date, so they can be forfeited (spec 10.5)."""
@@ -1629,7 +1657,8 @@ class Repo:
             # Saved so that exact + difference always equals collected.
             diff_x100 = collected * 100 - exact_x100
         loan = self.conn.execute(  # the snapshot: the loan as it is now, before this changes it
-            "SELECT customer_name, address, item_code, item_type, pawn_date, original_amount FROM loans WHERE id = ?",
+            "SELECT customer_name, address, item_code, item_type, pawn_date, original_amount, special_rate"
+            " FROM loans WHERE id = ?",
             (loan_id,),
         ).fetchone()
         cur = self.conn.execute(
@@ -1638,8 +1667,9 @@ class Repo:
                 months_owed, months_paid, rate_used, interest_exact_x100,
                 interest_collected, rounding_diff_x100, principal_paid, total_paid,
                 new_amount, new_start_date, note, snap_customer_name, snap_address,
-                snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount,
+                snap_special_rate)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 loan_id,

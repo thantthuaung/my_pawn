@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal
 
 from pawnshop.db import item_code_order
-from pawnshop.repo import ItemType, Loan, Payment, Repo, TxType
+from pawnshop.repo import Entry, ItemType, Loan, Payment, Repo, TxType
 
 FORFEIT_SOON_DAYS = 30
 PAYMENT_TYPES = (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL)
@@ -45,7 +45,7 @@ class DayReport:
     day: date  # the day the report is for
     today: date  # the forfeit lists count from today, whatever day is chosen
     payments: list[Payment]  # redeem, renew and partial, in the order they were made
-    new_loans: list[Loan]  # with `day` as their pawn date, by item number: the Entry report
+    new_loans: list[Entry]  # with `day` as their pawn date, by item number: the Entry report
     forfeit_soon: list[Loan]  # 1-year date in the next 30 days
     past_forfeit: list[Loan]  # past the 1-year date (can be forfeited), still active
     go_live: date | None = None  # the totals are the app's only: older loans stay in the paper book
@@ -63,7 +63,7 @@ class DayReport:
 
     @property
     def new_loans_total(self) -> int:
-        return sum(loan.original_amount for loan in self.new_loans)
+        return sum(entry.loan.original_amount for entry in self.new_loans)
 
     # The day summary: money in − money lent = net for the day.
 
@@ -83,16 +83,17 @@ class DayReport:
 
     # The Entry report.
 
-    def entries(self, item_type: ItemType | None = None) -> list[Loan]:
+    def entries(self, item_type: ItemType | None = None) -> list[Entry]:
         """The new loans of one item type, or all of them for None."""
-        return [loan for loan in self.new_loans if item_type is None or loan.item_type is item_type]
+        return [entry for entry in self.new_loans if item_type is None or entry.loan.item_type is item_type]
 
     def count_of_type(self, item_type: ItemType) -> int:
         return len(self.entries(item_type))
 
     @property
     def special_count(self) -> int:
-        return sum(1 for loan in self.new_loans if loan.special_rate)
+        """How many had the special rate on the pawn day."""
+        return sum(1 for entry in self.new_loans if entry.special_rate)
 
 
 def day_report(repo: Repo, day: date, today: date) -> DayReport:
@@ -101,7 +102,7 @@ def day_report(repo: Repo, day: date, today: date) -> DayReport:
         today=today,
         payments=repo.payments_on(day),
         new_loans=sorted(
-            repo.loans_with_pawn_date(day), key=lambda loan: (item_code_order(loan.item_code, loan.pawn_date), loan.id)
+            repo.entries_on(day), key=lambda e: (item_code_order(e.loan.item_code, e.loan.pawn_date), e.loan.id)
         ),
         forfeit_soon=repo.loans_forfeit_soon(today, FORFEIT_SOON_DAYS),
         past_forfeit=repo.loans_past_forfeit(today),

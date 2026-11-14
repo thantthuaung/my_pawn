@@ -362,6 +362,7 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | new_start_date | |
 | note | |
 | snap_customer_name, snap_address, snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount | the loan as it was at that moment |
+| snap_special_rate | 0 / 1: whether the loan had the special rate at that moment (added 14 Nov 2026, schema 9). On the `pawn` row, with `rate_used`, it is the rate on the pawn day for the Entry report (6.5). Rows saved before it was added get it from the change log (the value before the first special-rate change after them, else the loan's) |
 
 **write_jobs**: receipts waiting for the boss
 
@@ -580,7 +581,8 @@ For a chosen date (default today). Changed 14 Nov 2026: split into a Counter rep
     - filter buttons All / Redeem / Renew / Partial, each with its count
 - **Entry report** (new), for the loans with that pawn date:
   - Tiles: New loans (the count); Money lent; Item types (how many Normal, Small box and Package); Special rate (how many have it).
-  - A table: Item number · type, Customer, Amount, Rate ("Special 2.5%" for a loan with the special rate), Description. Sorted by item number (6.8), with a totals row and filter buttons All / Normal / Small box / Package, each with its count. The rate and the special rate are the loan's as it is now; the number and amount never change.
+  - A table: Item number · type, Customer, Amount, Rate ("Special 2.5%" for a loan with the special rate), Description. Sorted by item number (6.8), with a totals row and filter buttons All / Normal / Small box / Package, each with its count.
+  - Changed 14 Nov 2026: the Rate column and the Special rate tile show each loan's rate and special rate **as they were on the pawn day**, saved with the loan's pawn row when it was entered (`rate_used` and `snap_special_rate`, section 5). A later partial payment, the special rate switch, or a change of the rate settings never changes a past day's Entry report. Admin's corrections to the loan's number, type, customer, amount, description or pawn date do show, as everywhere.
 - **Forfeits**, under that heading: the two lists "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin, as before.
 - It fits well at 1366 × 768: the page scrolls, but nothing is cut off or squashed and nothing scrolls sideways.
 - **Export to Excel**, one file:
@@ -749,3 +751,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 15. New (7 Nov 2026): the Customer screen, showing customers the waiting names and amounts, and Admin → Screens for a shop with three screens (6.10, 6.6).
 16. Changed (7 Nov 2026): item codes sort by pawn year and then number, not as text (6.8).
 17. Changed (14 Nov 2026): Reports is a day summary, a Counter report and an Entry report, then the forfeit lists (6.5); Night entry asks before adding a very large amount (6.4, Admin → Large amounts).
+18. Changed (14 Nov 2026): the Entry report shows each loan's rate and special rate as they were on the pawn day, so a past day's report never changes later (6.5, schema 9).

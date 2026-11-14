@@ -12,9 +12,9 @@ from openpyxl import load_workbook
 from PySide6.QtWidgets import QFileDialog
 
 from helpers import TODAY, Shop, fully_visible, visible_texts
-from pawnshop import export
+from pawnshop import db, export
 from pawnshop.reports import day_report, totals
-from pawnshop.repo import ItemType, NewLoan, TxType
+from pawnshop.repo import ItemType, NewLoan, Repo, TxType
 from pawnshop.ui import strings as s
 from pawnshop.ui.main_window import MIN_HEIGHT
 
@@ -68,10 +68,10 @@ def test_the_days_figures(shop):
     # The day summary: money in − money lent = net.
     assert (report.money_in, report.money_lent, report.net) == (1_065_500, 3_350_000, -2_284_500)
     # The Entry report: by number (8, 15, 31), not by the letter.
-    assert [loan.item_code for loan in report.new_loans] == ["C-08", "B-15", "A-31"]
+    assert [e.loan.item_code for e in report.new_loans] == ["C-08", "B-15", "A-31"]
     assert [report.count_of_type(t) for t in ItemType] == [2, 1, 0]
     assert report.special_count == 1
-    assert [loan.item_code for loan in report.entries(ItemType.SMALL_BOX)] == ["A-31"]
+    assert [e.loan.item_code for e in report.entries(ItemType.SMALL_BOX)] == ["A-31"]
     assert [loan.item_code for loan in report.forfeit_soon] == ["A-05", "C-11"]
     assert [loan.item_code for loan in report.past_forfeit] == ["K-07", "A-14"]
 
@@ -224,8 +224,86 @@ def test_the_entry_report_goes_by_the_loans_pawn_date(shop):
     mockup_day(shop)
     [loan] = [loan for loan in shop.repo.all_loans() if loan.item_code == "A-31"]
     shop.repo.update_loan(loan.id, {"pawn_date": TODAY - timedelta(days=1)}, "Typed the wrong day")
-    assert [l.item_code for l in day_report(shop.repo, TODAY, TODAY).new_loans] == ["C-08", "B-15"]
-    assert [l.item_code for l in day_report(shop.repo, TODAY - timedelta(days=1), TODAY).new_loans] == ["A-31"]
+    assert [e.loan.item_code for e in day_report(shop.repo, TODAY, TODAY).new_loans] == ["C-08", "B-15"]
+    assert [e.loan.item_code for e in day_report(shop.repo, TODAY - timedelta(days=1), TODAY).new_loans] == ["A-31"]
+
+
+def change_the_rates_later(shop):
+    """After mockup_day: C-08 drops below 2,000,000 (3% now), B-15's special rate is
+    switched off (3% now), A-31's on (2.5% now), and the rate settings change."""
+    repo = shop.repo
+    loans = {loan.item_code: loan for loan in repo.all_loans()}
+    later = TODAY + timedelta(days=30)
+    c08 = loans["C-08"]
+    repo.partial_payment(
+        c08.id, today=later, principal_paid=1_000_000,
+        expected_total=repo.quote_partial(c08, later, 1_000_000).total,
+    )
+    repo.set_special_rate(loans["B-15"].id, False)
+    repo.set_special_rate(loans["A-31"].id, True)
+    repo.set_rates(Decimal("4"), Decimal("3.5"), 3_000_000, "New rates")
+    now = {loan.item_code: (loan.current_rate, loan.special_rate) for loan in repo.all_loans()}
+    assert [now[code] for code in ("C-08", "B-15", "A-31")] == [
+        (Decimal(3), False), (Decimal(3), False), (Decimal("2.5"), True),
+    ]
+
+
+def test_the_entry_report_keeps_the_rates_of_the_pawn_day(shop, tmp_path):
+    """A past day's report never changes: a later partial payment, special rate switch
+    or rate setting doesn't change the rates it shows (spec 6.5)."""
+    mockup_day(shop)
+    change_the_rates_later(shop)
+    report = day_report(shop.repo, TODAY, TODAY)
+    assert [(e.loan.item_code, e.rate, e.special_rate) for e in report.new_loans] == [
+        ("C-08", Decimal("2.5"), False), ("B-15", Decimal("2.5"), True), ("A-31", Decimal(3), False),
+    ]
+    assert report.special_count == 1
+    reports = open_reports(shop)
+    assert [row[3] for row in entry_rows(reports)] == ["2.5%", "Special 2.5%", "3%", ""]
+    assert reports.special_tile.text() == "1 · Of the new loans"
+    book, _ = write(shop, tmp_path)
+    sheet = book["Entry report"]
+    assert [find_row(sheet, code)[4].value for code in ("C-08 · Normal", "B-15 · Normal", "A-31 · Small box")] == [
+        pytest.approx(0.025), pytest.approx(0.025), pytest.approx(0.03),
+    ]
+    assert [find_row(sheet, code)[5].value for code in ("C-08 · Normal", "B-15 · Normal", "A-31 · Small box")] == [
+        None, "Yes", None,
+    ]
+    assert find_row(sheet, "Special rate")[1].value == 1
+
+
+def test_a_database_from_before_gets_the_special_rate_of_each_day(tmp_path):
+    """Schema 9 adds the special rate to each payment's snapshot. Rows already saved get it
+    from the change log: the value before the first switch after them, else the loan's."""
+    path = tmp_path / "pawnshop.db"
+    clock = [datetime(2026, 10, 1, 20, 0)]
+    conn = db.connect(path)
+    repo = Repo(conn, now=lambda: clock[0])
+    _, switched_on, switched_off, _ = repo.add_loans([
+        NewLoan(date(2026, 10, 1), "B-1", "Daw Su Su", "Yangon", 800_000, "Gold chain", ItemType.NORMAL, True),
+        NewLoan(date(2026, 10, 1), "B-2", "U Thein Naing", "Yangon", 300_000, "Gold ring"),
+        NewLoan(date(2026, 10, 1), "B-3", "Ma Thida", "Yangon", 400_000, "Gold ring", ItemType.NORMAL, True),
+        NewLoan(date(2026, 10, 1), "B-4", "U Aung Ko", "Yangon", 500_000, "Gold ring"),
+    ])
+    clock[0] = datetime(2026, 10, 5, 10, 0)
+    repo.set_special_rate(switched_on.id, True)
+    repo.set_special_rate(switched_off.id, False)
+    for statement in (
+        "ALTER TABLE transactions DROP COLUMN snap_special_rate",
+        "UPDATE settings SET value = '8' WHERE key = 'schema_version'",
+    ):
+        conn.execute(statement)
+    conn.close()
+
+    conn = db.connect(path)
+    assert db.schema_version(conn) == db.SCHEMA_VERSION
+    repo = Repo(conn)
+    report = day_report(repo, date(2026, 10, 1), date(2026, 10, 5))
+    assert [(e.loan.item_code, e.special_rate) for e in report.new_loans] == [
+        ("B-1", True), ("B-2", False), ("B-3", True), ("B-4", False),  # on the pawn day
+    ]
+    assert [loan.special_rate for loan in repo.all_loans()] == [True, True, False, False]  # now
+    conn.close()
 
 
 @pytest.mark.parametrize("height", [728, MIN_HEIGHT])

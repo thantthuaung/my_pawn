@@ -415,6 +415,27 @@ def _v8_item_code_order(conn: sqlite3.Connection) -> None:
     conn.execute(f"CREATE INDEX idx_transactions_code_order ON transactions ({transactions}, type, business_date)")
 
 
+def _v9_special_rate_snapshot(conn: sqlite3.Connection) -> None:
+    # Whether the loan had the special rate at each transaction. On the pawn row, with
+    # rate_used, it is the rate on the pawn day: the Entry report (spec 6.5) shows it, so a
+    # past day's report never changes. Existing rows, as in migration 3: the value from
+    # before the first switch after them in the change log, or the loan's value if none.
+    conn.execute(
+        "ALTER TABLE transactions ADD COLUMN snap_special_rate INTEGER NOT NULL DEFAULT 0"
+        " CHECK (snap_special_rate IN (0, 1))"
+    )
+    conn.execute(
+        """
+        UPDATE transactions SET snap_special_rate = COALESCE(
+            (SELECT CAST(a.old_value AS INTEGER) FROM audit_log a
+             WHERE a.loan_id = transactions.loan_id AND a.what = 'special_rate'
+               AND a.at > transactions.created_at
+             ORDER BY a.id LIMIT 1),
+            (SELECT l.special_rate FROM loans l WHERE l.id = transactions.loan_id))
+        """
+    )
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -426,6 +447,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v6_item_numbers_and_types,
     _v7_count_jobs_and_special_rate,
     _v8_item_code_order,
+    _v9_special_rate_snapshot,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
