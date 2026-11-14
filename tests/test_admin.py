@@ -14,7 +14,7 @@ from helpers import PASSWORD, TODAY, Shop, fully_visible, visible_texts
 from pawnshop import backup, db, security
 from pawnshop.repo import InvalidInput, NewLoan, Repo, Status, TxType
 from pawnshop.ui import strings as s
-from pawnshop.ui.admin import log_cells
+from pawnshop.ui.admin import breakable, log_cells
 from scripts import reset_password
 from scripts import seed_sample_data as seed_script
 
@@ -533,7 +533,14 @@ def test_admin_backup_shows_the_last_automatic_backup(shop):
     assert section.auto_tile.value.text() == "21 Oct 2026 · 10:00 AM"
     assert section.last_tile.value.text() == "Never"
     assert section.folder_tile.value.text() == "Not chosen yet"
-    assert str(shop.db_path).replace("/", "/\u200b") in section.database_text.text()
+    assert breakable(shop.db_path) in section.database_text.text()  # "/" on the Mac, "\\" on Windows
+
+
+def test_a_long_path_can_wrap_after_each_folder_on_the_mac_and_windows():
+    assert breakable("/Users/teddy/PawnShop/pawnshop.db") == "/\u200bUsers/\u200bteddy/\u200bPawnShop/\u200bpawnshop.db"
+    assert breakable(r"C:\Users\Teddy\PawnShop\pawnshop.db") == (
+        "C:\\\u200bUsers\\\u200bTeddy\\\u200bPawnShop\\\u200bpawnshop.db"
+    )
 
 
 def test_back_up_now_to_a_chosen_folder(shop, tmp_path, monkeypatch):

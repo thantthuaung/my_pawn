@@ -667,8 +667,13 @@ comes back the next time it opens. The file is deleted when the list is saved.
 ### Keeping tests and experiments away from the real data
 
 Setting `PAWNSHOP_DATA_DIR` makes the app and the scripts use another folder
-instead. The tests always set it to a temporary folder, and a test fails at
-once if anything would open, create or write a file in the real data folder.
+instead. The tests always set it to a temporary folder. On top of that, a guard
+(`tests/guard.py`) makes a test fail at once, before anything happens, if
+anything would write, create, move or delete a file in the real data folder, or
+open a database there. It sees every way Python does this (plain files, Excel
+files, the log, copies, backups, temporary files, database links such as
+`file:///C:/Users/...` on Windows), on Windows and the Mac.
+`tests/test_paths.py` tries each way.
 
 To try something by hand without touching any real data:
 

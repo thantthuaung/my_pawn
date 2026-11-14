@@ -626,6 +626,9 @@ ON_SCREENS = textwrap.dedent(
     import json, sys
     from datetime import date
     from pathlib import Path
+    import guard
+    from pawnshop import paths
+    guard.install(paths.real_data_folder())  # as in the tests themselves
     from PySide6.QtWidgets import QApplication
     app = QApplication([])
     from pawnshop import app as app_module, db
@@ -659,6 +662,11 @@ ON_SCREENS = textwrap.dedent(
         return {"boss": where(boss), "customer": where(window.customer_screen)}
 
     results = {"primary": app.primaryScreen().name()}
+    try:  # never there: without the guard, nothing happens
+        (paths.real_data_folder() / "pawnshop-guard-check-missing.db").unlink(missing_ok=True)
+        results["guarded"] = False
+    except AssertionError:
+        results["guarded"] = True
     window.boss_button.click()
     window.customer_button.click()
     results["opened"] = both()
@@ -679,15 +687,23 @@ ON_SCREENS = textwrap.dedent(
 
 
 def on_screens(tmp_path, names):
-    """Run the real thing with these monitors, each 1366 wide (the first name is the main screen)."""
-    config = tmp_path / "screens.json"
-    config.write_text(json.dumps({"screens": [
+    """Run the real thing with these monitors, each 1366 wide (the first name is the main screen).
+
+    Qt reads "offscreen:configfile=<file>" up to the next colon, so the file is named without
+    its folder: C:\\... on Windows would be cut at the drive letter. The child runs in
+    tmp_path and finds the app and guard.py through PYTHONPATH."""
+    (tmp_path / "screens.json").write_text(json.dumps({"screens": [
         {"name": name, "x": 1366 * index, "y": 0, "width": 1366, "height": 768} for index, name in enumerate(names)
     ]}), encoding="utf-8")
-    env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={config}", PYTHONDONTWRITEBYTECODE="1")
+    tests = Path(__file__).resolve().parent
+    found = [str(tests.parent), str(tests), *filter(None, [os.environ.get("PYTHONPATH")])]
+    env = dict(
+        os.environ, QT_QPA_PLATFORM="offscreen:configfile=screens.json", PYTHONDONTWRITEBYTECODE="1",
+        PYTHONPATH=os.pathsep.join(found),
+    )
     done = subprocess.run(
         [sys.executable, "-c", ON_SCREENS, str(tmp_path)], capture_output=True, text=True, env=env, timeout=60,
-        cwd=Path(__file__).parent.parent,
+        cwd=tmp_path,
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.splitlines()[-1])
@@ -696,6 +712,7 @@ def on_screens(tmp_path, names):
 def test_on_three_real_screens_each_opens_full_screen_on_its_own(tmp_path):
     result = on_screens(tmp_path, ["A main", "B left", "C right"])
     assert result["primary"] == "A main"
+    assert result["guarded"]  # the real data folder is guarded in the child too
     full = {"full": True, "on_it": True, "fills_it": True}
     assert result["opened"] == {"boss": {"screen": "B left", **full}, "customer": {"screen": "C right", **full}}
     # Swapped in Admin: each really is on the other screen, not just at its place.

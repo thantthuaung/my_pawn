@@ -35,7 +35,8 @@ def run_tests_in_a_copy(tmp_path, test_source):
     """A small project of its own with the real conftest.py: its folder is what is watched."""
     project = tmp_path / "project"
     (project / "tests").mkdir(parents=True)
-    shutil.copy(PROJECT / "tests" / "conftest.py", project / "tests" / "conftest.py")
+    for name in ("conftest.py", "guard.py"):  # conftest turns the guard on
+        shutil.copy(PROJECT / "tests" / name, project / "tests" / name)
     (project / "tests" / "test_it.py").write_text(test_source, encoding="utf-8")
     env = dict(os.environ, PYTHONPATH=str(PROJECT), PYTHONDONTWRITEBYTECODE="1", QT_QPA_PLATFORM="offscreen")
     return subprocess.run(
