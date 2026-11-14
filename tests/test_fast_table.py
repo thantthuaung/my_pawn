@@ -1,11 +1,13 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The table drawn as one widget (fast_table.py): History, Reports, Night entry, the change log."""
+import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
-from pawnshop.ui.fast_table import ChipCell, FastTable, Lines, Rich, Row, Text
+from pawnshop.ui.fast_table import ELLIPSIS, ChipCell, FastTable, Lines, Rich, Row, Text, cut_points, elided, role_font
 
 COLUMNS = [("When", 70, 0), ("Type", 140, 0), ("Customer", 200, 10), ("What happened", 300, 14)]
 
@@ -63,3 +65,39 @@ def test_a_table_with_nothing_to_open_takes_no_tab_stop(qapp):
     page, table = table_on_screen(qapp, [Row([Text("21 Oct"), ChipCell("Redeem"), Text("U Mya"), Text("482,500")])])
     assert table.focusPolicy() == Qt.FocusPolicy.NoFocus
     page.close()
+
+
+# ------------------------------------------------------------ cut short between whole letters
+
+# Text split into its letters: in Burmese a syllable is one (a consonant with its marks,
+# a stacked consonant under ္, and a final consonant with ်); elsewhere a character with its marks.
+SYLLABLES = [
+    ["ဦး", "အောင်", "ကျော်"],
+    ["ဒေါ်", "သန်း", "သန်း", "အေး"],
+    ["မင်္ဂ", "လာ"],  # the kinzi (င်္) sits on the next consonant: one letter with it
+    ["မ", "ဟာ", "ဗန္ဓု", "လ", "လမ်း"],  # ဓ is stacked under န
+    ["အ", "မှတ်", " ", "၁", "၂", "၊", " ", "ဗိုလ်", "ချုပ်", "လမ်း"],
+    ["ကင့်", "လမ်း", "၊", " ", "ညှို့", "ရပ်"],  # ့ may come before the ်
+    ["N", "o", ".", " ", "3", ",", " ", "I", "n", "y", "a", " ", "R", "o", "a", "d"],
+    ["M", "o\u0308", "l"],  # a mark (here ¨ on the o) stays on its letter
+]
+
+
+@pytest.mark.parametrize("letters", SYLLABLES, ids=lambda letters: "".join(letters))
+def test_text_can_be_cut_only_between_whole_letters(letters):
+    text = "".join(letters)
+    ends = [sum(len(letter) for letter in letters[:n]) for n in range(1, len(letters))]
+    assert cut_points(text) == ends
+
+
+@pytest.mark.parametrize("letters", SYLLABLES[:6], ids=lambda letters: "".join(letters))
+def test_long_text_is_cut_with_dots_after_a_whole_burmese_syllable(qapp, letters):
+    text = "".join(letters)
+    metrics = QFontMetrics(role_font(QApplication.font(), "cellName"))
+    heads = {"".join(letters[:n]).rstrip() for n in range(1, len(letters))}
+    for width in range(0, metrics.horizontalAdvance(text) + 2):
+        shown = elided(text, metrics, width)
+        assert metrics.horizontalAdvance(shown) <= width or shown == ""
+        if shown not in ("", text, ELLIPSIS):
+            assert shown.endswith(ELLIPSIS) and shown[:-1] in heads, (width, shown)
+    assert elided(text, metrics, metrics.horizontalAdvance(text)) == text  # it fits: whole

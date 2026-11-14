@@ -1153,8 +1153,11 @@ class Repo:
         sql = LOAN_SELECT + (f" WHERE {where}" if where else "") + f" ORDER BY {order}"
         return [loan_from_row(row) for row in self.conn.execute(sql, params)]
 
-    def find_loans(self, pawn_date: date, original_amount: int) -> list[Loan]:
-        """Counter search: exact first line of the receipt, any status."""
+    def find_loans(self, pawn_date: date, original_amount: int | None = None) -> list[Loan]:
+        """Counter search: exact first line of the receipt, any status; with no amount, every
+        loan from that day (both read the date-and-amount index). In the order entered."""
+        if original_amount is None:
+            return self._loans("pawn_date = ?", (pawn_date.isoformat(),))
         return self._loans(
             "pawn_date = ? AND original_amount = ?", (pawn_date.isoformat(), original_amount)
         )

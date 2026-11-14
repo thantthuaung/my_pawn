@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication
 
 from helpers import TODAY, fully_visible, texts, visible_texts
 from pawnshop import app as app_module
-from pawnshop.repo import NewLostCase, Status, Told
+from pawnshop.repo import NewLoan, NewLostCase, Status, Told
 from pawnshop.ui.date_picker import parse_date
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.widgets import Chip, MoneyInput
@@ -224,6 +224,78 @@ def test_every_match_is_listed_and_staff_choose(shop):
     assert c.sum_name.text() == "ဒေါ်နီနီဝင်း"
     assert c.sum_forfeit.text() == "Forfeits after 10 Sep 2027"  # forfeited from the day after (spec 10.5)
     assert [card.property("selected") for card in c.result_cards] == [False, True]
+
+
+def test_the_date_alone_lists_every_loan_from_that_day(shop):
+    """Spec 6.2 (14 Nov 2026): with the amount box empty, Search lists every loan whose first
+    line has that date, each with its amount, so staff pick the customer by name and address."""
+    a = shop.add_loan(date(2026, 9, 10), 500_000, code="B-05", name="U Myint Swe")
+    b = shop.add_loan(date(2026, 9, 10), 455_000, code="B-06", name="ဒေါ်နီနီဝင်း")
+    shop.add_loan(date(2026, 9, 11), 455_000, code="B-07", name="Daw Hla")
+    c = shop.counter
+    c.date_input.set_value(date(2026, 9, 10))
+    c.search_button.click()
+    assert [card.loan_id for card in c.result_cards] == [a.id, b.id]
+    assert c.match_count.text() == "2 loans match 10 Sep 2026 · any amount"
+    assert "500,000 · Gold necklace, 1 kyattha" in texts(c.result_cards[0])
+    assert "455,000 · Gold necklace, 1 kyattha" in texts(c.result_cards[1])
+    assert not c.find_message.isVisible() and not c.no_match.isVisible()
+    QTest.mouseClick(c.result_cards[1], Qt.MouseButton.LeftButton)
+    assert c.loan.id == b.id and c.sum_name.text() == "ဒေါ်နီနီဝင်း"
+
+    c.amount_input.set_value(455_000)  # with the amount, as before
+    c.search_button.click()
+    assert [card.loan_id for card in c.result_cards] == [b.id]
+    assert c.match_count.text() == "1 loan matches 10 Sep 2026 · 455,000"
+    assert "Gold necklace, 1 kyattha" in texts(c.result_cards[0])  # the amount is the one searched
+
+    c.amount_input.setText("")
+    c.date_input.set_value(date(2026, 9, 9))
+    c.search_button.click()
+    assert c.no_match.text() == "No loan found for 9 Sep 2026. Check the date on the first line of the receipt."
+    c.date_input.clear()
+    c.search_button.click()
+    assert c.find_message.text() == "Type the date like 10 Sep 2026, or pick it from the calendar."
+
+
+def test_enter_in_the_date_box_goes_on_to_the_amount_and_enter_there_searches_by_the_date(shop):
+    """Typing the date and pressing Enter still moves to the amount, as before; Enter in the
+    empty amount box is the search by the date alone."""
+    loan = shop.add_loan(date(2026, 9, 10), 455_000)
+    shop.window.activateWindow()
+    shop.settle()
+    c = shop.counter
+    QTest.keyClicks(c.date_input.edit, "10 Sep 2026")
+    QTest.keyClick(c.date_input.edit, Qt.Key.Key_Return)
+    shop.settle()
+    assert shop.window.focusWidget() is c.amount_input and c.result_cards == []
+    assert not c.find_message.isVisible()
+    QTest.keyClick(c.amount_input, Qt.Key.Key_Return)
+    shop.settle()
+    assert [card.loan_id for card in c.result_cards] == [loan.id]
+    assert shop.window.focusWidget() is c.result_cards[0]  # Enter picks the customer, as after any search
+
+
+def test_a_busy_day_by_the_date_alone_makes_its_cards_a_batch_at_a_time(shop):
+    day = date(2026, 9, 10)
+    shop.repo.conn.execute("PRAGMA synchronous = OFF")
+    shop.repo.add_loans([
+        NewLoan(day, f"B-{n}", f"Customer {n}", "Pyay Road", 100_000 + n * 1_000, "Gold ring") for n in range(300)
+    ])
+    c = shop.counter
+    c.date_input.set_value(day)
+    c.search_button.click()
+    shop.settle()
+    assert c.match_count.text() == "300 loans match 10 Sep 2026 · any amount"
+    assert len(c.result_cards) < 100  # the first batches only; the rest as the list is scrolled
+    asked = []
+    shop.repo.conn.set_trace_callback(asked.append)
+    shop.repo.find_loans(day)
+    shop.repo.conn.set_trace_callback(None)
+    plan = " ".join(
+        row[3] for sql in asked if "FROM loans" in sql for row in shop.repo.conn.execute(f"EXPLAIN QUERY PLAN {sql}")
+    )
+    assert "INDEX" in plan and "SCAN loans" not in plan  # read from the date's index, never the whole table
 
 
 # ================================================================ redeem

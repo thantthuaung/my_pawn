@@ -66,7 +66,16 @@ def apply_style(app: QApplication) -> None:
     font.setFamilies([family for family in FONT_FAMILIES if family in installed] or FONT_FAMILIES)
     font.setPixelSize(16)
     app.setFont(font)
-    app.setStyleSheet(THEME.read_text(encoding="utf-8"))
+    app.setStyleSheet(THEME.read_text(encoding="utf-8") + table_fonts(font.families()))
+
+
+def table_fonts(families: list[str]) -> str:
+    """History's Table and its headings in the app's fonts, named in the style sheet (spec
+    6.8). The Mac and Windows give tables a font of their own, the system's, whose Burmese
+    falls back to another font than the app's, and give it back again after the app has
+    set its own as it starts; a font named in the style sheet stays."""
+    names = ", ".join(f'"{family}"' for family in families)
+    return f"\nQTableView#recordsTable, QTableView#recordsTable QHeaderView {{ font-family: {names}; }}\n"
 
 
 class EnterPressesButtons(QObject):

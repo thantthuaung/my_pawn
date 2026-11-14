@@ -365,20 +365,20 @@ def test_a_rare_type_is_found_first_rather_than_walking_the_list(typed):
     assert r.in_order(typed, RecordList.LOANS, filters, r.NEWEST_FIRST, 1000)  # matches² > WALK_ITEM_TYPE × rows
 
 
-def test_the_table_view_has_the_item_type_buttons(shop):
+def test_the_table_view_shows_the_type_with_the_code_but_has_no_type_filter(shop):
+    """Removed 14 Nov 2026: the Table needs no Item type buttons; each row still shows its type."""
     shop.repo.add_loans([line("W-1"), line("W-2", name="U Hla", item_type=ItemType.SMALL_BOX)])
     history = shop.open_tab(4)
     history.view_switch.buttons[True].click()
     view = history.records
     shop.settle()
-    assert [b.text() for b in view.item_types.buttons.values()] == [
-        "All (2)", "Normal (1)", "Small box (1)", "Package (0)",
-    ]
-    assert view.model.cells[0][1] == "W-2 · Small box"
-    view.item_types.buttons[ItemType.NORMAL].click()
-    assert view.total() == 1 and view.model.cells[0][1] == "W-1 · Normal"
-    assert [b.text() for b in view.choices.buttons.values()][:2] == ["All (1)", "Active (1)"]
-    assert s.records_filter_text(None, None, None, "", ItemType.NORMAL) == "Every date · Normal"
+    assert s.ITEM_TYPE not in visible_texts(view) and not hasattr(view, "item_types")
+    assert not any(text.startswith(("Normal (", "Small box (", "Package (")) for text in visible_texts(view))
+    assert [view.model.cells[row][1] for row in range(2)] == ["W-2 · Small box", "W-1 · Normal"]
+    assert view.total() == 2 and view.filters().item_type is None
+    assert [b.text() for b in view.choices.buttons.values()][:2] == ["All (2)", "Active (2)"]
+    view.lists.buttons[RecordList.PAYMENTS].click()
+    assert {view.model.cells[row][3] for row in range(2)} == {"W-2 · Small box", "W-1 · Normal"}
 
 
 # ------------------------------------------------------------ everywhere the code appears

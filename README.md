@@ -41,7 +41,7 @@ it is developed on a Mac.
 | Tab | Password | What it is for |
 |---|---|---|
 | **Customer screen** | no | A separate window for customers, from the header button: the names and amounts still being counted. Nothing else. |
-| **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
+| **Counter** | no | Find the loan by the first line of the receipt (or by its date alone, to see every loan from that day), pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number. |
 | **Reports** | yes | One day: money in − money lent = net, the Counter report (payments), the Entry report (new loans), the loans near or past their 1-year date, Export to Excel. |
 | **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, large amounts, shop name, screens, change log. |
@@ -419,8 +419,8 @@ and its numbers start again at 1.
 - Each item has a type, chosen with the three buttons beside the number:
   **Normal** (already chosen), **Small box** or **Package**. All types share the
   same numbers. The type shows with the code everywhere: the Counter (also the
-  big "Fetch the item"), the Boss screen, History and its Table (which has an
-  Item type filter), Lost receipts, Admin, Reports and the Excel files. The boss
+  big "Fetch the item"), the Boss screen, History and its Table, Lost receipts,
+  Admin, Reports and the Excel files. The boss
   can change a loan's type in **Admin → Edit a loan**, with a reason.
 
 **Admin → Item numbers** (all in the change log):

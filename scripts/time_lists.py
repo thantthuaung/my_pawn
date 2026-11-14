@@ -224,6 +224,17 @@ class Timer:
         self.close(window, boss)
         return seconds
 
+    def counter_search_by_date(self) -> float:
+        """The date alone (spec 6.2): every loan from that day, each amount different."""
+        repo, store, window, boss, clock = self.shop()
+        old_loans(repo, clock, self.n)
+        counter = window.counter
+        counter.date_input.set_value(date(2026, 9, 1))
+        counter.amount_input.setText("")
+        seconds = self.timed(lambda: (counter.search_button.click(), window)[1])
+        self.close(window, boss)
+        return seconds
+
     def night_entry(self) -> float:
         repo, store, window, boss, clock = self.shop()
         window.tab_bar.setCurrentIndex(1)
@@ -333,6 +344,7 @@ LISTS = [
     ("Boss screen, 300 receipts to write", Timer.boss_screen),
     ("Counter, 300 receipts for the boss", Timer.counter_strip),
     ("Counter, 300 loans with the same first line", Timer.counter_search),
+    ("Counter, 300 loans from one day, by the date alone", Timer.counter_search_by_date),
     ("Night entry, adding an entry to 300", Timer.night_entry),
     ("Reports, 300 payments", Timer.reports_payments),
     ("Reports, 300 loans past the 1-year date", Timer.reports_forfeit),

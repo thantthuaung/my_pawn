@@ -210,7 +210,9 @@ class MainWindow(QMainWindow):
         """Night entry's list from last time first; on first use, Admin to set the password."""
         notice = self.night_entry.notice
         if self.night_entry.restored or notice.isVisibleTo(self.night_entry):
-            self.night_gate.lock_page.note.set(notice.title.text(), notice.property("kind"), s.UNLOCK_TO_SAVE)
+            # The list brought back (or why it could not be): what to do, for one entry or more.
+            body = s.unlock_to_save(len(self.night_entry.entries)) if self.night_entry.restored else ""
+            self.night_gate.lock_page.note.set(notice.title.text(), notice.property("kind"), body)
             self.show_tab(self.night_gate)
         elif self.store.repo.password() is None:
             self.show_tab(self.admin_gate)

@@ -571,7 +571,7 @@ class NightEntryScreen(QWidget):
         self.restored = True
         log.info("Restored %d unsaved Night entry loans from %s", len(self.entries), self.draft_path)
         self.notice.set(
-            s.restored_text(len(self.entries), draft.day, self.store.today()), "info", s.RESTORED_BODY
+            s.restored_text(len(self.entries), draft.day, self.store.today()), "info", s.restored_body(len(self.entries))
         )
 
     def save(self) -> None:

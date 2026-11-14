@@ -804,7 +804,7 @@ class CounterScreen(QWidget):
         self.result_batches.added.connect(self._results_added)
 
         self.search_button.clicked.connect(self.search)
-        self.date_input.submitted.connect(self.search)
+        self.date_input.submitted.connect(self._date_entered)
         self.date_input.picked.connect(self.amount_input.setFocus)  # the amount is next
         self.amount_input.returnPressed.connect(self.search)
 
@@ -812,17 +812,24 @@ class CounterScreen(QWidget):
         area.setFixedWidth(440)  # the mockup's widest; room for the date and amount side by side
         return area
 
+    def _date_entered(self) -> None:
+        """Enter in the date box: with no amount yet, on to the amount box, as Tab (Search,
+        or Enter in the empty amount box, finds every loan from that day); else Search."""
+        if self.date_input.value() is not None and not self.amount_input.value():
+            self.find_message.hide()
+            self.amount_input.setFocus()
+            return
+        self.search()
+
     def search(self) -> None:
+        """By the receipt's first line: the date and amount, or the date alone (every loan
+        from that day; the cards come a batch at a time, so a busy day is quick too)."""
         day = self.date_input.value()
         if day is None:
             self.find_message.set(s.ENTER_DATE, "warning")
             self.date_input.setFocus()
             return
-        amount = self.amount_input.value()
-        if not amount:
-            self.find_message.set(s.ENTER_AMOUNT, "warning")
-            self.amount_input.setFocus()
-            return
+        amount = self.amount_input.value() or None
         self.find_message.hide()
         self._last_search = (day, amount)
         self.loan = None
@@ -846,6 +853,8 @@ class CounterScreen(QWidget):
             go_live = self.store.repo.go_live_date()
             if go_live and day < go_live:  # an old loan, still in the paper book (spec 10.6)
                 self.no_match.set(s.BEFORE_GO_LIVE_COUNTER.format(date=fd(go_live)), "warning")
+            elif amount is None:
+                self.no_match.set(s.NO_MATCH_DAY.format(date=fd(day)), "warning", s.NO_MATCH_DAY_CHECK)
             else:
                 self.no_match.set(s.NO_MATCH.format(date=fd(day), amount=ks(amount)), "warning", s.NO_MATCH_CHECK)
         self._mark_selected()
@@ -874,7 +883,9 @@ class CounterScreen(QWidget):
             own_row.addStretch()
             layout.addLayout(own_row)
         layout.addWidget(label(loan.address, "address", wrap=True))
-        layout.addWidget(label(loan.description, "small", wrap=True))
+        by_day = self._last_search is not None and self._last_search[1] is None  # each card shows its amount
+        about = s.CARD_AMOUNT.format(amount=ks(loan.original_amount), description=loan.description)
+        layout.addWidget(label(about if by_day else loan.description, "small", wrap=True))
         card.clicked.connect(lambda loan_id=loan.id: self.pick(loan_id))
         self.result_cards.append(card)
         return card
@@ -1754,6 +1765,7 @@ class CounterScreen(QWidget):
         clear_layout(self.cards_layout)
         self.cards_layout.addStretch()
         self.result_cards = []
+        self.result_batches.reset([])  # no more cards from the last search as the list shrinks
         self.results_head.hide()
         self.no_match.hide()
         self.pick_prompt.show()

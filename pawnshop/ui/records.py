@@ -9,12 +9,13 @@ millions of rows. Read-only: nothing here can change a record.
 from __future__ import annotations
 
 import logging
+import math
 from datetime import date, datetime
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QRectF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QFontMetrics, QPainter
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QFontMetrics, QKeyEvent, QPainter, QTextLayout
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -34,28 +35,20 @@ from PySide6.QtWidgets import (
 from pawnshop import calc, export
 from pawnshop import records as r
 from pawnshop.records import Filters, RecordList, Row, Sort
-from pawnshop.repo import ItemType, Loan, Status, Transaction, TxType
+from pawnshop.repo import Loan, Status, Transaction, TxType
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
+from pawnshop.ui.fast_table import ROLES, elided, paint_chip, role_font
 from pawnshop.ui.reports import LINK_STYLE, default_export_folder
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import (
-    SECONDARY,
-    TONES,
-    ButtonRow,
-    Card,
-    Chip,
-    Notice,
-    button,
-    field,
-    keyboard_links,
-    label,
-    set_prop,
-)
+from pawnshop.ui.widgets import SECONDARY, ButtonRow, Card, Notice, button, field, keyboard_links, label, set_prop
 
 log = logging.getLogger("pawnshop")
 
 ROW_HEIGHT = 44
+ROW_PAD_Y = 8  # the least room above and below a line of Burmese
+CELL_PAD_X = 14  # as the Diary's cells
+BURMESE_SAMPLE = "ဦးကြို့"
 CHIP_ROLE = Qt.ItemDataRole.UserRole + 1  # a cell drawn as a chip: its kind
 STATUS_CHIPS = {Status.ACTIVE: "active", Status.DONE: "done", Status.FORFEITED: "danger"}
 TYPE_CHIPS = {
@@ -185,45 +178,78 @@ class RecordsModel(QAbstractTableModel):
         return record.id if isinstance(record, Loan) else record.loan_id
 
 
+def row_height(font: QFont) -> int:
+    """ROW_HEIGHT, or more if Burmese needs it: its marks reach far above and below Latin
+    letters, and the Burmese font that `font` falls back to sets the line's height."""
+    layout = QTextLayout(BURMESE_SAMPLE, font)
+    layout.beginLayout()
+    line = layout.createLine()
+    layout.endLayout()
+    return max(ROW_HEIGHT, math.ceil(line.height()) + 2 * ROW_PAD_Y)
+
+
 class CellDelegate(QStyledItemDelegate):
-    """Names and codes in bold; the Status and Type cells as the app's coloured chips."""
+    """Draws each cell as the Diary's table draws its cells (fast_table), so Burmese looks
+    the same in both: the same fonts, made from the app's (Inter, then Myanmar Text on
+    Windows or Myanmar Sangam MN on the Mac), never the font the system gives tables
+    (on the Mac and Windows, Burmese then falls back to another font); names and codes in
+    bold; the Status and Type cells as the Diary's chips; and text too long for its column
+    cut with "…" between whole letters (fast_table.elided). The style draws the row's
+    background (hover, the chosen row) and its line."""
 
     def __init__(self, view: QTableView):
         super().__init__(view)
         self.view = view
+        self._fonts: dict[tuple[str, bool], QFont] = {}
 
-    def initStyleOption(self, option: QStyleOptionViewItem, index: QModelIndex) -> None:
-        super().initStyleOption(option, index)
-        model = index.model()
-        if index.column() in BOLD[model.which]:
-            option.font.setWeight(QFont.Weight.DemiBold)
+    def font_for(self, role: str, tabular: bool = False) -> QFont:
+        key = (role, tabular)
+        if key not in self._fonts:
+            self._fonts[key] = role_font(QApplication.font(), role, tabular)
+        return self._fonts[key]
+
+    @staticmethod
+    def role(index: QModelIndex) -> str:
+        """The cell's text role (fast_table.ROLES): names and codes bold, as in the Diary."""
+        return "cellName" if index.column() in BOLD[index.model().which] else "cell"
+
+    def cell_font(self, index: QModelIndex) -> QFont:
+        return self.font_for(self.role(index), tabular=True)
+
+    def text_in(self, index: QModelIndex, width: int) -> str:
+        """The cell's text as drawn in `width`: whole, or cut with "…"."""
+        return elided(index.data(), QFontMetrics(self.cell_font(index)), width)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
-        kind = index.data(CHIP_ROLE)
-        if kind is None:
-            super().paint(painter, option, index)
-            return
         item = QStyleOptionViewItem(option)
         self.initStyleOption(item, index)
         item.text = ""
-        style = self.view.style()
-        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, self.view)
-        font = QFont(option.font)
-        font.setPixelSize(13)
-        font.setWeight(QFont.Weight.DemiBold)
-        metrics = QFontMetrics(font)
-        text = index.data()
-        width, height = metrics.horizontalAdvance(text) + 20, metrics.height() + 6
-        box = QRectF(option.rect.left() + 14, option.rect.center().y() - height / 2 + 1, width, height)
+        self.view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, self.view)
+        rect = option.rect.adjusted(CELL_PAD_X, 0, -CELL_PAD_X, 0)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(Chip.BACKGROUNDS.get(kind, Chip.BACKGROUNDS["neutral"])))
-        painter.drawRoundedRect(box, height / 2, height / 2)
-        painter.setPen(QColor(TONES.get(kind, SECONDARY)))
-        painter.setFont(font)
-        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        kind = index.data(CHIP_ROLE)
+        if kind is not None:
+            paint_chip(painter, rect, index.data(), kind, self.font_for("chip"))
+        else:
+            brush = index.data(Qt.ItemDataRole.ForegroundRole)  # "–" is grey
+            painter.setFont(self.cell_font(index))
+            painter.setPen(brush.color() if brush is not None else QColor(ROLES[self.role(index)][2]))
+            painter.drawText(rect, index.data(Qt.ItemDataRole.TextAlignmentRole), self.text_in(index, rect.width()))
         painter.restore()
+
+
+class RecordsTable(QTableView):
+    """The table. Enter opens the chosen row, on every computer: Qt's tables open a row with
+    Enter on Windows, but on the Mac start editing the cell instead (nothing to edit here)."""
+
+    open_row = Signal(QModelIndex)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentIndex().isValid():
+            self.open_row.emit(self.currentIndex())
+            return
+        super().keyPressEvent(event)
 
 
 class RecordsView(QWidget):
@@ -237,7 +263,6 @@ class RecordsView(QWidget):
         self.which = RecordList.LOANS
         self.sort = r.NEWEST_FIRST
         self.choice: Status | TxType | None = None
-        self.item_type: ItemType | None = None
         self.special = False  # only the loans with the special rate
         self.found: r.Counts | None = None  # the counts of what the list shows
         self.exported_path: Path | None = None
@@ -279,9 +304,6 @@ class RecordsView(QWidget):
         self.lists = ButtonRow("segment")
         self.lists.set_options([(which, s.RECORD_LISTS[which]) for which in RecordList], self.which)
         top.addWidget(self.lists, 0, Qt.AlignmentFlag.AlignBottom)
-        top.addSpacing(8)
-        self.item_types = ButtonRow("segment")  # All, Normal, Small box, Package, with counts
-        top.addLayout(field(s.ITEM_TYPE, self.item_types))
         top.addStretch()
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(s.RECORDS_SEARCH)
@@ -312,10 +334,11 @@ class RecordsView(QWidget):
         self.summary = label("", "secondary", wrap=True)
         card.body.addWidget(self.summary)
         self.model = RecordsModel(store)
-        self.table = QTableView()
+        self.table = RecordsTable()
         self.table.setObjectName("recordsTable")
         self.table.setModel(self.model)
-        self.table.setItemDelegate(CellDelegate(self.table))
+        self.delegate = CellDelegate(self.table)
+        self.table.setItemDelegate(self.delegate)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -325,13 +348,16 @@ class RecordsView(QWidget):
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
-        self.table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
+        self.row_height = max(row_height(self.delegate.font_for(role, tabular=True)) for role in ("cell", "cellName"))
+        self.table.verticalHeader().setDefaultSectionSize(self.row_height)
         header_view = self.table.horizontalHeader()
         header_view.setSectionsClickable(True)
         header_view.setHighlightSections(False)
         header_view.setFixedHeight(42)
         header_view.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.table.setMinimumHeight(ROW_HEIGHT * 4 + 42)
+        # Two rows at the least: it scrolls inside itself, and a notice above it (after Export
+        # to Excel) must still leave it room in its card at 1366 × 690.
+        self.table.setMinimumHeight(self.row_height * 2 + 42)
         card.body.addWidget(self.table, 1)
         self.empty = label("", "listEmpty")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -340,7 +366,6 @@ class RecordsView(QWidget):
 
         self.lists.changed.connect(self._list_changed)
         self.choices.changed.connect(self._choice_changed)
-        self.item_types.changed.connect(self._item_type_changed)
         self.rates.changed.connect(self._rate_changed)
         self.search_input.textChanged.connect(lambda _: self.search_timer.start())
         self.search_timer.timeout.connect(self.refresh)
@@ -350,8 +375,9 @@ class RecordsView(QWidget):
             box.edit.editingFinished.connect(self._dates_edited)
         self.clear_dates_button.clicked.connect(self.clear_dates)
         header_view.sectionClicked.connect(self.sort_by)
-        self.table.activated.connect(self._row_opened)
+        # Not "activated" as well: a double-click sends it too, which opened the loan twice.
         self.table.doubleClicked.connect(self._row_opened)
+        self.table.open_row.connect(self._row_opened)
         self.export_button.clicked.connect(self.export)
         self._dates = (None, None)
 
@@ -359,8 +385,7 @@ class RecordsView(QWidget):
 
     def filters(self) -> Filters:
         return Filters(
-            self.start_input.value(), self.end_input.value(), self.choice, self.search_input.text(), self.item_type,
-            self.special,
+            self.start_input.value(), self.end_input.value(), self.choice, self.search_input.text(), special=self.special,
         )
 
     def refresh(self) -> None:
@@ -372,32 +397,26 @@ class RecordsView(QWidget):
         try:
             every_rate = r.counts(self.store.repo, self.which, filters)
             self.found = every_rate.only_special() if self.special else every_rate
-            shown = self.found.total(self.choice, self.item_type)
+            shown = self.found.total(self.choice)
             ordered = r.in_order(self.store.repo, self.which, filters, self.sort, shown)
             self.model.reload(self.which, filters, self.sort, ordered)
         finally:
             QApplication.restoreOverrideCursor()
-        choices = self.found.by_choice(self.item_type)
+        choices = self.found.by_choice()
         self.choices.set_options(
             [(None, s.record_choice_label(None, sum(choices.values())))]
             + [(choice, s.record_choice_label(choice, n)) for choice, n in choices.items()],
             self.choice,
         )
-        item_types = self.found.by_item_type(self.choice)
-        self.item_types.set_options(
-            [(None, s.record_item_type_label(None, sum(item_types.values())))]
-            + [(item_type, s.record_item_type_label(item_type, n)) for item_type, n in item_types.items()],
-            self.item_type,
-        )
         self.rates.set_options(
             [
-                (False, s.record_rate_label(False, every_rate.total(self.choice, self.item_type))),
-                (True, s.record_rate_label(True, every_rate.only_special().total(self.choice, self.item_type))),
+                (False, s.record_rate_label(False, every_rate.total(self.choice))),
+                (True, s.record_rate_label(True, every_rate.only_special().total(self.choice))),
             ],
             self.special,
         )
         self.rates.setVisible(self.which is RecordList.LOANS)
-        for row in (self.choices, self.item_types, self.rates):
+        for row in (self.choices, self.rates):
             for widget in row.buttons.values():
                 set_prop(widget, "variant", "small")
         self._set_widths()
@@ -409,7 +428,7 @@ class RecordsView(QWidget):
         self.table.scrollToTop()
 
     def total(self) -> int:
-        return self.found.total(self.choice, self.item_type) if self.found else 0
+        return self.found.total(self.choice) if self.found else 0
 
     def _show_summary(self, filters: Filters) -> None:
         if filters.start and filters.end and filters.start > filters.end:
@@ -445,10 +464,6 @@ class RecordsView(QWidget):
 
     def _choice_changed(self, choice: Status | TxType | None) -> None:
         self.choice = choice
-        self.refresh()
-
-    def _item_type_changed(self, item_type: ItemType | None) -> None:
-        self.item_type = item_type
         self.refresh()
 
     def _rate_changed(self, special: bool) -> None:

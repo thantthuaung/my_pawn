@@ -11,13 +11,27 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QShowEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSizePolicy,
+    QSpacerItem,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from pawnshop import security
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import ACCENT, Notice, button, field, label, message, set_message
+
+
+CARD_WIDTH = 420
+NOTE_WIDTH = 560  # the most a note above the card grows to, then it wraps
 
 
 def password_box() -> QLineEdit:
@@ -55,15 +69,27 @@ class LockPage(QWidget):
         self.store = store
         self.screen_name = screen_name
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 72, 32, 32)
+        outer.setContentsMargins(32, 0, 32, 32)
         outer.setSpacing(20)
-        self.note = Notice("info")  # e.g. Night entry's list was brought back
-        self.note.setMaximumWidth(560)
-        outer.addWidget(self.note, 0, Qt.AlignmentFlag.AlignHCenter)
+        # 72 above the card (with the spacing), less when a long note needs the room, so the
+        # password box never goes off the bottom of a short window.
+        outer.addSpacerItem(QSpacerItem(0, 72 - 20, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Preferred))
+        # e.g. Night entry's list was brought back. In a row of its own, between stretches,
+        # as the card: added to the page with an alignment, it was given one line's height
+        # for its wrapped text, so its lines were drawn on top of each other.
+        self.note = Notice("info")
+        self.note.setMinimumWidth(CARD_WIDTH)  # at least as wide as the card under it
+        self.note.setMaximumWidth(NOTE_WIDTH)
+        note_row = QHBoxLayout()
+        note_row.addStretch()
+        note_row.addWidget(self.note)
+        note_row.addStretch()
+        outer.addLayout(note_row)
 
         card = QFrame()
         card.setObjectName("card")
-        card.setFixedWidth(420)
+        card.setFixedWidth(CARD_WIDTH)
+        self.card = card
         layout = QVBoxLayout(card)
         layout.setContentsMargins(32, 32, 32, 32)
         layout.setSpacing(16)

@@ -388,6 +388,36 @@ def test_a_night_entry_save_links_to_each_loan(shop):
     QTest.mouseClick(table, Qt.MouseButton.LeftButton, pos=table.link_rect(night, str(loan_id)).center())
     shop.settle()
     assert history.loan_title.text() == "Ma Phyu Phyu · B-16 · Normal"
+    assert history.back_button.text() == "Back to 21 Oct 2026"
+    history.back_button.click()
+    shop.settle()
+    assert history.pages.currentIndex() == 0 and table.current() == night  # the save it came from
+
+
+def test_back_from_a_loan_returns_to_the_diary_as_it_was(shop):
+    """A row clicked twice (the second click lands on the loan's page), with a search and a
+    filter on: Back goes to the same day, search and filter, with the row chosen."""
+    shop_day(shop)
+    history = open_history(shop)
+    history.filters.buttons[EventKind.RENEW].click()
+    QTest.keyClicks(history.search_input, "kyaw")
+    table = history.table
+    assert [row.data.kind for row in table_rows(table)] == [EventKind.RENEW]
+    QTest.mouseDClick(table, Qt.MouseButton.LeftButton, pos=table.row_rect(0).center())
+    click_row(table, 0)
+    shop.settle()
+    assert history.pages.currentIndex() == 1 and history.back_button.text() == "Back to 21 Oct 2026"
+    history.back_button.click()
+    shop.settle()
+    assert history.pages.currentIndex() == 0 and history.day == TODAY and not history.all_days
+    assert history.filters.current() is EventKind.RENEW and history.search_input.text() == "kyaw"
+    assert shop.window.focusWidget() is table and table.current() == 0
+    shop.store.loans_changed.emit()  # saved elsewhere while a loan shows: the diary is read again
+    click_row(table, 0)
+    shop.store.loans_changed.emit()
+    shop.settle()
+    history.back_button.click()
+    assert shop.window.focusWidget() is history.search_input  # its rows are new: the search box instead
 
 
 def test_search_and_filter_on_the_screen(shop):
@@ -479,6 +509,8 @@ def test_all_days_on_the_screen_has_dates_newest_first(shop):
     assert history.back_button.text() == "Back to the search"
     history.back_button.click()
     assert history.all_days and len(table_rows(history.search_table)) == 2
+    assert history.search_input.text() == "kyaw"  # the search as it was, with its row chosen
+    assert shop.window.focusWidget() is history.search_table and history.search_table.current() == 0
 
     history.set_day(TODAY)  # Change date: that one day again
     assert not history.all_days and history.scope.current() is False
@@ -547,12 +579,10 @@ def test_keyboard_opens_a_row(shop):
     assert shop.window.focusWidget() is history.back_button
     QTest.keyClick(history.back_button, Qt.Key.Key_Return)
     shop.settle()
-    QTest.keyClick(shop.window.focusWidget(), Qt.Key.Key_Tab)  # from the search box, Tab goes on to the table
-    shop.settle()
-    while shop.window.focusWidget() is not table:
-        QTest.keyClick(shop.window.focusWidget(), Qt.Key.Key_Tab)
-        shop.settle()
-    table.set_current(len(table.rows) - 1)  # the Night entry save: Enter opens its loan
+    assert shop.window.focusWidget() is table and table.current() == 1  # back on the row it came from
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    QTest.keyClick(table, Qt.Key.Key_Down)  # the Night entry save: Enter opens its loan
+    assert table.current() == len(table.rows) - 1
     QTest.keyClick(table, Qt.Key.Key_Return)
     shop.settle()
     assert history.loan_title.text() == "Ma Phyu Phyu · B-16 · Normal"

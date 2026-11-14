@@ -95,12 +95,14 @@ FIND_TITLE = "1 · Find the loan"
 ORIGINAL_DATE = "Original date"
 ORIGINAL_AMOUNT = "Original amount"
 SEARCH = "Search"
-ENTER_AMOUNT = "Type the original amount from the receipt first."
 PICK_TITLE = "2 · Pick the customer"
 PICK_HINT = "Ask the customer's name and address first, then choose."
 PICK_WAITING = "Matching loans show here after you search."
 NO_MATCH = "No loan found for {date} and {amount}."
 NO_MATCH_CHECK = "Check the date and amount on the first line of the receipt."
+NO_MATCH_DAY = "No loan found for {date}."
+NO_MATCH_DAY_CHECK = "Check the date on the first line of the receipt."
+CARD_AMOUNT = "{amount} · {description}"  # a card when searching by the date alone
 START_TITLE = "No customer chosen yet"
 START_HINT = (
     "Search with the first line of the receipt, check the name and address, "
@@ -123,9 +125,11 @@ MONTHS_LONG = (
 MONTHS_SHORT = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def matches(n: int, day: date, amount: int) -> str:
-    """3 loans match 10 Sep 2026 · 455,000"""
+def matches(n: int, day: date, amount: int | None) -> str:
+    """3 loans match 10 Sep 2026 · 455,000; by the date alone, 12 loans match 10 Sep 2026 · any amount"""
     found = "1 loan matches" if n == 1 else f"{n} loans match"
+    if amount is None:
+        return f"{found} {calc.format_date(day)} · any amount"
     return f"{found} {calc.paper_line(day, amount)}"
 
 
@@ -362,7 +366,6 @@ SAVE_NUMBER_ORDER = (
 )
 UNSAVED_TITLE = "Night entry is not saved"
 AUTO_BACKUP_FAILED = "The loans are saved, but the automatic backup failed. Back up in Admin → Backup soon."
-RESTORED_BODY = "They are not saved yet. Check them, then press Save."
 DRAFT_UNREADABLE = (
     "The unsaved list from last time couldn't be read, so it was not brought back. "
     "The file was kept in {path}. Please tell the boss."
@@ -416,6 +419,16 @@ def restored_text(n: int, day: date, today: date) -> str:
     else:
         when = calc.format_date(day)
     return f"Restored {n} unsaved {'entry' if n == 1 else 'entries'} from {when}."
+
+
+def restored_body(n: int) -> str:
+    """Under it on Night entry: "it" for one entry, "them" only for more."""
+    return "It is not saved yet. Check it, then press Save." if n == 1 else "They are not saved yet. Check them, then press Save."
+
+
+def unlock_to_save(n: int) -> str:
+    """Under it on the locked Night entry page."""
+    return f"Unlock Night entry to check {'it' if n == 1 else 'them'} and save {'it' if n == 1 else 'them'}."
 
 
 # ------------------------------------------------------------ reports
@@ -621,7 +634,6 @@ SET_PASSWORD = "Set password"
 PASSWORD_TOO_SHORT = "Use at least {n} letters or numbers."
 PASSWORDS_DIFFER = "The two passwords are not the same. Type them again."
 PASSWORD_SET_REASON = "Set when the app was first used"
-UNLOCK_TO_SAVE = "Unlock Night entry to check them and save them."
 
 # ------------------------------------------------------------ admin (spec 6.6)
 

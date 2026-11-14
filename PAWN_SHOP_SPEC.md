@@ -487,8 +487,9 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 **Left column**
 1. **Find the loan**
    - Inputs: original date (date input, format `d MMM yyyy`) and original amount (formats with commas while typing).
-   - Search button; Enter also searches.
+   - Search button; Enter also searches. Enter in the date box with the amount box still empty goes on to the amount box, as before.
    - Searches for an exact match on `pawn_date` + `original_amount`, any status.
+   - **The date alone** (14 Nov 2026): with the amount box empty, Search (or Enter in the empty amount box) lists every loan whose first line has that date, any status, in the order entered, so staff can pick the customer by name and address. Each card then shows its own amount before the description ("500,000 · Gold necklace"). It says "12 loans match 10 Sep 2026 · any amount", or "No loan found for 10 Sep 2026. Check the date on the first line of the receipt." It stays quick on a busy day: the loans are read through the date's index, and the cards are made a batch at a time.
 2. **Pick the customer**
    - Matching loans as large clickable cards: name, address, description/weight, and a status chip (Active, Receipt with boss, "Waiting to be counted: Count 3", Done, Forfeited, "Receipt reported lost (LR-12)", "Done · no receipt"), and "Special 2.5%" on an active loan with the special rate.
    - Hint: "Ask the customer's name and address first, then choose."
@@ -569,6 +570,8 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 - **Save n loans** writes them all in one database transaction. Each loan gets a `pawn` transaction. It checks each number is the next one in its series; if not, nothing is saved.
 - From 1 January, if the year has no letter yet, opening Night entry shows the message box (3.11).
 - Same-day redemptions are never entered.
+- **A list left unsaved** (the app closed, crashed or lost power) is kept in a file next to the database and comes back on the next start. The app opens on Night entry, locked, with a notice above the lock: "Restored 1 unsaved entry from last night. Unlock Night entry to check it and save it." Night entry itself says "It is not saved yet. Check it, then press Save." "Them" is only for more than one entry (14 Nov 2026). A file that can't be read is kept aside, and the notice says where.
+- The notice above the lock grows to fit its text: at least as wide as the lock card under it, the title and the line under it one under the other. When a long notice needs the room, the space above it shrinks, so the password box stays in view.
 
 ### 6.5 Reports (🔒)
 
@@ -633,14 +636,15 @@ The rules are in 3.10; the look follows `design/mockup/lost_receipts.html`.
 ### 6.8 History (🔒)
 
 Read-only: nothing here can change or delete a record. **Diary | Table** next to the title switches between the two views.
-- **Diary:** everything that happened on one day, in time order (payments and forfeits on their business day, Night entry saves, receipts given back, Admin changes and lost-receipt steps when they were done), with type buttons and a search; **All days** searches every day. Names, codes, item types and first lines are as they were at the time. Clicking a row opens that loan's whole history. Export to Excel writes the day (or what All days found).
+- **Diary:** everything that happened on one day, in time order (payments and forfeits on their business day, Night entry saves, receipts given back, Admin changes and lost-receipt steps when they were done), with type buttons and a search; **All days** searches every day. Names, codes, item types and first lines are as they were at the time. Clicking a row (or a loan in a Night entry save) opens that loan's whole history. Its back button ("Back to 21 Oct 2026", or "Back to the search" for All days) returns to the diary as it was, with the row it came from chosen. Export to Excel writes the day (or what All days found).
 - **Table:** every record in one long table.
   - **Loans | Payments**: every loan; or every pawn, redeem, renew, partial payment and forfeit (names, codes and item types as they were then).
-  - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments, the **Item type** (each with buttons with counts), for Loans **All rates | Special rate** (also with counts; loans with the switch on now, 3.13), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin).
+  - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments (buttons with counts), for Loans **All rates | Special rate** (also with counts; loans with the switch on now, 3.13), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin). No Item type filter (removed 14 Nov 2026): each row shows the item type with its code (`W-12 · Small box`).
   - Clicking a column heading sorts by it (dates and amounts newest or largest first, text A to Z); a second click turns the order round. Ties go by status (or type), date, then id.
   - **Item codes** sort by the loan's pawn year, then by the number, so W-2 comes before W-10. They never sort by the letter, because the letters are not in alphabetical order (2024 Z, 2025 B, 2026 W). Codes not in the new form (a capital letter, a dash and only digits) go after them, in text order. A second click turns all of it round, so those then come first. For a payment, the pawn year is its snapshot's first line.
   - It must stay fast with millions of rows: the database filters and sorts, and the table reads 200 rows at a time, the next 200 when scrolled to the bottom, never all at once. Each page starts just after the last row of the one before (its sort values and id), so a page deep down costs the same as the first. Every sort order has an index (section 5); when many rows match, the list is read in its order and tested row by row, and when few match, they are found through an index first and then sorted.
-  - Double-click (or Enter) on a row opens that loan's history, with **Back to the table**.
+  - Double-click (or Enter, on Windows and the Mac) on a row opens that loan's history, with **Back to the table**. Back returns to the table as it was: the same list (Loans or Payments), filters, sort, scroll position, and the row still chosen.
+  - **Drawn as the Diary draws its rows**, so Burmese looks the same in both (14 Nov 2026): the same fonts (Inter, with Myanmar Text on Windows or Myanmar Sangam MN on the Mac for Burmese), never the font Windows or the Mac gives tables, whose Burmese falls back to another font; names and codes in bold; the Diary's chips. Rows are tall enough for the marks above and below Burmese letters. Text too long for its column ends with "…" after a whole letter: in Burmese, a whole syllable (a consonant with its marks, a consonant stacked under it with ္, and a final consonant with ်), so လမ်း is never cut to လ.
   - **Export to Excel** writes what the filters show, in the order shown, with the filters in words under the title. More than 1,000,000 rows (about what one Excel sheet holds): it asks for a shorter date range instead. It writes a row at a time, shows its progress, and can be cancelled (no file is left). No ID card numbers.
 
 ### 6.9 About and authorship
@@ -688,6 +692,7 @@ Added 14 Nov 2026. The shop laptop is 13 inch, 1920 × 1080 at 150% scale, so Wi
 - **Admin → Screens → App size:** Fit to screen, 100%, 90%, 80%. This computer remembers it (not in the change log; a restore keeps it). Qt sets the size as the app starts, so a change applies the next time the app starts, and the section says so, with the size in use now.
 - **How:** Qt reads its scale factors when the app object is made. The app makes it, reads the choice and measures the main screen, and makes it again with the new factor only when the size changes. When the main screen's own factor allows it (above 1, as at 150%), only that screen's factor changes (`QT_SCREEN_SCALE_FACTORS`). Otherwise (90% or 80% on a screen at 100%, or the Mac), the whole app is scaled (`QT_SCALE_FACTOR`) and every other screen gets the opposite factor, so it keeps its size. If either variable is already set on the computer, the app leaves the size to it.
 - **Tested** at 1280 × 720 (1920 × 1080 at 150%) and at 1366 × 768 at 100%: nothing is cut off on any tab, and the Counter's search, customer cards, Total to collect and Collect fit without scrolling. A test opens every tab and its main states and fails on anything cut off: outside its window, clipped where no scrolling reaches it, or text that doesn't fit its button, label or box.
+- **Notices** (the coloured boxes with an icon, a bold line and a line under it) grow to fit their text, with the two lines one under the other. A test shows every notice in the app in its own place, with its longest text (a long export path, the unreadable Night entry file), at 1366 × 768 and on the laptop at 93%, and fails on any that is cut off or drawn over itself (14 Nov 2026). History's Table keeps at least two rows when a notice is above it.
 
 ## 7. Design
 
@@ -704,7 +709,7 @@ The interface must feel modern, calm and very easy to use at a busy counter.
   - Success: bg #EAF5EF, text #145A3A
   - Danger: bg #FEF3F2, text #912018
 - Font: "Segoe UI" on Windows (Inter is also fine), base size 16px, headings 20–28px.
-- Add **"Myanmar Text"** as a fallback font so Burmese names display correctly.
+- Add **"Myanmar Text"** as a fallback font so Burmese names display correctly. Every part of the app uses it, History's Table too (6.8).
 - Buttons and inputs are at least 44px tall. Numbers use tabular figures where possible.
 - One job per step, plain-language messages, and a confirmation before every money action.
 - Show amounts with commas everywhere.

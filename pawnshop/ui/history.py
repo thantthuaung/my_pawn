@@ -115,6 +115,7 @@ class HistoryScreen(QWidget):
         self.search_timer.setInterval(250)
 
         self.back_page = DAY  # where the loan's Back button goes
+        self.back_row: tuple[FastTable, int, Event, str | None] | None = None  # the diary row it came from
         self.pages = QStackedWidget()
         self.pages.addWidget(page_scroll(self._build_day_page()))
         self.pages.addWidget(page_scroll(self._build_loan_page()))
@@ -136,7 +137,7 @@ class HistoryScreen(QWidget):
         self.search_input.textChanged.connect(self._search_edited)
         self.search_timer.timeout.connect(self.refresh)
         self.back_button.clicked.connect(self.back_to_day)
-        self.records.open_loan.connect(self.open_loan)
+        self.records.open_loan.connect(lambda loan_id: self.open_loan(loan_id, TABLE))
         store.loans_changed.connect(self._data_changed)
         store.jobs_changed.connect(self._data_changed)
         store.lost_changed.connect(self._data_changed)
@@ -206,7 +207,7 @@ class HistoryScreen(QWidget):
         card.body.addWidget(self.search_table)
         for table in (self.table, self.search_table):
             table.clicked.connect(lambda index, table=table: self._row_clicked(table, index))
-            table.link.connect(lambda href: self.open_loan(int(href)))
+            table.link.connect(lambda href, table=table: self._link_clicked(table, href))
         self.more_note = label("", "secondary", wrap=True)
         card.body.addWidget(self.more_note)
         self.empty = label("", "listEmpty")
@@ -342,14 +343,28 @@ class HistoryScreen(QWidget):
         return Rich("<br>".join(html))
 
     def _row_clicked(self, table: FastTable, index: int) -> None:
-        self.open_loan(table.rows[index].data.loan_id)
+        event = table.rows[index].data
+        self.open_loan(event.loan_id, DAY, (table, index, event, None))
+
+    def _link_clicked(self, table: FastTable, href: str) -> None:
+        """A loan in a Night entry save."""
+        index = table.row_of_link(href)
+        self.open_loan(int(href), DAY, (table, index, table.rows[index].data, href) if index is not None else None)
 
     # ------------------------------------------------------------ one loan
 
-    def open_loan(self, loan_id: int) -> None:
-        """Clicking a row (in the diary or the table): that loan's whole history, on every day."""
+    def open_loan(
+        self, loan_id: int, came_from: int = DAY, row: tuple[FastTable, int, Event, str | None] | None = None,
+    ) -> None:
+        """A row clicked in the diary or the table: that loan's whole history, on every day.
+        `came_from` is where Back goes, the diary (DAY) or the table (TABLE), said by what
+        opened it rather than by the page showing: a second signal from one double-click
+        (Qt's tables also send "activated") came once the loan was showing, and so went
+        back to the diary. `row`: the diary's table and row (and link) it was opened from,
+        chosen again on the way back."""
         self.loan_id = loan_id
-        self.back_page = TABLE if self.pages.currentIndex() == TABLE else DAY
+        self.back_page = came_from
+        self.back_row = row
         if self.back_page == TABLE:
             self.back_button.setText(s.BACK_TO_TABLE)
         elif self.all_days:
@@ -376,11 +391,18 @@ class HistoryScreen(QWidget):
         )
 
     def back_to_day(self) -> None:
-        """Back from a loan's history: to the diary, or to the table as it was."""
+        """Back from a loan's history to where it was opened, as it was: the table (its list,
+        filters, order, scroll and chosen row are kept while the loan shows), or the diary,
+        with the row it came from chosen (unless the diary was read again meanwhile)."""
         self.loan_id = None
         self.pages.setCurrentIndex(self.back_page)
         if self.back_page == TABLE:
             self.records.table.setFocus()
+            return
+        table, index, event, link = self.back_row or (None, 0, None, None)
+        if table is not None and table.isVisible() and index < len(table.rows) and table.rows[index].data is event:
+            table.set_current(index, link)
+            table.setFocus()
         else:
             self.search_input.setFocus()
 

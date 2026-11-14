@@ -75,7 +75,13 @@ venv\Scripts\python scripts\time_lists.py
   laptop the right side and the bottom are cut off again; that is expected).
   Then choose **Fit to screen** again, and close and open the app once more.
 - [ ] **Burmese names:** the name ဒေါ်နီနီဝင်း shows as Burmese letters, not
-  boxes or `?`.
+  boxes or `?`. In History (password `1234`), **Table**: the Burmese names look the
+  same as in the **Diary** (the same letters, nothing cut off at the top or the
+  bottom), and a long Burmese address ends with … after a whole syllable.
+- [ ] **History → Table → Back:** choose Payments, click a heading to sort, scroll
+  down, then double-click a row: the loan's history opens. **Back to the table**
+  returns to Payments, sorted and scrolled as before, with the row still chosen.
+  Press the down arrow and Enter: the next row's loan opens.
 - [ ] **Boss screen:** it opens full screen on the second monitor, at that
   monitor's own size (not smaller like the main window), and the
   keyboard stays on the Counter. Renew W-6 for 1 month: its receipt shows on

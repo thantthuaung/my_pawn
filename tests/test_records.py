@@ -6,15 +6,19 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from openpyxl import load_workbook
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QColor, QFont, QPalette, QTextLayout
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QFileDialog, QVBoxLayout, QWidget
 
 from helpers import PASSWORD, TODAY
 from pawnshop import db, export
 from pawnshop import records as r
 from pawnshop.records import Filters, RecordList, Sort
 from pawnshop.repo import ItemType, Loan, NewLoan, NewLostCase, Proof, Repo, Status, Told, TxType, transaction_from_row
+from pawnshop.ui import records as records_screen
 from pawnshop.ui import strings as s
+from pawnshop.ui.fast_table import ELLIPSIS, FastTable, Row, Text, cut_points
 
 LOANS, PAYMENTS = RecordList.LOANS, RecordList.PAYMENTS
 HISTORY = 4  # the tab
@@ -441,6 +445,166 @@ def test_double_click_opens_the_loans_history_and_back_returns_to_the_table(shop
     assert history.back_button.text() == "Back to the table"
     history.back_button.click()
     assert history.pages.currentWidget() is view and view.lists.current() is PAYMENTS
+
+
+def test_back_from_a_loan_returns_to_the_table_as_it_was(shop):
+    """Opened with a real double-click (which also sends "activated", as Enter does) or with
+    Enter: Back goes to the table, with its list, filters, order, scroll and chosen row."""
+    fill(shop.repo, 120)
+    history = shop.open_tab(HISTORY)
+    view = open_table(shop)
+    view.lists.buttons[PAYMENTS].click()
+    view.choices.buttons[TxType.PAWN].click()
+    view.start_input.set_value(date(2026, 9, 1))
+    view.end_input.set_value(date(2026, 9, 30))
+    view.end_input.picked.emit()
+    view.search_input.setText("u")
+    view.search_timer.timeout.emit()
+    view.table.horizontalHeader().sectionClicked.emit(2)  # Customer, A to Z
+    table, bar = view.table, view.table.verticalScrollBar()
+    shop.settle()
+    bar.setValue(bar.maximum() // 2)
+    shop.settle()
+
+    def as_it_is():
+        return view.lists.current(), view.choices.current(), view.filters(), view.sort, view.total(), bar.value()
+
+    before = as_it_is()
+    assert bar.value() > 0 and before[4] > 20
+    row = table.rowAt(table.viewport().height() // 2)
+    opened = view.model.rows[row].record
+    signals = []
+    table.doubleClicked.connect(lambda _: signals.append("double-clicked"))
+    table.activated.connect(lambda _: signals.append("activated"))
+    middle = table.visualRect(view.model.index(row, 2)).center()
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=middle)  # a double-click: a click, then ...
+    QTest.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=middle)
+    shop.settle()
+    assert signals == ["double-clicked", "activated"]  # ... both arrive, one after the other
+    assert history.pages.currentIndex() == 1 and history.loan_id == opened.loan_id
+    assert history.back_button.text() == "Back to the table"
+    history.back_button.click()
+    shop.settle()
+    assert history.pages.currentWidget() is view and as_it_is() == before
+    assert [index.row() for index in table.selectionModel().selectedRows()] == [row]
+    assert shop.window.focusWidget() is table
+
+    QTest.keyClick(table, Qt.Key.Key_Down)  # the next row, with the keyboard
+    QTest.keyClick(table, Qt.Key.Key_Return)
+    shop.settle()
+    assert history.loan_id == view.model.rows[row + 1].record.loan_id
+    assert history.back_button.text() == "Back to the table"
+    QTest.keyClick(history.back_button, Qt.Key.Key_Return)
+    shop.settle()
+    assert history.pages.currentWidget() is view and as_it_is() == before
+    assert [index.row() for index in table.selectionModel().selectedRows()] == [row + 1]
+
+
+# ------------------------------------------------------------ Burmese, as in the Diary
+
+
+SYSTEM_TABLES = ("QAbstractItemView", "QHeaderView")
+
+
+@pytest.fixture
+def system_table_font(qapp):
+    """As the Mac and Windows do: the system gives tables and their headings a font of its own
+    (on the Mac the system font, with Noto Sans Myanmar for Burmese; on Windows Segoe UI), and
+    the Mac gives it again after the app has set its own. Asked for before `shop`, so the
+    window is made with it."""
+    for class_name in SYSTEM_TABLES:
+        QApplication.setFont(QFont("Courier New", 13), class_name)
+    yield
+    QApplication.setFont(QApplication.font())  # the app's font for everything again
+    assert all(QApplication.font(name).families() == QApplication.font().families() for name in SYSTEM_TABLES)
+
+
+def ink(image, threshold=150):
+    """The box around the dark pixels (the text) in an image."""
+    rows = [y for y in range(image.height()) if any(image.pixelColor(x, y).lightness() < threshold for x in range(image.width()))]
+    columns = [x for x in range(image.width()) if any(image.pixelColor(x, y).lightness() < threshold for y in rows)]
+    return QRect(columns[0], rows[0], columns[-1] - columns[0] + 1, rows[-1] - rows[0] + 1)
+
+
+def darkness(image):
+    """How much ink, against the picture's own background: bold letters have more than regular
+    ones of the same size."""
+    box, background = ink(image), image.pixelColor(1, 1).lightness()
+    return sum(
+        max(0, background - image.pixelColor(x, y).lightness())
+        for y in range(box.top(), box.bottom() + 1) for x in range(box.left(), box.right() + 1)
+    )
+
+
+def cell_picture(view, row, column):
+    """The cell as the table draws it."""
+    table = view.table
+    return table.viewport().grab(table.visualRect(view.model.index(row, column))).toImage()
+
+
+def diary_picture(text, role, width, qapp):
+    """The same text as the Diary's table draws it, on white as in its card."""
+    page = QWidget()
+    page.setAutoFillBackground(True)
+    palette = page.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#FFFFFF"))
+    page.setPalette(palette)
+    QVBoxLayout(page).addWidget(diary := FastTable([("", width, 0)]))
+    diary.set_rows([Row([Text(text, role)])])
+    page.resize(width + 60, 200)
+    page.show()
+    qapp.processEvents()
+    row = diary.row_rect(0)
+    image = page.grab(QRect(diary.mapTo(page, row.topLeft()), row.size()).adjusted(2, 2, -2, -2)).toImage()
+    page.close()
+    return image
+
+
+BURMESE = [
+    NewLoan(date(2026, 9, 10), "W-1", "ဦးအောင်ကျော်", "အမှတ် ၁၂၊ ဗိုလ်ချုပ်လမ်း၊ စမ်းချောင်း၊ ရန်ကုန်", 455_000, "Gold necklace"),
+    NewLoan(date(2026, 9, 11), "W-2", "ဒေါ်ညှို့ညှို့ကြည်", "အမှတ် ၅၊ မဟာဗန္ဓုလလမ်း၊ ကျောက်တံတား", 300_000, "Gold ring"),
+]
+
+
+def test_the_table_draws_burmese_names_as_the_diary_does(system_table_font, shop, qapp):
+    shop.repo.add_loans(BURMESE)
+    view = open_table(shop)
+    app_font = QApplication.font().families()
+    assert QApplication.font("QHeaderView").families() == ["Courier New"]  # what the system gives tables ...
+    assert view.table.horizontalHeader().font().families() == app_font  # ... but the headings have the app's
+    for row, loan in enumerate(sorted(BURMESE, key=lambda loan: loan.pawn_date, reverse=True)):
+        assert view.model.cells[row][2] == loan.customer_name
+        drawn, diary = cell_picture(view, row, 2), diary_picture(loan.customer_name, "cellName", 300, qapp)
+        assert abs(ink(drawn).width() - ink(diary).width()) <= 1, loan.customer_name  # the same font ...
+        assert abs(darkness(drawn) / darkness(diary) - 1) < 0.1, loan.customer_name  # ... as bold (bold is 40% darker)
+
+
+def test_burmese_marks_above_and_below_fit_in_the_row(system_table_font, shop):
+    shop.repo.add_loans(BURMESE)
+    view = open_table(shop)
+    font = view.delegate.cell_font(view.model.index(0, 2))
+    layout = QTextLayout("ဦးကြို့", font)
+    layout.beginLayout()
+    line = layout.createLine()
+    layout.endLayout()
+    assert view.row_height >= line.height() + 2 * records_screen.ROW_PAD_Y
+    for row in range(2):
+        picture = cell_picture(view, row, 2)
+        drawn = ink(picture, threshold=200)
+        assert drawn.top() >= 2 and drawn.bottom() <= picture.height() - 3  # nothing reaches the row's edges
+
+
+def test_a_long_burmese_address_is_cut_after_a_whole_syllable(shop):
+    shop.repo.add_loans(BURMESE)
+    view = open_table(shop)
+    for row in range(2):
+        index = view.model.index(row, 3)
+        address = index.data()
+        width = view.table.columnWidth(3) - 2 * records_screen.CELL_PAD_X
+        shown = view.delegate.text_in(index, width)
+        assert shown.endswith(ELLIPSIS) and len(shown) < len(address)  # too long for its column
+        head = shown[:-1]
+        assert address.startswith(head) and any(address[:end].rstrip() == head for end in cut_points(address))
 
 
 def proved_case(repo):

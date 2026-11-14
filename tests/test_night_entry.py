@@ -11,7 +11,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox
 
-from helpers import TODAY, Shop, fully_visible, visible_texts
+from helpers import TODAY, Shop, cut_off, fully_visible, visible_texts
 from pawnshop import night_draft
 from pawnshop.repo import ItemType, NewLoan, TxType
 from pawnshop.ui import strings as s
@@ -693,11 +693,24 @@ def test_a_list_from_before_this_version_keeps_its_codes(tmp_path, qapp):
 
 
 def test_a_list_from_last_night_says_so(tmp_path, qapp):
+    """One entry is "it", not "them" (14 Nov 2026). The note above the lock is at least as wide
+    as the card under it, as tall as its text, with its two lines one under the other."""
     entry = NewLoan(TODAY - timedelta(days=1), "B-16", "Daw Su Su", "89 Anawrahta Road", 500_000, "Gold chain")
     night_draft.save(tmp_path / "pawnshop_night_draft.json", [entry], TODAY - timedelta(days=1))
     shop = Shop(tmp_path, qapp)
     try:
-        assert shop.night.notice.title.text() == "Restored 1 unsaved entry from last night."
+        shop.settle()
+        page = shop.window.night_gate.lock_page
+        note = page.note
+        assert note.text() == "Restored 1 unsaved entry from last night. Unlock Night entry to check it and save it."
+        assert note.width() >= page.card.width()
+        assert note.title.geometry().bottom() < note.body.geometry().top()
+        assert note.height() >= note.heightForWidth(note.width())
+        assert cut_off(shop.window) == []
+        shop.open_tab(1)
+        assert shop.night.notice.text() == (
+            "Restored 1 unsaved entry from last night. It is not saved yet. Check it, then press Save."
+        )
         assert shop.night.entries == [entry]
     finally:
         shop.close()

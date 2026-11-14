@@ -1,6 +1,7 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """A table drawn as one widget: History, Reports, Night entry and the change log.
+History's Table view (records.py) draws its cells with the same fonts and helpers.
 
 It looks like the mockups' grid (a grey heading row, a line between rows, text that
 wraps in the wide columns), but no row or cell is a widget of its own. It works out
@@ -16,6 +17,7 @@ chosen and Delete pressed; Enter never presses it.
 from __future__ import annotations
 
 import sys
+import unicodedata
 from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -70,6 +72,78 @@ ROLES = {
     "chip": (13, QFont.Weight.Bold, "#3B4453"),
 }
 CHIP_PAD_X, CHIP_PAD_Y = 10, 3
+ELLIPSIS = "…"
+# Burmese (spec 6.8): what keeps a syllable together when text is cut short.
+MYANMAR_CONSONANTS = range(0x1000, 0x1022)  # က to အ
+STACKER = "္"  # ္ : the next consonant is drawn under this one
+ASAT = "်"  # ် : this consonant ends the syllable before it
+DOT_BELOW = "့"  # ့ : may come between a consonant and its ်
+JOINERS = "‌‍"
+
+
+def role_font(base: QFont, role: str, tabular: bool = False) -> QFont:
+    """A text role's font (ROLES), made from `base`: the app's font, Inter with the Burmese
+    fonts after it. `tabular`: digits the same width, so amounts line up."""
+    size, weight, _ = ROLES[role]
+    font = QFont(base)
+    font.setPixelSize(size)
+    font.setWeight(weight)
+    if tabular:
+        font.setFeature(QFont.Tag("tnum"), 1)
+    return font
+
+
+def cut_points(text: str) -> list[int]:
+    """Where `text` can be cut and leave only whole letters: before a character that starts
+    a letter of its own. A mark (a vowel sign, a tone, a medial) stays with the letter it
+    is on. In Burmese a syllable stays whole: a consonant after ္ is drawn under the one
+    before it, and a consonant with ် (or ့်) ends the syllable before it, so လမ်း is
+    never cut to လ, nor ဗန္ဓု to ဗန."""
+    points = []
+    for i in range(1, len(text)):
+        char, before = text[i], text[i - 1]
+        if unicodedata.category(char).startswith("M") or char in JOINERS or before in JOINERS:
+            continue
+        if before == STACKER:
+            continue
+        if ord(char) in MYANMAR_CONSONANTS and text[i + 1:i + 3].lstrip(DOT_BELOW)[:1] in (ASAT, STACKER):
+            continue
+        points.append(i)
+    return points
+
+
+def elided(text: str, metrics: QFontMetrics, width: int) -> str:
+    """`text` if it fits in `width`; otherwise as much of it as fits with "…" after it,
+    cut only at a cut point, so no letter (and no Burmese syllable) is cut in two."""
+    if metrics.horizontalAdvance(text) <= width:
+        return text
+    points, best = cut_points(text), ""
+    low, high = 0, len(points) - 1
+    while low <= high:  # the longest start that fits: a longer one is never narrower
+        middle = (low + high) // 2
+        head = text[:points[middle]].rstrip()
+        if metrics.horizontalAdvance(head + ELLIPSIS) <= width:
+            best, low = head, middle + 1
+        else:
+            high = middle - 1
+    if best:
+        return best + ELLIPSIS
+    return ELLIPSIS if metrics.horizontalAdvance(ELLIPSIS) <= width else ""
+
+
+def paint_chip(painter: QPainter, rect: QRect, text: str, kind: str, font: QFont, right: bool = False) -> None:
+    """A status or type chip at the start (or `right`: the end) of `rect`, centred up and down."""
+    metrics = QFontMetrics(font)
+    width = metrics.horizontalAdvance(text) + CHIP_PAD_X * 2
+    height = metrics.height() + CHIP_PAD_Y * 2
+    left = rect.right() - width + 1 if right else rect.left()
+    box = QRectF(left, rect.top() + (rect.height() - height) / 2, width, height)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(Chip.BACKGROUNDS.get(kind, Chip.BACKGROUNDS["neutral"])))
+    painter.drawRoundedRect(box, height / 2, height / 2)
+    painter.setFont(font)
+    painter.setPen(QColor(TONES.get(kind, ROLES["chip"][2])))
+    painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
 
 @dataclass(frozen=True)
@@ -199,13 +273,7 @@ class FastTable(QWidget):
         """A role's font; `tabular`: digits the same width, so amounts line up (one-line cells)."""
         key = (role, tabular)
         if key not in self._fonts:
-            size, weight, _ = ROLES[role]
-            font = QFont(self.font())
-            font.setPixelSize(size)
-            font.setWeight(weight)
-            if tabular:
-                font.setFeature(QFont.Tag("tnum"), 1)
-            self._fonts[key] = font
+            self._fonts[key] = role_font(self.font(), role, tabular)
         return self._fonts[key]
 
     def changeEvent(self, event: QEvent) -> None:
@@ -420,18 +488,7 @@ class FastTable(QWidget):
                 self._outline_link(painter, doc, focus_href)
             painter.restore()
         else:
-            font = self.font_for("chip")
-            metrics = QFontMetrics(font)
-            width = metrics.horizontalAdvance(cell.text) + CHIP_PAD_X * 2
-            height = metrics.height() + CHIP_PAD_Y * 2
-            left = rect.right() - width + 1 if right else rect.left()
-            box = QRectF(left, rect.top() + (rect.height() - height) / 2, width, height)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(Chip.BACKGROUNDS.get(cell.kind, Chip.BACKGROUNDS["neutral"])))
-            painter.drawRoundedRect(box, height / 2, height / 2)
-            painter.setFont(font)
-            painter.setPen(QColor(TONES.get(cell.kind, ROLES["chip"][2])))
-            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, cell.text)
+            paint_chip(painter, rect, cell.text, cell.kind, self.font_for("chip"), right)
 
     def _paint_text(
         self, painter: QPainter, text: Text, rect: QRect, align: Qt.AlignmentFlag, wraps: bool, tabular: bool = False
@@ -547,8 +604,14 @@ class FastTable(QWidget):
     def current(self) -> int | None:
         return self._current
 
-    def set_current(self, index: int | None) -> None:
-        self._current, self._current_link = index, 0
+    def row_of_link(self, href: str) -> int | None:
+        """The first row with a link to `href`."""
+        return next((i for i, row in enumerate(self.rows) if href in self._links(row)), None)
+
+    def set_current(self, index: int | None, link: str | None = None) -> None:
+        """Choose row `index` (and in it, the link to `link`), as the arrow keys do."""
+        links = self._links(self.rows[index]) if index is not None and index < len(self.rows) else []
+        self._current, self._current_link = index, links.index(link) if link in links else 0
         self._reveal = index
         if index is not None:
             self._show_row()
