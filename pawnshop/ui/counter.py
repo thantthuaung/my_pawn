@@ -156,13 +156,16 @@ class LostBlock(QFrame):
 
 
 class JobCard(QFrame):
-    """One receipt waiting for the boss, with the Given back check."""
+    """One receipt waiting for the boss, with the Given back check.
 
-    def __init__(self, job: WriteJob, store: Store, on_resize: Callable[[], None], fresh: bool):
+    `short()`: the window is short, so the question takes the place of the first line and
+    the "Boss writes" box (the question shows the line) and No and Yes stay in view (spec 6.2)."""
+
+    def __init__(self, job: WriteJob, store: Store, on_resize: Callable[[], None], fresh: bool, short: Callable[[], bool]):
         super().__init__()
         self.setObjectName("jobCard")
         self.setProperty("fresh", fresh)
-        self.job, self.store, self.on_resize = job, store, on_resize
+        self.job, self.store, self.on_resize, self.short = job, store, on_resize, short
         self.line = calc.paper_line(job.line_date, job.line_amount)
 
         # The mockup's card, made shorter: Given back sits on the top row, so the
@@ -181,15 +184,17 @@ class JobCard(QFrame):
         top.addWidget(self.given_back_button)
         layout.addLayout(top)
 
-        first_row = QHBoxLayout()
+        self.first_line = QWidget()
+        first_row = QHBoxLayout(self.first_line)
+        first_row.setContentsMargins(0, 0, 0, 0)
         first_row.setSpacing(8)
         first = calc.paper_line(job.first_line_date, job.first_line_amount)
         first_row.addWidget(rich(s.FIRST_LINE.format(line=bold(first)), "jobFirst"), 1)
         if job.job_date != store.today():
             first_row.addWidget(label(s.JOB_FROM_DAY.format(date=fd(job.job_date)), "small"))
-        layout.addLayout(first_row)
+        layout.addWidget(self.first_line)
 
-        box = QFrame()
+        self.write_box = box = QFrame()
         box.setObjectName("writeBox")
         box_layout = QVBoxLayout(box)
         box_layout.setContentsMargins(12, 8, 12, 8)
@@ -213,10 +218,15 @@ class JobCard(QFrame):
 
     def _ask(self) -> None:
         self.given_back_button.hide()
+        if self.short():
+            self.first_line.hide()
+            self.write_box.hide()
         self.confirm.ask(s.GIVEN_BACK_QUESTION.format(line=self.line))
         self.on_resize()
 
     def _back_to_boss(self) -> None:
+        self.first_line.show()
+        self.write_box.show()
         self.given_back_button.show()
         self.given_back_button.setFocus()
         self.on_resize()
@@ -234,7 +244,7 @@ class JobStrip(QWidget):
     bar into its header row (move_bar_to), where it costs no height.
     """
 
-    MIN_CARD_WIDTH = 360  # cards share the row, like the mockup's grid; never narrower than this
+    MIN_CARD_WIDTH = 400  # cards share the row, like the mockup's grid; never narrower, so "No, back to boss" fits
 
     def __init__(self, store: Store):
         super().__init__()
@@ -417,7 +427,7 @@ class JobStrip(QWidget):
         QTimer.singleShot(0, self.update_more)
 
     def _job_card(self, job: WriteJob) -> JobCard:
-        card = JobCard(job, self.store, self._fit, job.id == self._fresh)
+        card = JobCard(job, self.store, self._fit, job.id == self._fresh, lambda: self.compact)
         self.cards.append(card)
         return card
 

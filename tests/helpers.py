@@ -5,7 +5,16 @@ from datetime import date, datetime
 
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractScrollArea,
+    QLabel,
+    QLineEdit,
+    QSizePolicy,
+    QStyle,
+    QStyleOptionFrame,
+    QWidget,
+)
 
 from pawnshop import db, security
 from pawnshop.repo import NewLoan, Repo
@@ -123,3 +132,77 @@ def visible_texts(widget):
         for index in range(len(table.rows)) for text in table.texts(index) for line in text.split("\n")
     ]
     return labels + cells
+
+
+# ------------------------------------------------------ nothing cut off (spec 6.11)
+
+
+def _named(widget):
+    text = widget.text() if isinstance(widget, (QLabel, QAbstractButton, QLineEdit)) else ""
+    if isinstance(widget, QLineEdit) and not text:
+        text = widget.placeholderText()
+    return f"{type(widget).__name__} {text[:40]!r}"
+
+
+def _cut_by(window, widget):
+    """The parent that cuts `widget` off where no scrolling can bring it into view, or None.
+    Inside a scroll area, only the directions it can't scroll are checked."""
+    rect, child, parent = widget.rect(), widget, widget.parentWidget()
+    while parent is not None:
+        rect = QRect(child.mapTo(parent, rect.topLeft()), rect.size())
+        bounds = parent.rect().adjusted(-1, -1, 1, 1)
+        area = parent.parentWidget()
+        if isinstance(area, QAbstractScrollArea) and area.viewport() is parent:
+            off = Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            if area.horizontalScrollBarPolicy() == off and (rect.left() < bounds.left() or rect.right() > bounds.right()):
+                return parent
+            if area.verticalScrollBarPolicy() == off and (rect.top() < bounds.top() or rect.bottom() > bounds.bottom()):
+                return parent
+            rect = parent.rect()  # scrolled into view: the viewport itself must be in view
+        elif not bounds.contains(rect):
+            return parent
+        if parent is window:
+            return None
+        child, parent = parent, parent.parentWidget()
+    return None
+
+
+def _text_cut(widget):
+    """Why the widget's text doesn't fit in it, or None."""
+    if isinstance(widget, QLabel) and widget.text() and widget.pixmap().isNull():
+        if widget.wordWrap():
+            need = widget.heightForWidth(widget.width())
+            return f"needs {need} high, has {widget.height()}" if need > widget.height() + 1 else None
+        ignored = widget.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Ignored
+        need = widget.sizeHint().width()
+        return f"needs {need} wide, has {widget.width()}" if not ignored and need > widget.width() + 1 else None
+    if isinstance(widget, QAbstractButton) and widget.text():
+        need = widget.sizeHint().width()
+        return f"needs {need} wide, has {widget.width()}" if need > widget.width() + 1 else None
+    if isinstance(widget, QLineEdit) and (widget.text() or widget.placeholderText()):
+        # Where QLineEdit draws its text: inside the style's padding and its text margins, less 2px a side.
+        option = QStyleOptionFrame()
+        option.initFrom(widget)
+        option.lineWidth = widget.style().pixelMetric(QStyle.PixelMetric.PM_DefaultFrameWidth, option, widget)
+        inside = widget.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, widget)
+        margins = widget.textMargins()
+        room = inside.width() - margins.left() - margins.right() - 2 * 2
+        need = widget.fontMetrics().horizontalAdvance(widget.text() or widget.placeholderText())
+        return f"needs {need} wide, has {room}" if need > room else None
+    return None
+
+
+def cut_off(window):
+    """Everything in `window` that is cut off: outside it, clipped where no scrolling reaches,
+    or text that doesn't fit its label, button or box. Empty when all is well."""
+    found = []
+    for widget in window.findChildren(QWidget):
+        if not widget.isVisible() or widget.window() is not window:
+            continue
+        parent = _cut_by(window, widget)
+        if parent is not None:
+            found.append(f"{_named(widget)} cut off by {_named(parent)}")
+        why = _text_cut(widget)
+        if why:
+            found.append(f"{_named(widget)}: {why}")
+    return found

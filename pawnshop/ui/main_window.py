@@ -29,6 +29,7 @@ from pawnshop.ui import icons, screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.about import AboutDialog
 from pawnshop.ui.admin import AdminScreen
+from pawnshop.ui.app_size import MIN_HEIGHT, MIN_WIDTH  # 1366 × 690; a smaller screen draws it smaller (6.11)
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.counter import CounterScreen
 from pawnshop.ui.customer_screen import CustomerScreen
@@ -42,9 +43,6 @@ from pawnshop.ui.widgets import TEXT_2, WHITE, Chip, button, label, set_prop
 
 log = logging.getLogger("pawnshop")
 
-# The smallest screen is 1366×768. Less the Windows taskbar (40px, 48 on Windows 11)
-# that leaves about 728; a maximized window's title bar takes about 30 more.
-MIN_WIDTH, MIN_HEIGHT = 1366, 690
 # Narrower than this, the Boss screen button shows only its icon (its name is the tooltip),
 # so the six tabs, the receipts bar, the date and About fit in one row.
 BOSS_TEXT_FROM = 1500

@@ -453,7 +453,7 @@ Migration 6 starts it with 2024 Z, 2025 B and 2026 W. A number already on a loan
 
 **settings**: key/value
 
-`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to" and the empty Customer screen, set in Admin), `boss_screen_on` and `customer_screen_on` (which screen shows them), `customer_screen_open` (1 while it is open), `large_amount` (Night entry's check, 20000000 when not set), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change. The three screen settings are about this computer: they are not in the change log, and a restore keeps them.
+`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to" and the empty Customer screen, set in Admin), `boss_screen_on` and `customer_screen_on` (which screen shows them), `customer_screen_open` (1 while it is open), `app_size` (`fit`, `100`, `90` or `80`; fit when not set, 6.11), `large_amount` (Night entry's check, 20000000 when not set), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change. The four screen settings are about this computer: they are not in the change log, and a restore keeps them.
 
 **Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone. Migration 6 adds the item type: `(item_type, status, date)` and `(date, status, item_type, name, code)` indexes (the same for payments, with the snapshot's type and the loan), and the name indexes hold the type too. The counts and a search read one index alone: the dates' with dates, the names' for a search without dates, or else the item type's. Migration 7 adds a partial index for the Special rate filter: the date, status, item type, name, code and the flag, holding only the special loans, so its count and search read just those. Migration 8 adds the item codes' sort order (6.8) as an index on an expression: the pawn year and number, or the code itself if it is not in the new form, then the status or type and the date. The plain code indexes stay, for finding a code.
 
@@ -475,6 +475,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 **Top strip: "Receipts for the boss to write (n)"**
 - Shows the open write-job cards from 3.9, oldest first.
 - Each card has a **Given back** button with the inline Yes/No check.
+  - In a short window (the slim-bar size, under 900 high), the question takes the place of the "First line on the paper" row and the "Boss writes" box while it is asked, so the card hardly grows and **No** and **Yes** stay in view. The question already shows that line. Back to boss shows them again. Tall windows keep the whole card (14 Nov 2026).
 - When the strip is empty: "Nothing waiting. The tray is empty."
 
 **Strip under it: "Money to count (n)"** (3.12)
@@ -612,6 +613,7 @@ A left menu with these sections:
 - **Large amounts:** the amount above which Night entry asks before adding a line (6.4). 20,000,000 Ks at first. Logged.
 - **Shop name:** the shop this copy is licensed to, shown in About and on the empty Customer screen (6.10). Logged.
 - **Screens:** which screen shows the Boss screen and which shows the Customer screen (6.10). The choices are "A normal window" and each screen other than the main one, which stays with the Counter. Picking the screen the other window is on swaps them. An open window moves at once. This computer remembers it (not in the change log; a restore keeps it).
+  - **App size** (6.11): Fit to screen, 100%, 90% or 80%. Remembered the same way. It applies the next time the app starts, and the section says so, with the size in use now.
 - **Backup:**
   - Shows the last backup time and file, and the backup folder.
   - **Back up now** copies the database with the `sqlite3` backup API to `pawnshop_YYYY-MM-DD_HHMM.db`.
@@ -676,6 +678,17 @@ Added 7 Nov 2026. A separate read-only window for customers to read from a few m
   - Two identical monitors are told apart by their serial number, or else by their place, left to right.
 - **Next time:** if it was open when the app closed, even through a power cut, it opens again on start. If someone closed it, it stays closed.
 
+### 6.11 App size (small screens)
+
+Added 14 Nov 2026. The shop laptop is 13 inch, 1920 × 1080 at 150% scale, so Windows gives programs 1280 × 720 of room, less the taskbar. The main window needs 1366 × 690 inside it (section 7), so its right side and its bottom were cut off: the Yes/No under "Does the paper now end with…", the Collect button's text. The owner keeps 150% for the other programs, so the app fits by itself.
+
+- **Fit to screen** (the default): on start, the app measures the room on the main window's screen: its size after the taskbar, less a maximized window's title bar. If that is less than 1366 × 690, the main window is drawn smaller, at the largest whole percent at which 1366 × 690 fits. On the shop laptop that is 93%, which gives 1376 × 697 inside the window. With room enough it stays at 100%, never larger.
+- **Drawn smaller, not shrunk like a picture:** Qt's own scaling for that screen does it, so text, lines and icons are drawn sharp at the smaller size. The intro, every tab, pop-ups and message boxes on that screen are smaller in the same way.
+- **The Boss screen and the Customer screen keep their own size** on their own monitors; only the main window's screen changes. (Opened as a normal window on the main screen, they are smaller with it.)
+- **Admin → Screens → App size:** Fit to screen, 100%, 90%, 80%. This computer remembers it (not in the change log; a restore keeps it). Qt sets the size as the app starts, so a change applies the next time the app starts, and the section says so, with the size in use now.
+- **How:** Qt reads its scale factors when the app object is made. The app makes it, reads the choice and measures the main screen, and makes it again with the new factor only when the size changes. When the main screen's own factor allows it (above 1, as at 150%), only that screen's factor changes (`QT_SCREEN_SCALE_FACTORS`). Otherwise (90% or 80% on a screen at 100%, or the Mac), the whole app is scaled (`QT_SCALE_FACTOR`) and every other screen gets the opposite factor, so it keeps its size. If either variable is already set on the computer, the app leaves the size to it.
+- **Tested** at 1280 × 720 (1920 × 1080 at 150%) and at 1366 × 768 at 100%: nothing is cut off on any tab, and the Counter's search, customer cards, Total to collect and Collect fit without scrolling. A test opens every tab and its main states and fails on anything cut off: outside its window, clipped where no scrolling reaches it, or text that doesn't fit its button, label or box.
+
 ## 7. Design
 
 The interface must feel modern, calm and very easy to use at a busy counter.
@@ -696,7 +709,7 @@ The interface must feel modern, calm and very easy to use at a busy counter.
 - One job per step, plain-language messages, and a confirmation before every money action.
 - Show amounts with commas everywhere.
 - All UI text is in English for now. Keep the strings in one place so Burmese can be added later.
-- Minimum window size 1280×800. The layouts must resize properly.
+- The main window needs 1366 × 690 inside it: a 1366 × 768 screen at 100%, less the taskbar and a maximized window's title bar (changed 22 Oct 2026 from 1280×800). It opens maximized. A screen with less room draws it smaller (6.11). The layouts must resize properly.
 
 ## 8. Windows, Mac and data safety
 

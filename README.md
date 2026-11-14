@@ -71,9 +71,18 @@ Total to collect fit without scrolling.
 
 ### Screen size
 
-The smallest screen is **1366×768**, with Windows display scaling at 100%. The
-app opens maximized. Its smallest window is 1366×690: 768 less the taskbar
-(40 pixels, 48 on Windows 11) and the window's title bar.
+The app opens maximized and needs 1366×690 inside its window: a 1366×768
+screen at 100% display scaling, less the taskbar (40 pixels, 48 on Windows 11)
+and the window's title bar.
+
+A screen with less room, such as a 13-inch laptop at 1920×1080 and 150%
+(1280×720 of room), draws the main window smaller by itself, at the largest
+size that fits (93% on that laptop), so nothing is cut off and Windows can
+stay at 150% for other programs. Text stays sharp: Qt draws it at that size.
+The Boss screen and the Customer screen keep their size on their own monitors.
+**Admin → Screens → App size** picks Fit to screen (the default), 100%, 90% or
+80%; a change applies the next time the app starts. The log next to the
+database says what the app measured each time it starts (`App size: …`).
 
 ### Keyboard
 
@@ -291,9 +300,8 @@ These can only be checked on Windows, so try them once after the first build:
 - The Boss screen opens full screen on the second monitor, and F11 works.
 - The window opens maximized and fits the screen, with the taskbar showing.
   On the Counter, the search, the customer cards and **Collect** are all in
-  view. The app needs a screen of at least 1366×768 at 100% display scaling;
-  at 125% or more on a small screen it does not fit (Settings → System →
-  Display → Scale).
+  view. On a small screen at 125% or 150%, the app draws itself smaller to fit
+  (Admin → Screens → App size, "Now 93%").
 - Export to Excel, then **Open it**: the file opens in Excel.
 - Right-click `PawnShop.exe` → Properties → Details: Pawn Shop Counter, 1.0,
   Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.
@@ -506,7 +514,8 @@ To change its words, for example to Burmese, edit the `CUSTOMER_` lines in
 
 In Admin → Screens the boss can pick differently. The main screen stays with the
 Counter. Picking the screen the other window is on swaps them, and an open window
-moves at once. This computer remembers it, and a restore keeps it.
+moves at once. This computer remembers it, and a restore keeps it. The same
+section has the App size (see "Screen size").
 
 ## Lost receipts
 

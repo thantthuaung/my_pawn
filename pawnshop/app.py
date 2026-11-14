@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
 from pawnshop.repo import Repo
-from pawnshop.ui import screens
+from pawnshop.ui import app_size, screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.intro import Intro
@@ -212,18 +212,25 @@ class Startup(QObject):
         QApplication.instance().exit(1)
 
 
+def new_app() -> QApplication:
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(paths.APP_NAME)
+    return app
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pawn shop counter app")
     parser.add_argument("--sample", action="store_true", help="open the sample database")
     args = parser.parse_args(argv)
 
-    app = QApplication(sys.argv[:1])
-    app.setApplicationName(paths.APP_NAME)
-
+    app = new_app()
     db_path = paths.sample_db_path() if args.sample else paths.real_db_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
     log_path = db_path.with_suffix(".log")
     setup_error_log(log_path)
+    # Admin's App size (spec 6.11): on a screen with too little room, the app is made again,
+    # drawing the main window smaller. Before anything else uses the app.
+    app = app_size.start(app, db_path, new_app)
     apply_style(app)  # after the log, so a font that fails to load is written there
     setup_keyboard(app)
 

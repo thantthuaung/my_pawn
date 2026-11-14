@@ -958,7 +958,9 @@ QLineEdit:focus {
 }
 
 /* An input inside a SuffixField, which draws the border: 50px inside the 1px
-   border, or 46px inside the 3px focus border, makes 52px. */
+   border, or 46px inside the 3px focus border, makes 52px. 10px at the sides (not
+   14px like other inputs), so "28 May 2026" and "1,234,567" fit in full in the
+   Counter's half-width boxes at 1366 wide. */
 QLineEdit[bare="true"],
 QLineEdit[bare="true"]:focus {
     min-height: 50px;
@@ -966,13 +968,13 @@ QLineEdit[bare="true"]:focus {
     border: none;
     border-radius: 0;
     background: transparent;
-    padding: 0 14px;
+    padding: 0 10px;
 }
 
 QLineEdit[bare="true"][focused="true"] {
     min-height: 46px;
     max-height: 46px;
-    padding: 0 12px;
+    padding: 0 8px;
 }
 
 QLineEdit#payoff {

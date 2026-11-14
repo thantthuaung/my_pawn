@@ -1161,6 +1161,28 @@ def screen_label(number: int, name: str, width: int, height: int) -> str:
     return f"Screen {number} · {name} · {width} × {height}"
 
 
+APP_SIZE_FIELD = "App size"
+APP_SIZE_NAMES = {"fit": "Fit to screen", "100": "100%", "90": "90%", "80": "80%"}
+APP_SIZE_HINT = (
+    "How large the main window's text and buttons are drawn. Fit to screen draws it smaller only when "
+    "this screen has less room than the app needs ({width} × {height}), as on a laptop at 150%. "
+    "The Boss screen and Customer screen keep their size. A change applies the next time the app starts."
+)
+
+
+def app_size_now(percent: int | None, room: tuple[int, int] | None, saved: str, started_with: str) -> str:
+    """Now 93% (room on this screen at 100%: 1280 × 649). 100% from the next start."""
+    if percent is None:
+        now = "Now as this computer sets it (QT_SCALE_FACTOR or QT_SCREEN_SCALE_FACTORS), so this choice does nothing."
+    elif room is None:
+        now = f"Now {percent}%."
+    else:
+        now = f"Now {percent}% (room on this screen at 100%: {room[0]} × {room[1]})."
+    if saved == started_with:
+        return now
+    return f"{now} {APP_SIZE_NAMES[saved]} from the next start."
+
+
 SHOP_TITLE = "Shop name"
 SHOP_HINT = "The shop this copy of the app is licensed to. About shows it as “Licensed to”, and the Customer screen shows it when nothing is waiting."
 SHOP_FIELD = "Shop name"

@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from pawnshop import backup
 from pawnshop.repo import (
+    APP_SIZE,
     BOSS_SCREEN_ON,
     CUSTOMER_SCREEN_ON,
     ActionResult,
@@ -172,6 +173,10 @@ class Store(QObject):
         self.repo.remember(BOSS_SCREEN_ON, boss_key)
         self.repo.remember(CUSTOMER_SCREEN_ON, customer_key)
         self.screens_changed.emit()
+
+    def set_app_size(self, choice: str) -> None:
+        """Admin: how large the main window is drawn, from the next start (ui/app_size.py)."""
+        self.repo.remember(APP_SIZE, choice)
 
     def set_go_live_date(self, day: date, reason: str) -> bool:
         """Admin: the first day in the app (spec 10.6). The Counter, Night entry and Reports use it."""

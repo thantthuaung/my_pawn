@@ -422,7 +422,7 @@ class LostReceiptsScreen(QWidget):
         top.addStretch()
         self.search_input = _line(s.CASE_SEARCH)
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setFixedWidth(380)
+        self.search_input.setFixedWidth(400)  # the hint in full, beside the clear button
         top.addWidget(self.search_input)
         card.body.addLayout(top)
         self.list_empty = label("", "listEmpty")

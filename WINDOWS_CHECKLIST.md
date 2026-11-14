@@ -49,10 +49,14 @@ venv\Scripts\python scripts\time_lists.py
 
 ## 4. Check with the sample data
 
-- [ ] **Display scaling first:** Settings → System → Display: resolution
-  **1366 × 768**, Scale **100%**.
+- [ ] **Display:** leave the laptop as the owner uses it (Settings → System →
+  Display: **1920 × 1080**, Scale **150%**). The app fits by itself.
 - [ ] Open the sample: type `C:\PawnShop\App\PawnShop.exe --sample` and press
-  Enter. The app fills the screen and the taskbar shows.
+  Enter. The app fills the screen and the taskbar shows. Nothing is cut off on
+  the right or at the bottom: the ⓘ button is at the top right.
+- [ ] **App size:** Admin (password `1234`) → **Screens** → App size: **Fit to
+  screen** is chosen and the line under it says **Now 93%** (with the room it
+  measured; take a photo if it says something else). The text is sharp, not blurry.
 - [ ] **Start-up intro:** the Axora animation plays in the window first (about 8
   seconds) and moves smoothly, without jerks; when the logo has blurred away, the
   Counter shows at once.
@@ -60,10 +64,20 @@ venv\Scripts\python scripts\time_lists.py
   shows at once. The bottom-right corner of the intro says V1.0.
 - [ ] **Screen size:** on the Counter, type the date 15 days ago and `500,000`,
   then Search. Three customer cards appear. Click W-6's customer, ဒေါ်နီနီဝင်း:
-  the search, all three cards, **Total to collect** and the **Collect** button fit without scrolling.
+  the search, all three cards, **Total to collect** and the **Collect** button fit
+  without scrolling, and the Collect button's text is whole.
+- [ ] **Given back:** click the slim "receipts for the boss" bar at the top, then
+  **Given back** on a card. "Does the paper now end with …?" shows with **No, back
+  to boss** and **Yes, given back** both in view. Press **No, back to boss**.
+- [ ] **Other sizes:** Admin → Screens → App size → **90%**. It says "90% from the
+  next start". Close the app and open the sample again: everything is a little
+  smaller and still sharp. Do the same with **80%** and **100%** (at 100% on this
+  laptop the right side and the bottom are cut off again; that is expected).
+  Then choose **Fit to screen** again, and close and open the app once more.
 - [ ] **Burmese names:** the name ဒေါ်နီနီဝင်း shows as Burmese letters, not
   boxes or `?`.
-- [ ] **Boss screen:** it opens full screen on the second monitor, and the
+- [ ] **Boss screen:** it opens full screen on the second monitor, at that
+  monitor's own size (not smaller like the main window), and the
   keyboard stays on the Counter. Renew W-6 for 1 month: its receipt shows on
   the Boss screen at once, Burmese name included. F11 there switches full
   screen off and on.

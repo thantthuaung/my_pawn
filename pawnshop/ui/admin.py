@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from pawnshop import backup, calc, security
 from pawnshop.repo import (
+    APP_SIZE_FIT,
     AuditEntry,
     ItemCodeInUse,
     ItemNumberNotGiven,
@@ -45,7 +46,7 @@ from pawnshop.repo import (
     item_code,
     series_number,
 )
-from pawnshop.ui import icons
+from pawnshop.ui import app_size, icons
 from pawnshop.ui import screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import loan_chips
@@ -1288,7 +1289,8 @@ class LargeSection(QWidget):
 
 
 class ScreensSection(QWidget):
-    """Which screen shows the Boss screen and which the Customer screen (spec 6.10)."""
+    """Which screen shows the Boss screen and which the Customer screen (spec 6.10), and
+    how large the main window is drawn (6.11)."""
 
     def __init__(self, store: Store):
         super().__init__()
@@ -1303,11 +1305,29 @@ class ScreensSection(QWidget):
         self.customer_row = ButtonRow("month")
         card.body.addLayout(field(s.SCREENS_BOSS, self.boss_row))
         card.body.addLayout(field(s.SCREENS_CUSTOMER, self.customer_row))
+        self.size_row = ButtonRow("month")
+        self.size_row.set_options(list(s.APP_SIZE_NAMES.items()), APP_SIZE_FIT)
+        size = field(s.APP_SIZE_FIELD, self.size_row)
+        size.addWidget(label(s.APP_SIZE_HINT.format(width=app_size.MIN_WIDTH, height=app_size.MIN_HEIGHT), "secondary", wrap=True))
+        self.size_now = message("", "info")
+        size.addWidget(self.size_now)
+        card.body.addLayout(size)
         layout.addWidget(card)
         self.boss_row.changed.connect(lambda key: self._picked(key, self.customer_row.current(), True))
         self.customer_row.changed.connect(lambda key: self._picked(self.boss_row.current(), key, False))
+        self.size_row.changed.connect(self._size_picked)
+
+    def _size_picked(self, choice: str) -> None:
+        self.store.set_app_size(choice)
+        self._show_size()
+
+    def _show_size(self) -> None:
+        saved, now = self.store.repo.app_size(), app_size.in_use
+        self.size_row.set_current(saved)
+        set_message(self.size_now, s.app_size_now(now.percent, now.room, saved, now.choice), "info")
 
     def refresh(self) -> None:
+        self._show_size()
         others = screens.other_screens()
         self.note.setText(s.SCREENS_ONE if not others else s.SCREENS_TWO if len(others) == 1 else "")
         self.note.setVisible(len(others) < 2)
