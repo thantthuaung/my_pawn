@@ -72,9 +72,11 @@ class Store(QObject):
 
     # ------------------------------------------------------------ actions
 
-    def add_loans(self, new_loans: list[NewLoan], night_reason: str | None = None) -> list[Loan]:
+    def add_loans(
+        self, new_loans: list[NewLoan], night_reason: str | None = None, late_reason: str | None = None,
+    ) -> list[Loan]:
         """Night entry: save tonight's loans together (one database transaction)."""
-        loans = self.repo.add_loans(new_loans, night_reason)
+        loans = self.repo.add_loans(new_loans, night_reason, late_reason)
         self.loans_changed.emit()
         return loans
 

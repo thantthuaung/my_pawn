@@ -8,6 +8,7 @@ import pytest
 from openpyxl import load_workbook
 
 from helpers import TODAY, visible_texts
+from test_night_entry import change_date
 from pawnshop import db, export
 from pawnshop.history import Change, EventKind, day_events
 from pawnshop.reports import day_report
@@ -123,24 +124,37 @@ def test_the_counter_sends_old_receipts_to_the_paper_book(shop):
 
 
 def test_night_entry_blocks_receipts_from_before_it(shop):
+    """The boss's date for late receipts can't be before it (spec 6.4, 10.6)."""
     set_go_live(shop)
     night = shop.open_tab(NIGHT)
-    night.date_input.set_value(date(2026, 9, 30))
-    shop.settle()
+    change_date(night, date(2026, 9, 30))
+    assert night.late_error.text() == "This receipt is from before the app started. Keep it in the paper book."
+    assert night.date_box.text() == "21 Oct 2026" and not night.late
+    night.late_date_input.set_value(GO_LIVE)  # the first day is fine
+    night.late_use_button.click()
+    type_entry(night)
+    assert [entry.pawn_date for entry in night.entries] == [GO_LIVE]
+
+
+def test_night_entry_after_midnight_on_the_go_live_day_is_still_the_paper_book(shop):
+    """Between midnight and 6:00 AM the date is yesterday's: before a go-live date of today."""
+    shop.repo.set_go_live_date(TODAY, today=TODAY, reason="Started using the app")
+    shop.repo.now = lambda: datetime(2026, 10, 21, 2, 0)
+    night = shop.open_tab(NIGHT)
+    assert night.date_box.text() == "20 Oct 2026"
     assert night.date_warning.isVisible()
     assert night.date_warning.text() == "This receipt is from before the app started. Keep it in the paper book."
+    type_entry(night)
+    assert night.form_error.text() == "This receipt is from before the app started. Keep it in the paper book."
+    assert night.entries == []
+
+
+def type_entry(night):
     night.name_input.setText("Daw Su Su")
     night.address_input.setText("89 Anawrahta Road")
     night.amount_input.set_value(500_000)
     night.description_input.setText("Gold chain")
     night.add_button.click()
-    assert night.form_error.text() == "This receipt is from before the app started. Keep it in the paper book."
-    assert night.entries == []
-    night.date_input.set_value(GO_LIVE)  # the first day is fine (only "not today", a warning)
-    shop.settle()
-    assert night.date_warning.text() == s.DATE_NOT_TODAY
-    night.add_button.click()
-    assert [entry.pawn_date for entry in night.entries] == [GO_LIVE]
 
 
 def test_night_entry_will_not_save_an_old_receipt_left_in_the_list(shop):

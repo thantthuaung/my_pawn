@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from pawnshop import backup, calc, security
 from pawnshop.repo import (
     APP_SIZE_FIT,
+    LATE_ENTRY,
     AuditEntry,
     ItemCodeInUse,
     ItemNumberNotGiven,
@@ -166,6 +167,8 @@ def log_cells(entry: AuditEntry) -> list[Text]:
         loan = s.LOG_SETTINGS
     if entry.what == "password":
         change = s.LOG_HIDDEN
+    elif entry.what == LATE_ENTRY:
+        change = s.late_entry_text(entry.old_value, entry.new_value)
     else:
         change = f"{log_value(entry.what, entry.old_value)} → {log_value(entry.what, entry.new_value)}"
     return [

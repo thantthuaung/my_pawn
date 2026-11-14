@@ -153,10 +153,18 @@ class Text:
 
 
 @dataclass(frozen=True)
-class Lines:
-    """Lines one under another, e.g. a name and its first line."""
+class ChipCell:
+    """A chip: a cell of its own, or a line in a Lines cell (e.g. "Late" under a date)."""
 
-    lines: tuple[Text, ...]
+    text: str
+    kind: str = "neutral"
+
+
+@dataclass(frozen=True)
+class Lines:
+    """Lines one under another, e.g. a name and its first line, or a date with a chip under it."""
+
+    lines: tuple[Text | ChipCell, ...]
 
 
 @dataclass(frozen=True)
@@ -165,12 +173,6 @@ class Rich:
 
     html: str
     role: str = "cell"
-
-
-@dataclass(frozen=True)
-class ChipCell:
-    text: str
-    kind: str = "neutral"
 
 
 Cell = Text | Lines | Rich | ChipCell
@@ -342,11 +344,16 @@ class FastTable(QWidget):
         if isinstance(cell, Text):
             return self._text_height(cell, width, self._wraps(column), tabular=True)
         if isinstance(cell, Lines):
-            heights = [self._text_height(line, width, self._wraps(column)) for line in cell.lines]
+            heights = [self._line_height(line, width, self._wraps(column)) for line in cell.lines]
             return sum(heights) + LINE_SPACING * (len(heights) - 1)
         if isinstance(cell, Rich):
             return int(self._doc(row, column, cell).size().height() + 0.99)
         return QFontMetrics(self.font_for("chip")).height() + CHIP_PAD_Y * 2
+
+    def _line_height(self, line: Text | ChipCell, width: int, wraps: bool) -> int:
+        if isinstance(line, ChipCell):
+            return QFontMetrics(self.font_for("chip")).height() + CHIP_PAD_Y * 2
+        return self._text_height(line, width, wraps)
 
     def _text_height(self, text: Text, width: int, wraps: bool, tabular: bool = False) -> int:
         metrics = QFontMetrics(self.font_for(text.role, tabular))
@@ -471,10 +478,14 @@ class FastTable(QWidget):
         if isinstance(cell, Text):
             self._paint_text(painter, cell, rect, align, wraps, tabular=True)
         elif isinstance(cell, Lines):
-            heights = [self._text_height(line, rect.width(), wraps) for line in cell.lines]
+            heights = [self._line_height(line, rect.width(), wraps) for line in cell.lines]
             y = rect.top() + (rect.height() - sum(heights) - LINE_SPACING * (len(heights) - 1)) // 2
             for line, height in zip(cell.lines, heights):
-                self._paint_text(painter, line, QRect(rect.left(), y, rect.width(), height), align, wraps)
+                box = QRect(rect.left(), y, rect.width(), height)
+                if isinstance(line, ChipCell):
+                    paint_chip(painter, box, line.text, line.kind, self.font_for("chip"), right)
+                else:
+                    self._paint_text(painter, line, box, align, wraps)
                 y += height + LINE_SPACING
         elif isinstance(cell, Rich):
             doc = self._doc(row, column, cell)

@@ -407,7 +407,7 @@ A unique index allows a loan one waiting job only.
 | id | |
 | at | |
 | loan_id | nullable |
-| what | |
+| what | the field or setting; `late_entry` for a late receipt typed in at Night entry (6.4): old_value the day it was typed in, new_value its receipt date |
 | old_value | |
 | new_value | |
 | reason | |
@@ -547,7 +547,12 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 ### 6.4 Night entry (🔒)
 
 - Form fields:
-  - date on the receipt (defaults to today)
+  - **date on the receipt** (changed 14 Nov 2026): filled in by the app and locked, greyed like Next number; staff can't type in it. It is today, or yesterday when Night entry is opened between midnight and 6:00 AM (the receipts are from the evening before). With lines in tonight's list the date stays as it was, so a list typed across midnight keeps one date; once the list is saved (or empty when Night entry is opened) it is the app's date for now again.
+  - **Change date**, next to it, for **late receipts** (from an earlier day, typed in late). It asks for the boss's password in place, every time, with the date of the late receipts; then the next lines get that date.
+    - The rules stay: not after today, not after tonight's own date (between midnight and 6:00 AM that is yesterday's), not before the go-live date (10.6), and the item number's letter follows the date's year (3.11). Tonight's own date is simply today again.
+    - While the changed date is in use, it shows in orange in the box, and an orange note beside the form's title says "Late items: 10 Nov 2026 (date changed by the boss)", with **Back to today**. It stays for the next lines (late receipts usually come together) and goes back to today by itself when tonight's list is saved, when Night entry locks (the tab is left, or Lock is pressed), and when the app closes.
+    - Every line added with a changed date is marked **Late** under its date in tonight's list (kept in the unsaved list's file too). After saving, the change log has a row for each ("Late item: receipt date 10 Nov 2026, entered on 14 Nov 2026", reason "Date changed by the boss at Night entry"), and the Entry report for that date shows a **Late** chip under its item number (6.5).
+    - A line being edited keeps its date and its Late mark (its number may already be on the item); Change date waits until it is saved or cancelled.
   - **Next number** (3.11): the number the next loan will get, for the date's year, greyed and smaller, so it doesn't read as one to write. It can't be typed in. While a line is being edited, the box is captioned "Item number" and shows that line's own number. A year with no letter shows "Set the letter for 2027 in Admin" and **Add** is refused.
   - item type: three buttons beside the number, Normal, Small box and Package, with Normal chosen by default (and again after each line)
   - the **Special rate** switch (3.13), off by default (and again after each line). No second password: Night entry is already behind it.
@@ -585,7 +590,7 @@ For a chosen date (default today). Changed 14 Nov 2026: split into a Counter rep
     - filter buttons All / Redeem / Renew / Partial, each with its count
 - **Entry report** (new), for the loans with that pawn date:
   - Tiles: New loans (the count); Money lent; Item types (how many Normal, Small box and Package); Special rate (how many have it).
-  - A table: Item number · type, Customer, Amount, Rate ("Special 2.5%" for a loan with the special rate), Description. Sorted by item number (6.8), with a totals row and filter buttons All / Normal / Small box / Package, each with its count.
+  - A table: Item number · type, Customer, Amount, Rate ("Special 2.5%" for a loan with the special rate), Description. Sorted by item number (6.8), with a totals row and filter buttons All / Normal / Small box / Package, each with its count. A receipt typed in late at Night entry (6.4) has a **Late** chip under its item number (from its change log row).
   - Changed 14 Nov 2026: the Rate column and the Special rate tile show each loan's rate and special rate **as they were on the pawn day**, saved with the loan's pawn row when it was entered (`rate_used` and `snap_special_rate`, section 5). A later partial payment, the special rate switch, or a change of the rate settings never changes a past day's Entry report. Admin's corrections to the loan's number, type, customer, amount, description or pawn date do show, as everywhere.
 - **Forfeits**, under that heading: the two lists "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin, as before.
 - It fits well at 1366 × 768: the page scrolls, but nothing is cut off or squashed and nothing scrolls sideways.
@@ -708,8 +713,8 @@ The interface must feel modern, calm and very easy to use at a busy counter.
   - Receipt with boss / warnings: bg #FDF1E3, text #7A3A05
   - Success: bg #EAF5EF, text #145A3A
   - Danger: bg #FEF3F2, text #912018
-- Font: "Segoe UI" on Windows (Inter is also fine), base size 16px, headings 20–28px.
-- Add **"Myanmar Text"** as a fallback font so Burmese names display correctly. Every part of the app uses it, History's Table too (6.8).
+- Font: "Segoe UI" on Windows (Inter is also fine), base size 16px, headings 20–28px. The app bundles Inter and uses it everywhere, on Windows and the Mac alike: the fonts are named in the style sheet for every widget, because the Mac (and, for tables, Windows) gives some kinds of widget a font of its own even after the app has set Inter (fixed for the Mac 14 Nov 2026: labels and buttons were in the Mac's system font).
+- Add **"Myanmar Text"** as a fallback font so Burmese names display correctly. Every part of the app uses it, History's Table too (6.8). It is Microsoft's and can't be bundled, so a Mac without it uses Myanmar Sangam MN.
 - Buttons and inputs are at least 44px tall. Numbers use tabular figures where possible.
 - One job per step, plain-language messages, and a confirmation before every money action.
 - Show amounts with commas everywhere.
@@ -756,7 +761,7 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 6. New: the go-live date. The shop starts fresh: only new loans go into the app. The 1,000+ loans already in the paper book stay on paper until they finish.
    - Admin → Go-live date: the boss sets it on the first day. It is logged in the change log. It can't be after today, or after the pawn date of a loan already in the app.
    - Counter: if the searched date is before it, show "This receipt is from before the app started on {go-live date}. Use the paper book."
-   - Night entry: receipt dates before it are blocked, with the message "This receipt is from before the app started. Keep it in the paper book." Admin can't move a loan's pawn date before it either.
+   - Night entry: receipt dates before it are blocked, with the message "This receipt is from before the app started. Keep it in the paper book." (the boss's changed date too, and Night entry's own date between midnight and 6:00 AM on the go-live day). Admin can't move a loan's pawn date before it either.
    - Reports (and its Excel file): a short note that the totals only include loans in the app.
 7. New (23 Oct 2026): lost receipts, a full process in their own tab (3.10, 6.7). It replaces Admin's "Lost receipt" mark.
 8. New (24 Oct 2026): History's Table view of every loan and payment (6.8), and the authorship marks (6.9).

@@ -13,6 +13,7 @@ from pawnshop import night_draft
 from pawnshop import records as r
 from pawnshop.repo import NewLoan, NewLostCase, Proof, Told, TxType
 from pawnshop.ui.widgets import Notice
+from test_night_entry import change_date
 
 SIZES = [
     (1366, 690),  # 1366 × 768 less Windows 11's taskbar and title bar
@@ -157,6 +158,8 @@ def night_notices(look, tmp_path, qapp):
         look.check("Night entry, 1 entry brought back", shop)
         shop.night.save_button.click()
         look.check("Night entry, saved", shop)
+        change_date(shop.night, date(2026, 10, 17))
+        look.check("Night entry, late items", shop)
     finally:
         shop.close()
     shop = other_shop(tmp_path / "broken", qapp, look.size, "{ not a list")
@@ -177,5 +180,5 @@ def test_no_notice_is_cut_off_or_drawn_over_itself(shop, size, monkeypatch, tmp_
     export_notices(look, monkeypatch, tmp_path)
     lost_notices(look)
     night_notices(look, tmp_path, qapp)
-    assert len(look.found) == 21  # every state was looked at
+    assert len(look.found) == 22  # every state was looked at
     assert {state: found for state, found in look.found.items() if found} == {}

@@ -14,7 +14,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontInfo
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from helpers import TODAY, fully_visible, texts, visible_texts
 from pawnshop import app as app_module
@@ -198,6 +198,23 @@ def test_header_shows_today(shop):
     shop.set_today(date(2026, 10, 22))
     assert shop.window.today_label.text() == "Thu 22 Oct 2026"
     assert shop.boss.today_label.text() == "Thu 22 Oct 2026"
+
+
+def test_every_widget_has_the_apps_fonts_whatever_the_system_gives_each_kind(system_fonts, shop):
+    """On the Mac, labels, buttons and tables were in the Mac's system font (with another
+    Burmese font) because the Mac gives each kind its own, even after the app set Inter.
+    Now every widget has the app's fonts, as on Windows (14 Nov 2026)."""
+    families = QApplication.font().families()
+    assert QApplication.font("QLabel").families() == ["Courier New"]  # what the system gives labels ...
+    for tab in range(6):
+        shop.open_tab(tab)
+    widgets = [shop.window, shop.boss, *shop.window.findChildren(QWidget), *shop.boss.findChildren(QWidget)]
+    odd = set()
+    for widget in widgets:
+        widget.ensurePolished()
+        if widget.font().families() != families:
+            odd.add(f"{type(widget).__name__} {widget.objectName()} {widget.font().families()}")
+    assert odd == set()  # ... but every widget has the app's
 
 
 # ================================================================ finding

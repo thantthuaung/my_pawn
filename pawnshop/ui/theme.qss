@@ -838,6 +838,13 @@ QPushButton[variant="compact"] {
     border-radius: 8px;
 }
 
+/* Night entry's Back to today, in the orange note beside the form's title: no taller than the row */
+QPushButton[variant="slim"] {
+    min-height: 24px; /* 30px */
+    max-height: 24px;
+    border-radius: 8px;
+}
+
 QPushButton[kind="link"][variant="compact"] {
     min-height: 24px; /* 28px */
     max-height: 24px;
@@ -1146,8 +1153,10 @@ QLabel[role="pageHint"] {
 }
 
 /* Under the item code: "B-14 is already used by another loan." */
-/* Next number: the number the next loan will get, so quiet and small: not one to write */
-QLineEdit#itemNumber {
+/* Next number: the number the next loan will get, so quiet and small: not one to write.
+   The date beside it is the app's too, locked the same way (the boss changes it). */
+QLineEdit#itemNumber,
+QLineEdit#lockedDate {
     min-height: 30px;
     max-height: 30px;
     padding: 0 12px;
@@ -1155,6 +1164,14 @@ QLineEdit#itemNumber {
     font-weight: 500;
     color: #566070;
     background: #F6F7F9;
+}
+
+/* The boss's date for late receipts: in orange, as the note above the form */
+QLineEdit#lockedDate[late="true"] {
+    font-weight: 700;
+    color: #7A3A05;
+    background: #FDF1E3;
+    border-color: #F0C99A;
 }
 
 /* While a line is being edited it shows that line's own number */

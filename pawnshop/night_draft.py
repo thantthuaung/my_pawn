@@ -20,7 +20,8 @@ from pawnshop.repo import ItemType, NewLoan
 
 # 2: each line has an item type (a version 1 line is Normal).
 # 3: each line has the special rate switch (off in older lines).
-VERSION = 3
+# 4: a late receipt's line has the day it was typed in (spec 6.4; none in older lines).
+VERSION = 4
 
 
 class DraftUnreadable(Exception):
@@ -60,6 +61,7 @@ def save(path: Path, entries: list[NewLoan], day: date) -> None:
                 "original_amount": entry.original_amount,
                 "description": entry.description,
                 "special_rate": entry.special_rate,
+                "late_entry_day": entry.late_entry_day.isoformat() if entry.late_entry_day else None,
             }
             for entry in entries
         ],
@@ -78,7 +80,7 @@ def load(path: Path) -> Draft | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data["version"] not in (1, 2, VERSION):
+        if data["version"] not in (1, 2, 3, VERSION):
             raise ValueError(f"version {data['version']}")
         entries = [
             NewLoan(
@@ -90,6 +92,7 @@ def load(path: Path) -> Draft | None:
                 description=str(entry["description"]),
                 item_type=ItemType(entry.get("item_type", ItemType.NORMAL)),
                 special_rate=entry.get("special_rate", False) is True,
+                late_entry_day=date.fromisoformat(entry["late_entry_day"]) if entry.get("late_entry_day") else None,
             )
             for entry in data["entries"]
         ]

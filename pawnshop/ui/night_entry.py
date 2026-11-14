@@ -7,8 +7,13 @@ and the next number in that year's series. A number is fixed once its line is in
 tonight's list, because it may already be written on the item: only the last line
 can be removed, and an earlier one is edited instead, keeping its number.
 
+The date is the app's: today, or yesterday before 6:00 AM, shown greyed and locked
+like the next number. For late receipts (from an earlier day, typed in late) the boss
+changes it with the password, every time; the lines then added are marked Late, and
+the date goes back to today when the list is saved or Night entry locks.
+
 Tab moves through the boxes and Enter adds the loan to tonight's list; the
-cursor then goes back to the name (the date usually stays the same).
+cursor then goes back to the name.
 Save writes the whole list in one database transaction, each loan with a pawn
 transaction (Repo.add_loans). Until then the list is kept in a file next to the
 database (night_draft), so a crash or a power cut loses nothing: the next start
@@ -41,7 +46,8 @@ from pawnshop.repo import (
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
-from pawnshop.ui.fast_table import FastTable, Row, Text
+from pawnshop.ui.fast_table import ChipCell, FastTable, Lines, Row, Text
+from pawnshop.ui.lock import password_box, password_problem
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
     TONES,
@@ -96,7 +102,8 @@ class NightEntryScreen(QWidget):
         self.entries: list[NewLoan] = []
         self.restored = False  # the list was brought back from last time
         self.editing: int | None = None  # the line in the form, if one is being edited
-        self.day_before_edit: date | None = None
+        self.day = self._usual_day()  # the date of the next line
+        self.late = False  # the boss changed it, for late receipts
         self.added_line: NewLoan | None = None  # the line the "Write on the item" box shows
         store.night_lines = lambda: self.entries  # Admin won't change numbers while these wait
 
@@ -151,10 +158,25 @@ class NightEntryScreen(QWidget):
     # ----------------------------------------------------------------- form
 
     def _build_form(self) -> QWidget:
-        card = self.form_card = Card(s.ADD_LOAN_TITLE)
+        card = self.form_card = Card()
         card.body.setSpacing(16)
-        # Made in Tab order: date, item type, special rate, name, address, amount, description.
-        self.date_input = DateInput(self._usual_day(), today=self.store.today)
+        # The title, with the orange note beside it while the boss's date is in use: in the
+        # same row, so the form, the list and Save still fit at 1366 × 768.
+        header = QHBoxLayout()
+        header.setSpacing(16)
+        card.title = label(s.ADD_LOAN_TITLE, "h2")
+        header.addWidget(card.title, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addStretch()
+        header.addWidget(self._build_late_note(), 0, Qt.AlignmentFlag.AlignVCenter)
+        card.body.addLayout(header)
+        card.body.addWidget(self._build_date_ask())
+        # Made in Tab order: Change date, item type, special rate, name, address, amount, description.
+        self.date_box = QLineEdit()  # the date, filled in by the app: nothing can be typed in it
+        self.date_box.setObjectName("lockedDate")
+        self.date_box.setReadOnly(True)
+        self.date_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.change_date_button = button(s.CHANGE_DATE, icon="calendar")
+        self.change_date_button.setProperty("variant", "compact")
         self.code_input = self._line("")  # shows the number; nothing can be typed in it
         self.code_input.setObjectName("itemNumber")
         self.code_input.setReadOnly(True)
@@ -171,8 +193,14 @@ class NightEntryScreen(QWidget):
         grid = QGridLayout()
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(14)
-        date_box = field(s.FIELD_DATE, self.date_input)
-        self.date_warning = label(s.DATE_NOT_TODAY, "fieldWarning", wrap=True)
+        date_row = QWidget()
+        row = QHBoxLayout(date_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        row.addWidget(self.date_box, 1)
+        row.addWidget(self.change_date_button)
+        date_box = field(s.FIELD_DATE, date_row)
+        self.date_warning = label(s.BEFORE_GO_LIVE_ENTRY, "fieldWarning", wrap=True)
         self.date_warning.hide()
         date_box.addWidget(self.date_warning)
         code_box = field(s.FIELD_CODE, self.code_input)
@@ -224,9 +252,7 @@ class NightEntryScreen(QWidget):
         for box in (self.name_input, self.address_input, self.amount_input, self.description_input):
             box.returnPressed.connect(self.add)
             box.textEdited.connect(self.form_error.hide)
-        self.date_input.submitted.connect(self.add)
-        self.date_input.edit.textEdited.connect(self.form_error.hide)
-        self.date_input.edit.textChanged.connect(self._check_date)
+        self.change_date_button.clicked.connect(self.ask_late_date)
         self.store.day_changed.connect(self._check_date)
         self.store.item_numbers_changed.connect(self._show_number)
         self.store.restored.connect(self._show_number)
@@ -236,7 +262,134 @@ class NightEntryScreen(QWidget):
         self.add_button.clicked.connect(self.add)
         self.clear_button.clicked.connect(self.clear_boxes)
         self._show_rate()
+        self._show_date()
         return card
+
+    # -------------------------------------------------------- the date (spec 6.4)
+
+    def _build_late_note(self) -> QWidget:
+        """While the boss's date is in use: in orange, with Back to today."""
+        self.late_note = Notice("warning", icon="calendar", size="small")
+        self.late_note.layout().setContentsMargins(12, 0, 0, 0)  # as tall as its button: no taller than the title row
+        self.late_note.layout().setSpacing(10)
+        self.late_note.title.setWordWrap(False)  # one line: there is room beside the title, and it stays slim
+        self.back_to_today_button = button(s.BACK_TO_TODAY)
+        self.back_to_today_button.setProperty("variant", "slim")
+        self.late_note.layout().addWidget(self.back_to_today_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.back_to_today_button.clicked.connect(self._back_to_today_pressed)
+        return self.late_note
+
+    def _build_date_ask(self) -> QWidget:
+        """Change date: the boss's password, in place, every time, and the late receipts' date."""
+        self.date_ask = QWidget()
+        ask = QVBoxLayout(self.date_ask)
+        ask.setContentsMargins(0, 0, 0, 0)
+        ask.setSpacing(8)
+        ask.addWidget(label(s.LATE_ASK_TITLE, "fieldLabel", wrap=True))
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.late_password = password_box()
+        self.late_date_input = DateInput(None, today=self.store.today)
+        row.addLayout(field(s.PASSWORD, self.late_password), 1)
+        row.addLayout(field(s.LATE_DATE_FIELD, self.late_date_input), 1)
+        self.late_cancel_button = button(s.CANCEL)
+        self.late_use_button = button(s.USE_DATE, "primary")
+        row.addWidget(self.late_cancel_button, 0, Qt.AlignmentFlag.AlignBottom)
+        row.addWidget(self.late_use_button, 0, Qt.AlignmentFlag.AlignBottom)
+        ask.addLayout(row)
+        self.late_error = message("", "danger")
+        self.late_error.hide()
+        ask.addWidget(self.late_error)
+        self.date_ask.hide()
+        self.late_password.returnPressed.connect(self._password_entered)
+        self.late_date_input.submitted.connect(self.use_late_date)
+        self.late_date_input.picked.connect(self.late_use_button.setFocus)
+        self.late_cancel_button.clicked.connect(self._late_date_cancelled)
+        self.late_use_button.clicked.connect(self.use_late_date)
+        for box in (self.late_password, self.late_date_input.edit):
+            box.textEdited.connect(self.late_error.hide)
+        return self.date_ask
+
+    def shown_day(self) -> date:
+        """The date in the box: the line being edited keeps its own."""
+        return self.entries[self.editing].pawn_date if self.editing is not None else self.day
+
+    def _show_date(self) -> None:
+        late = self.late if self.editing is None else self.entries[self.editing].late_entry_day is not None
+        self.date_box.setText(calc.format_date(self.shown_day()))
+        set_prop(self.date_box, "late", late)
+        self.late_note.set(s.LATE_NOTE.format(date=calc.format_date(self.day)) if self.late else "", "warning")
+        self.change_date_button.setEnabled(self.editing is None)  # an edited line keeps its date
+        self._check_date()
+
+    def ask_late_date(self) -> None:
+        """Change date: the password (every time) and the date of the late receipts."""
+        self.late_password.clear()
+        self.late_date_input.clear()
+        self.late_error.hide()
+        self.date_ask.show()
+        self.late_password.setFocus()
+
+    def _close_date_ask(self) -> None:
+        self.late_password.clear()
+        self.late_date_input.clear()
+        self.late_error.hide()
+        self.date_ask.hide()
+
+    def _late_date_cancelled(self) -> None:
+        self.change_date_button.setFocus()  # first: hiding what has the focus scrolls the page to the next box
+        self._close_date_ask()
+
+    def _password_entered(self) -> None:
+        """Enter in the password box: on to the date, or use it if it is typed already."""
+        if self.late_date_input.edit.text().strip():
+            self.use_late_date()
+        else:
+            self.late_date_input.start_typing()
+
+    def _late_problem(self, text: str, box: QWidget) -> None:
+        set_message(self.late_error, text, "danger")
+        box.setFocus()
+
+    def use_late_date(self) -> None:
+        """The right password and a date the rules allow (not after today or tonight's date,
+        not before the go-live date): the next lines get it, marked Late. Tonight's own date
+        is just Back to today."""
+        problem = password_problem(self.store, self.late_password.text(), s.LATE_NEEDS_PASSWORD)
+        if problem:
+            self.late_password.clear()
+            self._late_problem(problem, self.late_password)
+            return
+        day, today = self.late_date_input.value(), self.store.today()
+        if day is None:
+            self._late_problem(s.ENTER_DATE, self.late_date_input.edit)
+            return
+        usual = self._usual_day()
+        if day > today:
+            self._late_problem(s.DATE_IN_FUTURE.format(today=calc.format_date(today)), self.late_date_input.edit)
+            return
+        if day > usual:  # only before 6:00 AM, when tonight's date is yesterday's
+            self._late_problem(s.LATE_AFTER_TONIGHT.format(date=calc.format_date(usual)), self.late_date_input.edit)
+            return
+        if self._before_go_live(day):
+            self._late_problem(s.BEFORE_GO_LIVE_ENTRY, self.late_date_input.edit)
+            return
+        self.name_input.setFocus()  # first: hiding what has the focus scrolls the page to the next box
+        self._close_date_ask()
+        self.late, self.day = day != usual, day
+        log.info("Night entry date changed by the boss to %s", day)
+        self._show_date()
+
+    def back_to_today(self) -> None:
+        """The app's date again: Back to today, after Save, and whenever Night entry locks."""
+        self.late = False
+        self.day = self._usual_day()
+        self._close_date_ask()
+        self._show_date()
+
+    def _back_to_today_pressed(self) -> None:
+        self.back_to_today()
+        self.name_input.setFocus()
 
     @staticmethod
     def _line(placeholder: str) -> QLineEdit:
@@ -245,13 +398,8 @@ class NightEntryScreen(QWidget):
         return box
 
     def _check_date(self) -> None:
-        """Not today or yesterday: a warning, not a block (receipts are usually from today,
-        or from last night when typed in after midnight). Before the go-live date: Add
-        refuses it, and it says so here at once."""
-        day, today = self.date_input.value(), self.store.today()
-        before = self._before_go_live(day)
-        self.date_warning.setText(s.BEFORE_GO_LIVE_ENTRY if before else s.DATE_NOT_TODAY)
-        self.date_warning.setVisible(before or (day is not None and day not in (today, today - timedelta(days=1))))
+        """Before the go-live date: Add refuses it, and it says so here at once."""
+        self.date_warning.setVisible(self._before_go_live(self.shown_day()))
         self._show_number()
 
     def _before_go_live(self, day: date | None) -> bool:
@@ -280,11 +428,11 @@ class NightEntryScreen(QWidget):
             self.code_input.setText(self.entries[self.editing].item_code)
             self.code_warning.hide()
             return
-        day = self.date_input.value()
-        code = self._next_code(day.year) if day else None
+        day = self.shown_day()
+        code = self._next_code(day.year)
         self.code_input.setText(code or "")
-        self.code_warning.setVisible(day is not None and code is None)
-        if day is not None and code is None:
+        self.code_warning.setVisible(code is None)
+        if code is None:
             self.code_warning.setText(s.SET_YEAR_LETTER.format(year=day.year))
 
     def _toggle_special(self) -> None:
@@ -317,32 +465,24 @@ class NightEntryScreen(QWidget):
             "description": self.description_input.text().strip(),
         }
         boxes = {
-            "date": self.date_input, "name": self.name_input, "address": self.address_input,
-            "amount": self.amount_input, "description": self.description_input,
+            "name": self.name_input, "address": self.address_input, "amount": self.amount_input,
+            "description": self.description_input,
         }
-        day, amount = self.date_input.value(), self.amount_input.value()
-        missing = [
-            key for key in boxes
-            if (key == "date" and not self.date_input.edit.text().strip())
-            or (key == "amount" and not amount)
-            or (key in texts and not texts[key])
-        ]
+        day, amount = self.shown_day(), self.amount_input.value()
+        missing = [key for key in boxes if (key == "amount" and not amount) or (key in texts and not texts[key])]
         if missing:
             needed = ", ".join(s.NEEDED[key] for key in missing)
             self._form_problem(s.STILL_NEEDED.format(fields=needed), boxes[missing[0]])
             return None
-        if day is None:
-            self._form_problem(s.ENTER_DATE, self.date_input)
-            return None
-        if day > self.store.today():
-            self._form_problem(s.DATE_IN_FUTURE.format(today=calc.format_date(self.store.today())), self.date_input)
+        if day > self.store.today():  # e.g. the clock was put back
+            self._form_problem(s.DATE_IN_FUTURE.format(today=calc.format_date(self.store.today())), self.change_date_button)
             return None
         if self._before_go_live(day):
-            self._form_problem(s.BEFORE_GO_LIVE_ENTRY, self.date_input)
+            self._form_problem(s.BEFORE_GO_LIVE_ENTRY, self.change_date_button)
             return None
         return NewLoan(
             day, "", texts["name"], texts["address"], amount, texts["description"], self.type_row.current(),
-            self.special_switch.on,
+            self.special_switch.on, self._usual_day() if self.late else None,
         )
 
     def add(self) -> None:
@@ -384,19 +524,15 @@ class NightEntryScreen(QWidget):
 
     def _put(self, line: NewLoan) -> None:
         if self.editing is not None:
-            old = self.entries[self.editing]
-            if line.pawn_date.year != old.pawn_date.year:
-                text = s.SAME_YEAR_ONLY.format(code=old.item_code, year=old.pawn_date.year)
-                self._form_problem(text, self.date_input)
-                return
-            line = replace(line, item_code=old.item_code)
+            old = self.entries[self.editing]  # its number and date stay, and whether it is late
+            line = replace(line, item_code=old.item_code, late_entry_day=old.late_entry_day)
             self.entries[self.editing] = line
             if self.added_line is not None and self.added_line.item_code == line.item_code:
                 self._show_added(line)  # the line it shows was changed
         else:
             code = self._next_code(line.pawn_date.year)
             if code is None:
-                self._form_problem(s.SET_YEAR_LETTER.format(year=line.pawn_date.year), self.date_input)
+                self._form_problem(s.SET_YEAR_LETTER.format(year=line.pawn_date.year), self.change_date_button)
                 return
             line = replace(line, item_code=code)
             self.entries.append(line)
@@ -410,7 +546,7 @@ class NightEntryScreen(QWidget):
         box.setFocus()
 
     def clear_boxes(self) -> None:
-        """Empty every box but the date and go back to the name. While a line is being
+        """Empty every box and go back to the name (the date stays). While a line is being
         edited this is Cancel: the line stays as it was."""
         if self.editing is not None:
             self._stop_editing()
@@ -424,16 +560,14 @@ class NightEntryScreen(QWidget):
         self.name_input.setFocus()
 
     def edit(self, index: int) -> None:
-        """Put a line in the form to fix it. It keeps its number."""
+        """Put a line in the form to fix it. It keeps its number and its date."""
         line = self.entries[index]
-        if self.editing is None:
-            self.day_before_edit = self.date_input.value()
+        self._close_date_ask()
         self.editing = index
         self.form_card.title.setText(s.EDIT_LINE_TITLE.format(code=line.item_code))
         self.add_button.setText(s.SAVE_LINE)
         self.add_button.setIcon(QIcon())
         self.clear_button.setText(s.CANCEL_EDIT)
-        self.date_input.set_value(line.pawn_date)
         self.name_input.setText(line.customer_name)
         self.address_input.setText(line.address)
         self.amount_input.set_value(line.original_amount)
@@ -444,7 +578,7 @@ class NightEntryScreen(QWidget):
         self.form_error.hide()
         self.list_error.hide()
         self.large_check.hide()
-        self._show_number()
+        self._show_date()
         self.name_input.setFocus()
 
     def _stop_editing(self) -> None:
@@ -454,9 +588,7 @@ class NightEntryScreen(QWidget):
         self.add_button.setText(s.ADD_LOAN)
         self.add_button.setIcon(self.add_icon)
         self.clear_button.setText(s.CLEAR_BOXES)
-        if self.day_before_edit is not None:
-            self.date_input.set_value(self.day_before_edit)
-        self._show_number()
+        self._show_date()
 
     # ----------------------------------------------------------------- list
 
@@ -500,7 +632,7 @@ class NightEntryScreen(QWidget):
             Row(
                 [
                     Text(str(number), "cellMuted"),
-                    Text(calc.format_date(entry.pawn_date)),
+                    self._date_cell(entry),
                     Text(s.item_label(entry), "cellCode"),
                     Text(entry.customer_name, "cellName"),
                     Text(entry.address, "cellSoft"),
@@ -523,6 +655,12 @@ class NightEntryScreen(QWidget):
         self.table.setVisible(bool(count))
         self.list_hint.setVisible(bool(count))
         self.list_empty.setVisible(not count)
+
+    @staticmethod
+    def _date_cell(entry: NewLoan) -> Text | Lines:
+        """The date; a late receipt's with "Late" under it."""
+        day = Text(calc.format_date(entry.pawn_date))
+        return Lines((day, ChipCell(s.LATE, "warning"))) if entry.late_entry_day else day
 
     @staticmethod
     def _line_rate(entry: NewLoan, settings: calc.RateSettings) -> str:
@@ -584,7 +722,7 @@ class NightEntryScreen(QWidget):
             return
         count, total = len(self.entries), sum(entry.original_amount for entry in self.entries)
         try:
-            self.store.add_loans(self.entries, s.SPECIAL_REASON_NIGHT)
+            self.store.add_loans(self.entries, s.SPECIAL_REASON_NIGHT, s.LATE_REASON)
         except ItemCodeInUse as error:
             set_message(self.list_error, s.SAVE_CODE_IN_USE.format(code=error.item_code), "danger")
             return
@@ -602,6 +740,7 @@ class NightEntryScreen(QWidget):
         self.entries = []
         self.list_error.hide()
         self._list_changed()  # deletes the file
+        self.back_to_today()  # the late receipts are in
         body = ""
         try:
             log.info("Automatic backup after Night entry: %s", self.store.auto_backup())
@@ -616,13 +755,14 @@ class NightEntryScreen(QWidget):
 
     def showEvent(self, event: QShowEvent) -> None:
         """Opening Night entry: the cursor waits in the name. With nothing in the list, the
-        date starts at the usual day again (the app may have been open since an earlier day).
+        date starts at the usual day again (the app may have been open since an earlier day;
+        the boss's date never lasts that long: it goes when Night entry locks).
         From 1 January, if the new year has no letter yet, it says so."""
         super().showEvent(event)
         if not event.spontaneous():
-            if not self.entries:
-                self.date_input.set_value(self._usual_day())
-            self._show_number()
+            if not self.entries and not self.late:
+                self.day = self._usual_day()
+            self._show_date()
             self.name_input.setFocus()
             QTimer.singleShot(0, lambda: remind_year_letter(self, self.store))
 

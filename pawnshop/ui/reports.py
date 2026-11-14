@@ -19,11 +19,11 @@ from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import QFileDialog, QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from pawnshop import calc, export
-from pawnshop.repo import ItemType, Loan, Payment, Repo, TxType
+from pawnshop.repo import Entry, ItemType, Loan, Payment, Repo, TxType
 from pawnshop.reports import PAYMENT_TYPES, DayReport, day_report, totals
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import CalendarPopup
-from pawnshop.ui.fast_table import ChipCell, FastTable, Row, Text
+from pawnshop.ui.fast_table import ChipCell, FastTable, Lines, Row, Text
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
     Batches,
@@ -380,12 +380,18 @@ class ReportsScreen(QWidget):
         self.table.setVisible(bool(shown))
         self.payments_empty.setVisible(not shown)
 
+    @staticmethod
+    def _item_cell(entry: Entry) -> Text | Lines:
+        """The item number and type; a receipt typed in late with "Late" under it (spec 6.4)."""
+        code = Text(s.item_label(entry.loan), "cellCode")
+        return Lines((code, ChipCell(s.LATE, "warning"))) if entry.late else code
+
     def _show_entries(self) -> None:
         shown = self.report.entries(self.entry_filter)  # by item number
         rows = [
             Row(
                 [
-                    Text(s.item_label(entry.loan), "cellCode"),
+                    self._item_cell(entry),
                     Text(entry.loan.customer_name, "cellName"),
                     Text(calc.format_ks(entry.loan.original_amount), "cellAmount"),
                     Text(s.entry_rate(entry.rate, entry.special_rate)),  # on the pawn day

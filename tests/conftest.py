@@ -77,3 +77,24 @@ def shop(tmp_path, qapp):
     shop = Shop(tmp_path, qapp)
     yield shop
     shop.close()
+
+
+# The kinds of widget the Mac (and, for tables, Windows) gives a font of its own.
+SYSTEM_FONT_CLASSES = (
+    "QLabel", "QPushButton", "QToolButton", "QAbstractButton", "QAbstractItemView", "QHeaderView", "QListView",
+    "QMenu", "QMessageBox", "QTipLabel", "QLineEdit",
+)
+
+
+@pytest.fixture
+def system_fonts(qapp):
+    """As the Mac does: each kind of widget gets a font of its own from the system (the Mac's
+    system font, whose Burmese falls back to another font), even after the app has set its
+    own. Asked for before `shop`, so the window is made with it."""
+    from PySide6.QtGui import QFont
+
+    for class_name in SYSTEM_FONT_CLASSES:
+        QApplication.setFont(QFont("Courier New", 13), class_name)
+    yield
+    QApplication.setFont(QApplication.font())  # the app's font for everything again
+    assert all(QApplication.font(name).families() == QApplication.font().families() for name in SYSTEM_FONT_CLASSES)

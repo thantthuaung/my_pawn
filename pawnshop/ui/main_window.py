@@ -202,6 +202,7 @@ class MainWindow(QMainWindow):
         for signal in (store.lost_changed, store.loans_changed, store.day_changed):
             signal.connect(self._show_lost_count)
         store.restored.connect(self.counter.next_customer)
+        self.night_gate.locked.connect(self.night_entry.back_to_today)  # the boss's date lasts only while open
         self._show_today()
         self._show_lost_count()
         self._open_first()

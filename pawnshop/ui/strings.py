@@ -341,14 +341,22 @@ NEEDED = {
     "date": "date", "name": "name", "address": "address", "amount": "amount", "description": "description",
 }
 DATE_IN_FUTURE = "The date on the receipt can't be after today, {today}."
-DATE_NOT_TODAY = "This date is not today — check the receipt."
+# The date is the app's (today, or yesterday before 6:00 AM); the boss changes it for late receipts.
+LATE = "Late"
+LATE_NOTE = "Late items: {date} (date changed by the boss)"
+BACK_TO_TODAY = "Back to today"
+LATE_ASK_TITLE = "Change the date for late receipts. The boss's password is needed each time."
+LATE_DATE_FIELD = "Date on the late receipts"
+USE_DATE = "Use this date"
+LATE_NEEDS_PASSWORD = "Type the password to change the date."
+LATE_AFTER_TONIGHT = "Late receipts are from before tonight's date, {date}."
+LATE_REASON = "Date changed by the boss at Night entry"
 SET_YEAR_LETTER = "Set the letter for {year} in Admin"
 WRITE_ON_ITEM = "Added. Write on the item:"
 ADDED_DETAILS = "({name} · {description})"
 EDIT_LINE_TITLE = "Edit {code}"
 SAVE_LINE = "Save line"
 CANCEL_EDIT = "Cancel"
-SAME_YEAR_ONLY = "{code} is a number for {year}, so its date must stay in {year}."
 FINISH_EDITING = "Finish editing {code} first: press Save line or Cancel."
 TONIGHT_TITLE = "Tonight's entries"
 TONIGHT_EMPTY = "Loans you add show here until you save them."
@@ -854,6 +862,7 @@ LOG_WHAT = {
     "next_item_number": "Next item number",
     "large_amount": "Large amount check",
     "special_rate": "Special rate",
+    "late_entry": "Late item",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -924,6 +933,14 @@ def change_value(what: str, value: str | None) -> str:
     return value
 
 
+def late_entry_text(entered: str | None, receipt_date: str | None) -> str:
+    """A late receipt in the change log: Receipt date 10 Nov 2026, entered on 14 Nov 2026"""
+    return LATE_LOG.format(date=change_value("pawn_date", receipt_date), entered=change_value("pawn_date", entered))
+
+
+LATE_LOG = "Receipt date {date}, entered on {entered}"
+
+
 def change_text(what: str, old: str | None, new: str | None) -> str:
     """Address: 56 Bogyoke Rd → 56 Bogyoke Road, Pabedan"""
     name = LOG_WHAT.get(what, what)
@@ -931,6 +948,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return HISTORY_PASSWORD_CHANGED
     if what == "restore":
         return f"{name}: {new}"
+    if what == "late_entry":
+        return f"{name}: {late_entry_text(old, new)}"
     return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
 
 

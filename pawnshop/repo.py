@@ -27,6 +27,7 @@ SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
 GO_LIVE = "go_live_date"  # the first day the shop used the app (spec 10.6)
 SHOP_NAME = "shop_name"  # who this copy is licensed to (About)
 SPECIAL_RATE = "special_rate"  # the change log's name for the boss's switch (spec 3.13)
+LATE_ENTRY = "late_entry"  # the change log's name for a late receipt typed in at Night entry (spec 6.4)
 LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
 DEFAULT_LARGE_AMOUNT = 20_000_000
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
@@ -247,6 +248,9 @@ class NewLoan:
     description: str
     item_type: ItemType = ItemType.NORMAL
     special_rate: bool = False  # the boss's switch (spec 3.13)
+    # A late receipt (spec 6.4): the Night entry day it was typed in on, after the boss changed
+    # the date to the receipt's own, earlier day. None: an ordinary line, typed in on its day.
+    late_entry_day: date | None = None
 
 
 @dataclass(frozen=True)
@@ -443,6 +447,7 @@ class Entry:
     loan: Loan
     rate: Decimal  # on the pawn day: a later partial payment, switch or rate setting doesn't change it
     special_rate: bool  # on the pawn day
+    late: bool = False  # typed in late, on a later day (its change log row, spec 6.4)
 
 
 @dataclass(frozen=True)
@@ -1200,13 +1205,20 @@ class Repo:
                 (day.isoformat(),),
             )
         }
+        late = {
+            row[0]
+            for row in self.conn.execute(
+                "SELECT loan_id FROM audit_log WHERE what = ? AND loan_id IN (SELECT id FROM loans WHERE pawn_date = ?)",
+                (LATE_ENTRY, day.isoformat()),
+            )
+        }
         entries = []
         for loan in loans:
             row = pawned.get(loan.id)
             if row is None or row["rate_used"] is None:  # never from this app: Night entry saves both
-                entries.append(Entry(loan, loan.current_rate, loan.special_rate))
+                entries.append(Entry(loan, loan.current_rate, loan.special_rate, loan.id in late))
             else:
-                entries.append(Entry(loan, Decimal(row["rate_used"]), bool(row["snap_special_rate"])))
+                entries.append(Entry(loan, Decimal(row["rate_used"]), bool(row["snap_special_rate"]), loan.id in late))
         return entries
 
     def loans_past_forfeit(self, today: date) -> list[Loan]:
@@ -1288,10 +1300,17 @@ class Repo:
 
     # ----------------------------------------------------------- night entry
 
-    def add_loans(self, new_loans: Iterable[NewLoan], night_reason: str | None = None) -> list[Loan]:
+    def add_loans(
+        self, new_loans: Iterable[NewLoan], night_reason: str | None = None, late_reason: str | None = None,
+    ) -> list[Loan]:
         """Save tonight's loans in one database transaction, each with a pawn row.
-        `night_reason`: the change log's reason for a loan with the special rate on."""
+        `night_reason`: the change log's reason for a loan with the special rate on.
+        A late receipt goes in the change log too (the day typed in → the receipt's date),
+        with `late_reason`."""
         new_loans = list(new_loans)
+        for new in new_loans:
+            if new.late_entry_day is not None and new.late_entry_day <= new.pawn_date:
+                raise InvalidInput(f"{new.item_code}: a late receipt's date must be before the day it is typed in")
         cleaned = [
             _convert(
                 {
@@ -1335,6 +1354,8 @@ class Repo:
                 )
                 if special:
                     self._audit(cur.lastrowid, SPECIAL_RATE, "0", "1", night_reason)
+                if new.late_entry_day is not None:
+                    self._audit(cur.lastrowid, LATE_ENTRY, new.late_entry_day.isoformat(), loan["pawn_date"], late_reason)
                 self._insert_transaction(
                     cur.lastrowid,
                     TxType.PAWN,

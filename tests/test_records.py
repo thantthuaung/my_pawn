@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from openpyxl import load_workbook
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QFont, QPalette, QTextLayout
+from PySide6.QtGui import QColor, QPalette, QTextLayout
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QVBoxLayout, QWidget
 
@@ -503,22 +503,6 @@ def test_back_from_a_loan_returns_to_the_table_as_it_was(shop):
 # ------------------------------------------------------------ Burmese, as in the Diary
 
 
-SYSTEM_TABLES = ("QAbstractItemView", "QHeaderView")
-
-
-@pytest.fixture
-def system_table_font(qapp):
-    """As the Mac and Windows do: the system gives tables and their headings a font of its own
-    (on the Mac the system font, with Noto Sans Myanmar for Burmese; on Windows Segoe UI), and
-    the Mac gives it again after the app has set its own. Asked for before `shop`, so the
-    window is made with it."""
-    for class_name in SYSTEM_TABLES:
-        QApplication.setFont(QFont("Courier New", 13), class_name)
-    yield
-    QApplication.setFont(QApplication.font())  # the app's font for everything again
-    assert all(QApplication.font(name).families() == QApplication.font().families() for name in SYSTEM_TABLES)
-
-
 def ink(image, threshold=150):
     """The box around the dark pixels (the text) in an image."""
     rows = [y for y in range(image.height()) if any(image.pixelColor(x, y).lightness() < threshold for x in range(image.width()))]
@@ -566,7 +550,7 @@ BURMESE = [
 ]
 
 
-def test_the_table_draws_burmese_names_as_the_diary_does(system_table_font, shop, qapp):
+def test_the_table_draws_burmese_names_as_the_diary_does(system_fonts, shop, qapp):
     shop.repo.add_loans(BURMESE)
     view = open_table(shop)
     app_font = QApplication.font().families()
@@ -579,7 +563,7 @@ def test_the_table_draws_burmese_names_as_the_diary_does(system_table_font, shop
         assert abs(darkness(drawn) / darkness(diary) - 1) < 0.1, loan.customer_name  # ... as bold (bold is 40% darker)
 
 
-def test_burmese_marks_above_and_below_fit_in_the_row(system_table_font, shop):
+def test_burmese_marks_above_and_below_fit_in_the_row(system_fonts, shop):
     shop.repo.add_loans(BURMESE)
     view = open_table(shop)
     font = view.delegate.cell_font(view.model.index(0, 2))

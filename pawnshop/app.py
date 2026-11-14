@@ -38,7 +38,8 @@ THEME = UI_DIR / "theme.qss"
 FONT_DIR = UI_DIR / "fonts"  # Inter, with its licence (SIL Open Font License)
 
 # Inter (bundled) for everything; Inter has no Burmese letters, so Burmese names
-# fall back to Myanmar Text on Windows or Myanmar Sangam MN on the Mac. Segoe UI
+# fall back to Myanmar Text on Windows (and on a Mac that has it), or else Myanmar
+# Sangam MN on the Mac. Myanmar Text is Microsoft's and can't be bundled. Segoe UI
 # and Helvetica Neue are only used if Inter could not be loaded.
 FONT_FAMILIES = [
     "Inter", "Segoe UI", "Helvetica Neue", "Myanmar Text", "Myanmar Sangam MN", "Noto Sans Myanmar",
@@ -66,16 +67,16 @@ def apply_style(app: QApplication) -> None:
     font.setFamilies([family for family in FONT_FAMILIES if family in installed] or FONT_FAMILIES)
     font.setPixelSize(16)
     app.setFont(font)
-    app.setStyleSheet(THEME.read_text(encoding="utf-8") + table_fonts(font.families()))
+    app.setStyleSheet(THEME.read_text(encoding="utf-8") + font_rule(font.families()))
 
 
-def table_fonts(families: list[str]) -> str:
-    """History's Table and its headings in the app's fonts, named in the style sheet (spec
-    6.8). The Mac and Windows give tables a font of their own, the system's, whose Burmese
-    falls back to another font than the app's, and give it back again after the app has
-    set its own as it starts; a font named in the style sheet stays."""
+def font_rule(families: list[str]) -> str:
+    """Every widget in the app's fonts, named in the style sheet (spec section 7). The Mac
+    gives labels, buttons and tables a font of its own (the system font, whose Burmese
+    falls back to another font), and Windows gives tables one; both give it back again
+    after the app has set its own as it starts. A font named in the style sheet stays."""
     names = ", ".join(f'"{family}"' for family in families)
-    return f"\nQTableView#recordsTable, QTableView#recordsTable QHeaderView {{ font-family: {names}; }}\n"
+    return f"\nQWidget {{ font-family: {names}; }}\n"
 
 
 class EnterPressesButtons(QObject):

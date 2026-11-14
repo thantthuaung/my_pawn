@@ -183,6 +183,7 @@ class LockGate(QStackedWidget):
     """`screen` behind the lock page; locked until the password is typed."""
 
     unlocked = Signal()
+    locked = Signal()  # left, or Lock pressed (Night entry's date goes back to today)
 
     def __init__(self, store: Store, screen: QWidget, screen_name: str):
         super().__init__()
@@ -203,3 +204,4 @@ class LockGate(QStackedWidget):
     def lock(self) -> None:
         self.lock_page.reset()
         self.setCurrentWidget(self.lock_page)
+        self.locked.emit()

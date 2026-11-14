@@ -244,8 +244,7 @@ class Timer:
                          for i in range(self.n - 1)]
         night._refresh_list()
 
-        def add_one():
-            night.date_input.set_value(TODAY)
+        def add_one():  # the date is the app's: today (the clock says 8:00 AM)
             night.name_input.setText("U Mya")
             night.address_input.setText("Pyay Road")
             night.amount_input.set_value(200_000)

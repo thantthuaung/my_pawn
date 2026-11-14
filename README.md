@@ -42,7 +42,7 @@ it is developed on a Mac.
 |---|---|---|
 | **Customer screen** | no | A separate window for customers, from the header button: the names and amounts still being counted. Nothing else. |
 | **Counter** | no | Find the loan by the first line of the receipt (or by its date alone, to see every loan from that day), pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
-| **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number. |
+| **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number and fills in the date; the boss changes the date (with the password) for late receipts. |
 | **Reports** | yes | One day: money in − money lent = net, the Counter report (payments), the Entry report (new loans), the loans near or past their 1-year date, Export to Excel. |
 | **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, large amounts, shop name, screens, change log. |
 | **History** | yes | A diary of everything that happened on a day, a table of every loan and payment, each loan's whole history, Export to Excel. Read-only. |
@@ -91,8 +91,8 @@ Everything can be done without the mouse:
 - **Tab** and **Shift+Tab** move between boxes and buttons, in the order they
   are on screen. **Enter** or **Space** presses the button that has the focus
   (it has a light blue ring).
-- **Enter** in the Counter's date or amount box searches; in Night entry it
-  adds the loan.
+- **Enter** in the Counter's amount box searches (in the date box, with no
+  amount yet, it moves on to the amount); in Night entry it adds the loan.
 - Where only one choice can be picked (Redeem | Renew | Partial payment, the
   months to renew, the Admin menu, the Reports filters), Tab stops once and
   the **arrow keys** move between the choices.
@@ -399,6 +399,14 @@ number, like **W-1234**. Staff can't type over it. All the numbers come from the
 **date on the receipt**: lines for 31 December typed after midnight still get
 the old year's letter. Each year has its own letter (2024 Z, 2025 B, 2026 W),
 and its numbers start again at 1.
+
+The date is the app's too: today, or yesterday before 6:00 AM, greyed and
+locked. For **late receipts** (from an earlier day, typed in late) the boss
+presses **Change date**, types the password and the receipts' date. The lines
+added then are marked **Late**, an orange note says so with **Back to today**,
+and the date goes back to today by itself when the list is saved or Night
+entry locks. Each late receipt is in the change log, and the Entry report for
+its date shows a Late chip.
 
 - A very large amount (over 20,000,000 Ks at first; Admin → **Large amounts**)
   asks "Is it right?" before the line is added. The cursor starts on **No**, which
