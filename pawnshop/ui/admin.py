@@ -1240,6 +1240,53 @@ class BackupSection(QWidget):
         self._say(s.RESTORED.format(file=self.restore_file.name, copy=breakable(copy)), "success")
 
 
+class LargeSection(QWidget):
+    """The amount above which Night entry asks "Is it right?" before adding a loan (spec 6.4)."""
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        card = Card(s.LARGE_TITLE, s.LARGE_HINT)
+        card.body.setSpacing(16)
+        line, column = _column(420)
+        column.setSpacing(14)
+        self.amount_input = MoneyInput()
+        column.addLayout(field(s.LARGE_FIELD, SuffixField(self.amount_input, s.KS)))
+        self.error = message("", "danger")
+        self.saved = message("", "success")
+        _messages(self.error, self.saved)
+        column.addWidget(self.error)
+        column.addWidget(self.saved)
+        card.body.addLayout(line)
+        self.save_button = button(s.LARGE_SAVE, "primary")
+        self.save_button.setProperty("variant", "tall")
+        card.body.addWidget(self.save_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(card)
+        self.amount_input.textEdited.connect(lambda _: _messages(self.error, self.saved))
+        self.amount_input.returnPressed.connect(self.save)
+        self.save_button.clicked.connect(self.save)
+
+    def refresh(self) -> None:
+        self.amount_input.set_value(self.store.repo.large_amount())
+        _messages(self.error, self.saved)
+
+    def save(self) -> None:
+        amount = self.amount_input.value()
+        if not amount:
+            set_message(self.error, s.LARGE_NOT_AMOUNT, "danger")
+            self.amount_input.setFocus()
+            return
+        try:
+            changed = self.store.set_large_amount(amount, s.LARGE_REASON)
+        except RepoError as error:
+            set_message(self.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self.refresh()
+        set_message(self.saved, s.LARGE_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
+
+
 class ScreensSection(QWidget):
     """Which screen shows the Boss screen and which the Customer screen (spec 6.10)."""
 
@@ -1375,13 +1422,14 @@ class AdminScreen(QWidget):
         self.numbers = NumbersSection(store)
         self.password = PasswordSection(store)
         self.backup = BackupSection(store)
+        self.large = LargeSection(store)
         self.shop = ShopSection(store)
         self.screens = ScreensSection(store)
         self.change_log = LogSection(store)
         self.sections: dict[str, QWidget] = {
             "edit": self.edit, "forfeit": self.forfeit, "rates": self.rates, "golive": self.go_live,
-            "numbers": self.numbers, "password": self.password, "backup": self.backup, "shop": self.shop,
-            "screens": self.screens, "log": self.change_log,
+            "numbers": self.numbers, "password": self.password, "backup": self.backup, "large": self.large,
+            "shop": self.shop, "screens": self.screens, "log": self.change_log,
         }
         # Only the chosen section is shown; hidden ones take no room, so the page
         # is only as tall as the section on screen.

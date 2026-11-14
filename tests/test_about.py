@@ -93,7 +93,7 @@ def test_every_excel_file_ends_with_the_credit(shop, tmp_path):
     export.write_report(report, day_report(shop.repo, TODAY, TODAY), shop.repo.all_loans(), sample=False, now=now)
     export.write_history(history, TODAY, day_events(shop.repo, TODAY), sample=False, now=now)
     sheets = [*load_workbook(report).worksheets, *load_workbook(history).worksheets]
-    assert len(sheets) == 3
+    assert len(sheets) == 5  # Counter report, Entry report, Forfeits, All loans; the History day
     for sheet in sheets:
         last = [row[0] for row in sheet.iter_rows(values_only=True)][-2:]
         assert last == [None, s.XL_CREDIT], sheet.title

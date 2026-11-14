@@ -48,6 +48,7 @@ from pawnshop.ui.widgets import (
     ButtonRow,
     Card,
     Chip,
+    ConfirmPanel,
     MoneyInput,
     Notice,
     SuffixField,
@@ -204,6 +205,11 @@ class NightEntryScreen(QWidget):
         self.form_error = message("", "danger")
         self.form_error.hide()
         card.body.addWidget(self.form_error)
+        # A very large amount: "Is it right?" before the line is added (spec 6.4).
+        self.large_check = ConfirmPanel(s.LARGE_YES, s.LARGE_NO)
+        card.body.addWidget(self.large_check)
+        self.large_check.confirmed.connect(self._add_anyway)
+        self.large_check.cancelled.connect(self._back_to_amount)
         buttons = QHBoxLayout()
         buttons.setSpacing(12)
         self.add_button = button(s.ADD_LOAN, "primary", icon="plus", icon_size=20)
@@ -225,6 +231,7 @@ class NightEntryScreen(QWidget):
         self.store.item_numbers_changed.connect(self._show_number)
         self.store.restored.connect(self._show_number)
         self.amount_input.value_changed.connect(self._show_rate)
+        self.amount_input.textEdited.connect(lambda _: self.large_check.hide())
         self.special_switch.clicked.connect(self._toggle_special)
         self.add_button.clicked.connect(self.add)
         self.clear_button.clicked.connect(self.clear_boxes)
@@ -340,11 +347,42 @@ class NightEntryScreen(QWidget):
 
     def add(self) -> None:
         """Add the line to tonight's list with the next number (not in the database yet),
-        or, when a line is being edited, put it back with its number."""
+        or, when a line is being edited, put it back with its number. A very large amount
+        is checked first."""
         self.notice.hide()
         line = self._read_form()
         if line is None:
             return
+        if self._too_large(line):
+            self._ask_large(line.original_amount)
+            return
+        self._put(line)
+
+    def _too_large(self, line: NewLoan) -> bool:
+        """Above the limit, and new: an edited line whose amount didn't change was checked."""
+        if line.original_amount <= self.store.repo.large_amount():
+            return False
+        return self.editing is None or self.entries[self.editing].original_amount != line.original_amount
+
+    def _ask_large(self, amount: int) -> None:
+        limit = calc.format_ks(self.store.repo.large_amount())
+        self.large_check.ask(
+            s.LARGE_QUESTION.format(amount=calc.format_ks(amount)), s.LARGE_DETAIL.format(limit=limit)
+        )
+        self.large_check.no_button.setFocus()  # Enter twice can't add it by mistake
+
+    def _add_anyway(self) -> None:
+        """Yes, it's right."""
+        line = self._read_form()
+        if line is not None:
+            self._put(line)
+
+    def _back_to_amount(self) -> None:
+        """No: the amount box, with the amount selected to type over."""
+        self.amount_input.setFocus()
+        self.amount_input.selectAll()
+
+    def _put(self, line: NewLoan) -> None:
         if self.editing is not None:
             old = self.entries[self.editing]
             if line.pawn_date.year != old.pawn_date.year:
@@ -382,6 +420,7 @@ class NightEntryScreen(QWidget):
         self.amount_input.set_value(None)
         self.type_row.set_current(ItemType.NORMAL)
         self.form_error.hide()
+        self.large_check.hide()
         self.name_input.setFocus()
 
     def edit(self, index: int) -> None:
@@ -404,6 +443,7 @@ class NightEntryScreen(QWidget):
         self._show_rate()
         self.form_error.hide()
         self.list_error.hide()
+        self.large_check.hide()
         self._show_number()
         self.name_input.setFocus()
 

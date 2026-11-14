@@ -191,6 +191,10 @@ class Store(QObject):
         self.item_numbers_changed.emit()
         return changed
 
+    def set_large_amount(self, amount: int, reason: str) -> bool:
+        """Admin: the amount above which Night entry asks first (spec 6.4)."""
+        return self.repo.set_large_amount(amount, reason)
+
     def set_rates(self, rate_low: Decimal, rate_high: Decimal, threshold: int, reason: str) -> int:
         changed = self.repo.set_rates(rate_low, rate_high, threshold, reason)
         self.loans_changed.emit()  # Night entry's rate chip

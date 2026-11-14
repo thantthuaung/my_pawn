@@ -3,6 +3,8 @@
 """Counter screen and Boss screen, used the way staff would use them (drawn off screen).
 
 The `shop` and `qapp` fixtures are in conftest.py, the test shop in helpers.py."""
+import ast
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -20,6 +22,24 @@ from pawnshop.repo import NewLostCase, Status, Told
 from pawnshop.ui.date_picker import parse_date
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.widgets import Chip, MoneyInput
+
+
+# ================================================================ words
+
+
+def test_no_word_is_defined_twice():
+    """A second NAME = "..." in strings.py silently replaces the first one everywhere
+    (a Reports heading once turned the Counter's "Forfeits after 10 Sep 2027" into "Forfeits")."""
+    tree = ast.parse((Path(__file__).parent.parent / "pawnshop" / "ui" / "strings.py").read_text(encoding="utf-8"))
+    names = Counter()
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names[node.target.id] += 1
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            names[node.name] += 1
+    assert [name for name, count in names.items() if count > 1] == []
 
 
 # ================================================================ inputs

@@ -452,7 +452,7 @@ Migration 6 starts it with 2024 Z, 2025 B and 2026 W. A number already on a loan
 
 **settings**: key/value
 
-`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to" and the empty Customer screen, set in Admin), `boss_screen_on` and `customer_screen_on` (which screen shows them), `customer_screen_open` (1 while it is open), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change. The three screen settings are about this computer: they are not in the change log, and a restore keeps them.
+`rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to" and the empty Customer screen, set in Admin), `boss_screen_on` and `customer_screen_on` (which screen shows them), `customer_screen_open` (1 while it is open), `large_amount` (Night entry's check, 20000000 when not set), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change. The three screen settings are about this computer: they are not in the change log, and a restore keeps them.
 
 **Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone. Migration 6 adds the item type: `(item_type, status, date)` and `(date, status, item_type, name, code)` indexes (the same for payments, with the snapshot's type and the loan), and the name indexes hold the type too. The counts and a search read one index alone: the dates' with dates, the names' for a search without dates, or else the item type's. Migration 7 adds a partial index for the Special rate filter: the date, status, item type, name, code and the flag, holding only the special loans, so its count and search read just those. Migration 8 adds the item codes' sort order (6.8) as an index on an expression: the pawn year and number, or the code itself if it is not in the new form, then the status or type and the date. The plain code indexes stay, for finding a code.
 
@@ -560,6 +560,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 - The newest line in tonight's list is highlighted in the same colour.
 - The form, Add loan, this box and Save all fit without scrolling at 1366 × 768.
 - Validation: all fields are required and the amount must be > 0.
+- **A very large amount** (above the limit in Admin → Large amounts, 20,000,000 Ks at first) is checked before the line is added: "This amount is very large: 109,200,000 Ks. Is it right?" with **Yes, add it** and **No, change it**, in the form, not a pop-up. The cursor starts on No, so pressing Enter twice can't add it by mistake. Yes adds the line; No goes back to the amount box, with the amount selected. Saving an edited line asks too when its amount changed to above the limit.
 - "Tonight's entries" table, with a count and total lent:
   - Only the last line has a remove button. **Delete** removes it too, and **Enter** does nothing on this list.
   - Clicking a line, or choosing it and pressing **F2**, loads it into the form to edit it. It keeps its number, and its date must stay in the same year. **Save line** puts it back; **Cancel** leaves it as it was.
@@ -569,18 +570,24 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 
 ### 6.5 Reports (🔒)
 
-For a chosen date (default today):
-- Tiles:
-  - Interest collected, with the net rounding below it
-  - Loan money returned
-  - Total collected
-  - New loans entered (total and count)
-- Payments table:
-  - columns: Type, Customer, Item code (with its type), Interest, Rounding (+200 / −150 / –), Loan paid, Total
-  - a totals row
-  - filter buttons All / Redeem / Renew / Partial, each with its count
-- Two lists: "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin.
-- **Export to Excel** for the day's report and the full loan list.
+For a chosen date (default today). Changed 14 Nov 2026: split into a Counter report and an Entry report, under a day summary. From top to bottom:
+- **Day summary:** **Money in** (the total collected at the Counter) − **Money lent** (the new loans) = **Net for the day**, which can be below zero. Then the note that the totals only include loans in the app (10.6).
+- **Counter report:**
+  - Tiles: Interest collected, with the net rounding below it; Loan money returned; Total collected.
+  - Payments table:
+    - columns: Type, Customer, Item code (with its type), Interest, Rounding (+200 / −150 / –), Loan paid, Total
+    - a totals row
+    - filter buttons All / Redeem / Renew / Partial, each with its count
+- **Entry report** (new), for the loans with that pawn date:
+  - Tiles: New loans (the count); Money lent; Item types (how many Normal, Small box and Package); Special rate (how many have it).
+  - A table: Item number · type, Customer, Amount, Rate ("Special 2.5%" for a loan with the special rate), Description. Sorted by item number (6.8), with a totals row and filter buttons All / Normal / Small box / Package, each with its count. The rate and the special rate are the loan's as it is now; the number and amount never change.
+- **Forfeits**, under that heading: the two lists "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin, as before.
+- It fits well at 1366 × 768: the page scrolls, but nothing is cut off or squashed and nothing scrolls sideways.
+- **Export to Excel**, one file:
+  - "Counter report": the day summary, the Counter's figures, and the payments with their totals.
+  - "Entry report": the day summary, the Entry report's figures, and its loans with their totals.
+  - "Forfeits": the two lists.
+  - "All loans": every loan, as before.
 - Every Excel export (here, History's diary and table) shows the item type with the code in one cell, `W-1234 · Small box`, and ends with the credit line: "Made with Pawn Shop Counter 1.0 by Thant Thu Aung (Teddy) · © 2026 Thant Thu Aung. All rights reserved." No export ever contains an ID card number.
 
 ### 6.6 Admin (🔒)
@@ -600,6 +607,7 @@ A left menu with these sections:
   - Both are logged in the change log.
 - **Rates:** the two rates and the threshold, plus a note: "New rates apply to new loans only." Shows the rounding rule as text. Logs changes.
 - **Password:** change it.
+- **Large amounts:** the amount above which Night entry asks before adding a line (6.4). 20,000,000 Ks at first. Logged.
 - **Shop name:** the shop this copy is licensed to, shown in About and on the empty Customer screen (6.10). Logged.
 - **Screens:** which screen shows the Boss screen and which shows the Customer screen (6.10). The choices are "A normal window" and each screen other than the main one, which stays with the Counter. Picking the screen the other window is on swaps them. An open window moves at once. This computer remembers it (not in the change log; a restore keeps it).
 - **Backup:**
@@ -740,3 +748,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 14. New (7 Nov 2026): the boss's Special rate for special customers: the lower rate whatever the amount (3.13).
 15. New (7 Nov 2026): the Customer screen, showing customers the waiting names and amounts, and Admin → Screens for a shop with three screens (6.10, 6.6).
 16. Changed (7 Nov 2026): item codes sort by pawn year and then number, not as text (6.8).
+17. Changed (14 Nov 2026): Reports is a day summary, a Counter report and an Entry report, then the forfeit lists (6.5); Night entry asks before adding a very large amount (6.4, Admin → Large amounts).

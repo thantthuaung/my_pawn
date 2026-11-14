@@ -181,7 +181,9 @@ def test_reports_say_the_totals_are_the_apps_only(shop, tmp_path):
     assert note in visible_texts(reports)
     path = tmp_path / "report.xlsx"
     export.write_report(path, day_report(shop.repo, TODAY, TODAY), [], sample=False, now=datetime(2026, 10, 21, 21, 0))
-    assert load_workbook(path)["Day report"]["A3"].value == note
+    book = load_workbook(path)
+    assert book["Counter report"]["A3"].value == note
+    assert book["Entry report"]["A3"].value == note
 
 
 def test_history_shows_the_go_live_change(shop):

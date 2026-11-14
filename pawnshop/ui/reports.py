@@ -1,11 +1,11 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""Reports (spec 6.5): one day's money, the payments, and the loans close to or
-past their 1-year date, with Export to Excel.
+"""Reports (spec 6.5): one day, from top to bottom: the day summary (money in − money
+lent = net), the Counter report (its tiles and the payments), the Entry report (the
+loans with that pawn date), and the forfeit lists, with Export to Excel.
 
 The figures come from pawnshop.reports and the Excel file from pawnshop.export.
-Unlocked for now: the password comes in phase 6. The look follows
-design/mockup/reports.html.
+The look follows design/mockup/reports.html.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import QFileDialog, QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from pawnshop import calc, export
-from pawnshop.repo import Loan, Payment, Repo, TxType
+from pawnshop.repo import ItemType, Loan, Payment, Repo, TxType
 from pawnshop.reports import PAYMENT_TYPES, DayReport, day_report, totals
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import CalendarPopup
@@ -44,6 +44,9 @@ from pawnshop.ui.widgets import (
 # Payments table, like the mockup's grid: (width without the cell padding, stretch).
 PAYMENT_WIDTHS = [(122, 8), (132, 10), (156, 0), (92, 0), (82, 0), (102, 0), (102, 0)]
 MONEY_COLUMNS = [3, 4, 5, 6]  # right-aligned
+# The Entry report's table: item number · type, customer, amount, rate, description.
+ENTRY_WIDTHS = [(172, 0), (150, 10), (110, 0), (110, 0), (180, 14)]
+ENTRY_MONEY_COLUMNS = [2]
 TYPE_CHIPS = {TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
 LINK_STYLE = "color: #1B4AA8; font-weight: 600;"
 
@@ -64,7 +67,7 @@ def default_export_folder(repo: Repo) -> Path:
 
 
 class StatTile(QFrame):
-    """A white tile with a caption, a big amount in Ks and a line under it."""
+    """A white tile with a caption, a big figure (an amount in Ks, or a count) and a line under it."""
 
     def __init__(self, caption: str):
         super().__init__()
@@ -78,18 +81,58 @@ class StatTile(QFrame):
         self.detail = label("", "statDetail", wrap=True)
         layout.addWidget(self.detail)
         layout.addStretch()
-        self._amount = ""
+        self._shown = ""
 
-    def set(self, amount: int, detail: str) -> None:
-        self._amount = calc.format_ks(amount)
-        self.value.setText(
-            f'{self._amount} <span style="font-size: 16px; font-weight: 600; color: #3B4453;">{s.KS}</span>'
-        )
+    def set(self, amount: int, detail: str, signed: bool = False) -> None:
+        """An amount in Ks; `signed`: with + or − (the net for the day)."""
+        figure = s.signed_amount(amount) if signed else calc.format_ks(amount)
+        self._show(figure, s.KS, detail)
+
+    def set_count(self, n: int, detail: str) -> None:
+        self._show(f"{n:,}", "", detail)
+
+    def _show(self, figure: str, unit: str, detail: str) -> None:
+        self._shown = f"{figure} {unit}".strip()
+        small = f' <span style="font-size: 16px; font-weight: 600; color: #3B4453;">{unit}</span>' if unit else ""
+        self.value.setText(f"{escape(figure)}{small}")
         self.detail.setText(detail)
 
     def text(self) -> str:
         """61,000 Ks · From 4 payments · rounding −130 Ks"""
-        return f"{self._amount} {s.KS} · {self.detail.text()}"
+        return f"{self._shown} · {self.detail.text()}"
+
+
+class TypesTile(QFrame):
+    """How many new loans of each item type: Normal 2, Small box 1, Package 0."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("statTile")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(6)
+        layout.addWidget(label(s.TILE_ITEM_TYPES, "statCaption"))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(2)
+        self.counts: dict[ItemType, object] = {}
+        for row, item_type in enumerate(ItemType):
+            grid.addWidget(label(s.ITEM_TYPE_NAMES[item_type], "typeName"), row, 0)
+            count = tabular(label("", "typeCount"))
+            count.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            grid.addWidget(count, row, 1)
+            self.counts[item_type] = count
+        grid.setColumnStretch(0, 1)
+        layout.addLayout(grid)
+        layout.addStretch()
+
+    def set(self, counts: dict[ItemType, int]) -> None:
+        for item_type, n in counts.items():
+            self.counts[item_type].setText(f"{n:,}")
+
+    def text(self) -> str:
+        """Normal 2 · Small box 1 · Package 0"""
+        return " · ".join(f"{s.ITEM_TYPE_NAMES[t]} {self.counts[t].text()}" for t in ItemType)
 
 
 class ReportsScreen(QWidget):
@@ -101,22 +144,37 @@ class ReportsScreen(QWidget):
         self.day = store.today()
         self.following_today = True  # moves to the new day at midnight, unless a day was picked
         self.filter: TxType | None = None
+        self.entry_filter: ItemType | None = None
         self.report: DayReport | None = None
 
         content = QWidget()
         page = QVBoxLayout(content)
         page.setContentsMargins(32, 24, 32, 48)
-        page.setSpacing(20)
+        page.setSpacing(16)
         page.addLayout(self._build_header())
         self.notice = Notice("success")  # after Export to Excel
         self.notice.body.setTextFormat(Qt.TextFormat.RichText)
         keyboard_links(self.notice.body)
         self.notice.body.linkActivated.connect(self._open_export)
         page.addWidget(self.notice)
-        page.addLayout(self._build_tiles())
+
+        page.addWidget(label(s.DAY_SUMMARY, "sectionTitle"))
+        page.addLayout(self._build_summary())
         self.app_only_note = label("", "secondary", wrap=True)  # not the paper book (spec 10.6)
         page.addWidget(self.app_only_note)
+
+        page.addSpacing(8)
+        page.addWidget(label(s.COUNTER_REPORT, "sectionTitle"))
+        page.addLayout(self._build_tiles())
         page.addWidget(self._build_payments())
+
+        page.addSpacing(8)
+        page.addWidget(label(s.ENTRY_REPORT, "sectionTitle"))
+        page.addLayout(self._build_entry_tiles())
+        page.addWidget(self._build_entries())
+
+        page.addSpacing(8)
+        page.addWidget(label(s.FORFEITS_SECTION, "sectionTitle"))
         self.forfeit_note = label("", "secondary", wrap=True)
         page.addWidget(self.forfeit_note)
         lists = QHBoxLayout()
@@ -134,7 +192,7 @@ class ReportsScreen(QWidget):
         page.addStretch()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll = page_scroll(content)
+        self.scroll = scroll = page_scroll(content)
         outer.addWidget(scroll)
         # The two lists make their loans a batch at a time as the page is scrolled.
         self.soon_batches = Batches(scroll, lambda loan: self._loan_item(loan, soon=True),
@@ -147,6 +205,7 @@ class ReportsScreen(QWidget):
         self.change_button.clicked.connect(self.change_date)
         self.export_button.clicked.connect(self.export)
         self.filters.changed.connect(self._filter_changed)
+        self.entry_filters.changed.connect(self._entry_filter_changed)
         store.loans_changed.connect(self._data_changed)
         store.jobs_changed.connect(self._data_changed)
         store.day_changed.connect(self._day_changed)
@@ -170,14 +229,39 @@ class ReportsScreen(QWidget):
             header.addWidget(widget, 0, Qt.AlignmentFlag.AlignBottom)
         return header
 
+    def _build_summary(self) -> QHBoxLayout:
+        """Money in − Money lent = Net for the day."""
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.money_in_tile = StatTile(s.MONEY_IN)
+        self.money_lent_tile = StatTile(s.MONEY_LENT)
+        self.net_tile = StatTile(s.NET_FOR_DAY)
+        set_prop(self.net_tile, "strong", True)
+        for tile, sign in ((self.money_in_tile, "−"), (self.money_lent_tile, "="), (self.net_tile, None)):
+            row.addWidget(tile, 1)
+            if sign:
+                row.addWidget(label(sign, "summarySign"), 0, Qt.AlignmentFlag.AlignVCenter)
+        return row
+
     def _build_tiles(self) -> QGridLayout:
         grid = QGridLayout()
         grid.setSpacing(14)
         self.interest_tile = StatTile(s.TILE_INTEREST)
         self.loan_tile = StatTile(s.TILE_LOAN)
         self.total_tile = StatTile(s.TILE_TOTAL)
-        self.new_loans_tile = StatTile(s.TILE_NEW_LOANS)
-        for column, tile in enumerate((self.interest_tile, self.loan_tile, self.total_tile, self.new_loans_tile)):
+        for column, tile in enumerate((self.interest_tile, self.loan_tile, self.total_tile)):
+            grid.addWidget(tile, 0, column)
+            grid.setColumnStretch(column, 1)
+        return grid
+
+    def _build_entry_tiles(self) -> QGridLayout:
+        grid = QGridLayout()
+        grid.setSpacing(14)
+        self.entry_count_tile = StatTile(s.TILE_NEW_LOAN_COUNT)
+        self.lent_tile = StatTile(s.TILE_MONEY_LENT)
+        self.types_tile = TypesTile()
+        self.special_tile = StatTile(s.TILE_SPECIAL)
+        for column, tile in enumerate((self.entry_count_tile, self.lent_tile, self.types_tile, self.special_tile)):
             grid.addWidget(tile, 0, column)
             grid.setColumnStretch(column, 1)
         return grid
@@ -201,6 +285,25 @@ class ReportsScreen(QWidget):
         card.body.addWidget(self.payments_empty)
         return card
 
+    def _build_entries(self) -> Card:
+        card = Card()
+        card.body.setSpacing(16)
+        header = QHBoxLayout()
+        header.setSpacing(12)
+        self.entries_title = label("", "h2")
+        header.addWidget(self.entries_title)
+        header.addStretch()
+        self.entry_filters = ButtonRow("segment")
+        header.addWidget(self.entry_filters)
+        card.body.addLayout(header)
+        columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.ENTRY_COLUMNS, ENTRY_WIDTHS)]
+        self.entry_table = FastTable(columns, right=ENTRY_MONEY_COLUMNS)
+        card.body.addWidget(self.entry_table)
+        self.entries_empty = label("", "listEmpty")
+        self.entries_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card.body.addWidget(self.entries_empty)
+        return card
+
     @staticmethod
     def _list_card(title: str, hint: str) -> tuple[Card, QVBoxLayout]:
         card = Card(title, hint)
@@ -215,14 +318,18 @@ class ReportsScreen(QWidget):
         today = self.store.today()
         self.report = report = day_report(self.store.repo, self.day, today)
         self.date_text.setText(s.long_date(self.day))
+
+        self.money_in_tile.set(report.money_in, s.MONEY_IN_DETAIL)
+        self.money_lent_tile.set(report.money_lent, s.new_loans_detail(len(report.new_loans)))
+        self.net_tile.set(report.net, s.net_detail(report.net), signed=True)
+        self.app_only_note.setText(s.app_only_note(report.go_live))
+
         totals = report.totals
         self.interest_tile.set(totals.interest, s.interest_detail(totals.count, totals.rounding))
         self.loan_tile.set(
             totals.loan_paid, s.loan_detail(report.count(TxType.REDEEM), report.count(TxType.PARTIAL))
         )
         self.total_tile.set(totals.total, s.TILE_TOTAL_DETAIL)
-        self.new_loans_tile.set(report.new_loans_total, s.new_loans_detail(len(report.new_loans)))
-        self.app_only_note.setText(s.app_only_note(report.go_live))
         self.payments_title.setText(
             s.PAYMENTS_TODAY if self.day == today else s.PAYMENTS_ON.format(date=calc.format_date(self.day))
         )
@@ -230,9 +337,26 @@ class ReportsScreen(QWidget):
             (tx_type, s.filter_label(tx_type, report.count(tx_type))) for tx_type in PAYMENT_TYPES
         ]
         self.filters.set_options(options, self.filter)
-        for widget in self.filters.buttons.values():
-            set_prop(widget, "variant", "small")
         self._show_payments()
+
+        new = len(report.new_loans)
+        self.entry_count_tile.set_count(new, s.TILE_NEW_LOAN_COUNT_DETAIL)
+        self.lent_tile.set(report.money_lent, s.new_loans_detail(new))
+        self.types_tile.set({item_type: report.count_of_type(item_type) for item_type in ItemType})
+        self.special_tile.set_count(report.special_count, s.special_detail(report.special_count))
+        self.entries_title.setText(
+            s.ENTRIES_TODAY if self.day == today else s.ENTRIES_ON.format(date=calc.format_date(self.day))
+        )
+        self.entry_filters.set_options(
+            [(None, s.record_item_type_label(None, new))]
+            + [(item_type, s.record_item_type_label(item_type, report.count_of_type(item_type))) for item_type in ItemType],
+            self.entry_filter,
+        )
+        for row in (self.filters, self.entry_filters):
+            for widget in row.buttons.values():
+                set_prop(widget, "variant", "small")
+        self._show_entries()
+
         self.forfeit_note.setText(s.FORFEIT_FROM_TODAY.format(today=calc.format_date(today)))
         self.forfeit_note.setVisible(self.day != today)
         self._show_loans(self.soon_list, self.soon_batches, report.forfeit_soon, s.NO_FORFEIT_SOON)
@@ -255,6 +379,33 @@ class ReportsScreen(QWidget):
             self.payments_empty.setText(s.NO_PAYMENTS_OF_TYPE.format(type=s.TYPE_NAMES[self.filter].lower()))
         self.table.setVisible(bool(shown))
         self.payments_empty.setVisible(not shown)
+
+    def _show_entries(self) -> None:
+        shown = self.report.entries(self.entry_filter)  # by item number
+        rows = [
+            Row(
+                [
+                    Text(s.item_label(loan), "cellCode"),
+                    Text(loan.customer_name, "cellName"),
+                    Text(calc.format_ks(loan.original_amount), "cellAmount"),
+                    Text(s.entry_rate(loan.current_rate, loan.special_rate)),
+                    Text(loan.description, "cellSoft"),
+                ],
+                data=loan,
+            )
+            for loan in shown
+        ]
+        if shown:
+            lent = sum(loan.original_amount for loan in shown)
+            totals_row = [s.loans_count(len(shown)), "", calc.format_ks(lent), "", ""]
+            rows.append(Row([Text(text, "cellTotal") for text in totals_row], foot=True))
+        self.entry_table.set_rows(rows)
+        if self.entry_filter is None:
+            self.entries_empty.setText(s.NO_ENTRIES)
+        else:
+            self.entries_empty.setText(s.NO_ENTRIES_OF_TYPE.format(type=s.ITEM_TYPE_NAMES[self.entry_filter].lower()))
+        self.entry_table.setVisible(bool(shown))
+        self.entries_empty.setVisible(not shown)
 
     @staticmethod
     def _payment_cells(payment: Payment) -> list:
@@ -319,6 +470,10 @@ class ReportsScreen(QWidget):
         self.filter = tx_type
         self._show_payments()
 
+    def _entry_filter_changed(self, item_type: ItemType | None) -> None:
+        self.entry_filter = item_type
+        self._show_entries()
+
     def _data_changed(self) -> None:
         if self.isVisible():
             self.refresh()
@@ -329,7 +484,7 @@ class ReportsScreen(QWidget):
         self.refresh()
 
     def export(self) -> None:
-        """Ask where to save, then write the day's report and every loan to one Excel file."""
+        """Ask where to save, then write the day's reports and every loan to one Excel file."""
         sample = self.store.repo.is_sample()
         suggested = self.export_folder() / s.export_file_name(self.day, sample)
         chosen, _ = QFileDialog.getSaveFileName(self, s.EXPORT_TITLE, str(suggested), s.EXPORT_FILE_TYPE)

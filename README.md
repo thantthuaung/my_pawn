@@ -43,8 +43,8 @@ it is developed on a Mac.
 | **Customer screen** | no | A separate window for customers, from the header button: the names and amounts still being counted. Nothing else. |
 | **Counter** | no | Find the loan by the first line of the receipt, pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number. |
-| **Reports** | yes | One day's money, the payments, the loans near or past their 1-year date, Export to Excel. |
-| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, shop name, change log. |
+| **Reports** | yes | One day: money in − money lent = net, the Counter report (payments), the Entry report (new loans), the loans near or past their 1-year date, Export to Excel. |
+| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, large amounts, shop name, screens, change log. |
 | **History** | yes | A diary of everything that happened on a day, a table of every loan and payment, each loan's whole history, Export to Excel. Read-only. |
 | **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
@@ -392,6 +392,10 @@ number, like **W-1234**. Staff can't type over it. All the numbers come from the
 the old year's letter. Each year has its own letter (2024 Z, 2025 B, 2026 W),
 and its numbers start again at 1.
 
+- A very large amount (over 20,000,000 Ks at first; Admin → **Large amounts**)
+  asks "Is it right?" before the line is added. The cursor starts on **No**, which
+  goes back to the amount box, so an extra 0 is caught before it is written on the
+  item.
 - After adding a line, a highlighted box above the form says what to write on the
   item: **W-1234 · Small box**, with the customer's name and the description beside
   it. It stays until the next line is added. The newest line in tonight's list is
@@ -544,22 +548,31 @@ marked that way becomes a closed case ("Marked lost in Admin") with its note.
 
 ## Reports and Excel
 
-Reports shows today's figures; **Change date** shows another day. The totals
-only count loans in the app, not the paper book. The two forfeit lists always
+Reports shows today's figures; **Change date** shows another day. From top to
+bottom:
+
+- **Day summary:** Money in (everything collected at the Counter) − Money lent
+  (the new loans) = Net for the day, which can be below zero.
+- **Counter report:** interest collected, loan money returned, total collected,
+  and every payment, with filters and a totals row.
+- **Entry report:** the loans with that pawn date: how many, the money lent, how
+  many of each item type and with the special rate, and a table sorted by item
+  number, with filters by item type and a totals row.
+- **Forfeits:** the two forfeit lists.
+
+The totals only count loans in the app, not the paper book. The two forfeit lists always
 count from today. An item can be forfeited from the **day after** its 1-year
 date: a loan whose 1-year date is 10 Nov 2027 is in "Forfeit in the next 30
 days" until then, and in "Past the 1-year date" from 11 Nov 2027. **Export to Excel** asks where to save
 (the Documents folder at first, then the folder used last time) and writes one
-file with two sheets:
-
-- **Day report**: the day's figures, every payment with a totals row, the new
-  loans and the two forfeit lists. It prints on one page width.
-- **All loans**: every loan, with filters on the heading row.
+file. Each report sheet prints on one page width, and All loans has filters on
+its heading row.
 
 Amounts and dates are real numbers and dates in Excel, so they can be added up
 and sorted. No Excel file ever contains an ID card number, and every sheet ends
 with the app's credit line. If saving fails because the file is open in Excel, close it and
-export again. A file from the sample database is named
+export again. The file's sheets are **Counter report** and **Entry report** (each
+with the day summary at the top), **Forfeits**, and **All loans**. A file from the sample database is named
 `pawnshop_SAMPLE_report_…` and says SAMPLE DATA at the top.
 
 ### History

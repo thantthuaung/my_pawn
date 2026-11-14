@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from pawnshop.repo import Loan, Payment, Repo, TxType
+from pawnshop.db import item_code_order
+from pawnshop.repo import ItemType, Loan, Payment, Repo, TxType
 
 FORFEIT_SOON_DAYS = 30
 PAYMENT_TYPES = (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL)
@@ -44,7 +45,7 @@ class DayReport:
     day: date  # the day the report is for
     today: date  # the forfeit lists count from today, whatever day is chosen
     payments: list[Payment]  # redeem, renew and partial, in the order they were made
-    new_loans: list[Loan]  # pawned on `day` (typed in at Night entry)
+    new_loans: list[Loan]  # with `day` as their pawn date, by item number: the Entry report
     forfeit_soon: list[Loan]  # 1-year date in the next 30 days
     past_forfeit: list[Loan]  # past the 1-year date (can be forfeited), still active
     go_live: date | None = None  # the totals are the app's only: older loans stay in the paper book
@@ -64,13 +65,44 @@ class DayReport:
     def new_loans_total(self) -> int:
         return sum(loan.original_amount for loan in self.new_loans)
 
+    # The day summary: money in − money lent = net for the day.
+
+    @property
+    def money_in(self) -> int:
+        """Everything collected at the Counter."""
+        return self.totals.total
+
+    @property
+    def money_lent(self) -> int:
+        return self.new_loans_total
+
+    @property
+    def net(self) -> int:
+        """Below zero when more was lent than came in."""
+        return self.money_in - self.money_lent
+
+    # The Entry report.
+
+    def entries(self, item_type: ItemType | None = None) -> list[Loan]:
+        """The new loans of one item type, or all of them for None."""
+        return [loan for loan in self.new_loans if item_type is None or loan.item_type is item_type]
+
+    def count_of_type(self, item_type: ItemType) -> int:
+        return len(self.entries(item_type))
+
+    @property
+    def special_count(self) -> int:
+        return sum(1 for loan in self.new_loans if loan.special_rate)
+
 
 def day_report(repo: Repo, day: date, today: date) -> DayReport:
     return DayReport(
         day=day,
         today=today,
         payments=repo.payments_on(day),
-        new_loans=repo.loans_pawned_on(day),
+        new_loans=sorted(
+            repo.loans_with_pawn_date(day), key=lambda loan: (item_code_order(loan.item_code, loan.pawn_date), loan.id)
+        ),
         forfeit_soon=repo.loans_forfeit_soon(today, FORFEIT_SOON_DAYS),
         past_forfeit=repo.loans_past_forfeit(today),
         go_live=repo.go_live_date(),

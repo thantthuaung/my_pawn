@@ -1252,6 +1252,35 @@ QLabel[role="statDetail"] {
     color: #566070;
 }
 
+/* Day summary, Counter report, Entry report, Forfeits */
+QLabel[role="sectionTitle"] {
+    font-size: 22px;
+    font-weight: 800;
+    color: #141821;
+}
+
+/* Money in − Money lent = Net for the day */
+QLabel[role="summarySign"] {
+    font-size: 30px;
+    font-weight: 700;
+    color: #566070;
+}
+
+QFrame#statTile[strong="true"] {
+    border: 2px solid #16233F;
+}
+
+/* The Entry report's Item types tile: Normal 2, Small box 1, Package 0 */
+QLabel[role="typeName"] {
+    font-size: 15px;
+    color: #3B4453;
+}
+
+QLabel[role="typeCount"] {
+    font-size: 18px;
+    font-weight: 800;
+}
+
 /* All (4) | Redeem (2) | Renew (1) | Partial (1): a smaller segmented control */
 QPushButton[kind="segment"][variant="small"],
 QPushButton[kind="segment"][variant="small"]:focus {

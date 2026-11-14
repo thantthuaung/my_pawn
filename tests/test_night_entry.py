@@ -360,6 +360,7 @@ def test_a_year_with_no_letter_gives_no_number(shop):
     assert night.entries == []
     night.date_input.edit.setText("31 Dec 2026")  # the old year still has its letter
     assert not night.code_warning.isVisible() and night.code_input.text() == "W-1"
+    night.clear_boxes()  # what was typed is still there, and would be typed again
     type_loan(night)
     assert codes(night) == ["W-1"]
 
@@ -761,3 +762,113 @@ def test_a_file_with_wrong_values_is_unreadable(tmp_path):
 def test_the_file_sits_next_to_the_database(tmp_path):
     assert night_draft.draft_path(tmp_path / "pawnshop.db") == tmp_path / "pawnshop_night_draft.json"
     assert night_draft.draft_path(tmp_path / "pawnshop_sample.db") == tmp_path / "pawnshop_sample_night_draft.json"
+
+
+# ------------------------------------------------- a very large amount (spec 6.4)
+
+
+def type_large(night, amount="109200000"):
+    night.name_input.setText("U Kyaw Min")
+    night.address_input.setText("12 Bogyoke Road")
+    night.amount_input.setText("")
+    QTest.keyClicks(night.amount_input, amount)
+    night.description_input.setText("Gold chain 8 pè")
+
+
+def test_a_very_large_amount_is_checked_before_the_line_is_added(shop):
+    night = open_night_entry(shop)
+    type_large(night)
+    QTest.keyClick(night.description_input, Qt.Key.Key_Return)
+    shop.settle()
+    assert night.entries == []  # not yet
+    assert night.large_check.isVisible()
+    assert night.large_check.question.text() == "This amount is very large: 109,200,000 Ks. Is it right?"
+    assert night.large_check.yes_button.text() == "Yes, add it" and night.large_check.no_button.text() == "No, change it"
+    assert night.form_card.isAncestorOf(night.large_check)  # in the form, not a pop-up
+    assert shop.window.focusWidget() is night.large_check.no_button  # Enter twice can't add it by mistake
+    night.large_check.yes_button.click()
+    shop.settle()
+    assert [(e.item_code, e.original_amount) for e in night.entries] == [("W-1", 109_200_000)]
+    assert not night.large_check.isVisible()
+    assert shop.window.focusWidget() is night.name_input
+
+
+def test_no_goes_back_to_the_amount_box(shop):
+    night = open_night_entry(shop)
+    type_large(night)
+    night.add()
+    shop.settle()
+    QTest.keyClick(night.large_check.no_button, Qt.Key.Key_Return)  # Enter on the chosen button: No
+    shop.settle()
+    assert night.entries == []
+    assert not night.large_check.isVisible()
+    assert shop.window.focusWidget() is night.amount_input
+    assert night.amount_input.selectedText() == "109,200,000"  # to type over
+    QTest.keyClicks(night.amount_input, "10920000")
+    night.add()
+    shop.settle()
+    assert [e.original_amount for e in night.entries] == [10_920_000]  # under the limit: no question
+
+
+def test_the_limit_itself_and_below_are_not_asked(shop):
+    night = open_night_entry(shop)
+    type_large(night, "20000000")
+    night.add()
+    shop.settle()
+    assert not night.large_check.isVisible() and len(night.entries) == 1
+
+
+def test_changing_the_amount_closes_the_question(shop):
+    night = open_night_entry(shop)
+    type_large(night)
+    night.add()
+    QTest.keyClicks(night.amount_input, "5")
+    shop.settle()
+    assert not night.large_check.isVisible() and night.entries == []
+    type_large(night)
+    night.add()
+    night.clear_button.click()
+    shop.settle()
+    assert not night.large_check.isVisible()
+
+
+def test_editing_a_line_asks_only_when_its_amount_became_large(shop):
+    night = open_night_entry(shop)
+    type_large(night)
+    night.add()
+    night.large_check.yes_button.click()
+    night.edit(0)
+    night.name_input.setText("U Kyaw Min Oo")  # the amount was checked already
+    night.add_button.click()
+    shop.settle()
+    assert not night.large_check.isVisible() and night.entries[0].customer_name == "U Kyaw Min Oo"
+
+    type_loan(night, name="Daw Su Su")  # 500,000
+    night.edit(1)
+    night.amount_input.setText("")
+    QTest.keyClicks(night.amount_input, "50000000")
+    night.add_button.click()
+    shop.settle()
+    assert night.large_check.isVisible() and night.entries[1].original_amount == 500_000
+    night.large_check.yes_button.click()
+    assert night.entries[1].original_amount == 50_000_000
+
+
+def test_the_limit_comes_from_admin(shop):
+    shop.store.set_large_amount(5_000_000, "Lower for the test")
+    night = open_night_entry(shop)
+    type_large(night, "6000000")
+    night.add()
+    shop.settle()
+    assert night.large_check.isVisible()
+    assert "over 5,000,000 Ks" in night.large_check.detail.text()
+
+
+def test_the_question_still_fits_at_1366x768(shop):
+    shop.window.resize(1366, 690)
+    night = open_night_entry(shop)
+    type_large(night)
+    night.add()
+    shop.settle()
+    for widget in (night.large_check.question, night.large_check.yes_button, night.large_check.no_button):
+        assert fully_visible(shop.window, widget)

@@ -2,9 +2,11 @@
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Excel export (spec 6.5): the day's report and the full loan list, in one file.
 
-Sheet 1, "Day report": the summary, every payment of the day with a totals row,
-the new loans, and the two forfeit lists. Set up to print on one page width.
-Sheet 2, "All loans": every loan, with filters on the heading row.
+"Counter report": the day summary, the Counter's figures, and every payment of the
+day with a totals row. "Entry report": the day summary, the new loans' figures, and
+the loans with that pawn date, by item number, with a totals row. "Forfeits": the two
+forfeit lists. Each is set up to print on one page width. "All loans": every loan,
+with filters on the heading row.
 Also History's day or search (write_history), and its Table view (write_records).
 
 Amounts and dates are real Excel numbers and dates (not text), so they can be
@@ -30,7 +32,7 @@ from pawnshop import calc
 from pawnshop.history import Event, EventKind
 from pawnshop.records import Record, RecordList
 from pawnshop.reports import DayReport
-from pawnshop.repo import Loan, Payment, Status, Transaction, TxType
+from pawnshop.repo import ItemType, Loan, Payment, Status, Transaction, TxType
 from pawnshop.ui import strings as s
 
 MONEY = "#,##0"
@@ -53,7 +55,9 @@ def write_report(path: Path, report: DayReport, loans: Sequence[Loan], *, sample
     place, so a failed save never leaves half a file (and an open file in Excel
     on Windows gives a PermissionError instead of being overwritten)."""
     book = Workbook()
-    _day_sheet(_Sheet(book.active, s.XL_REPORT_SHEET), report, sample, now)
+    _counter_sheet(_Sheet(book.active, s.XL_COUNTER_SHEET), report, sample, now)
+    _entry_sheet(_Sheet(book.create_sheet(s.XL_ENTRY_SHEET), s.XL_ENTRY_SHEET), report, sample, now)
+    _forfeits_sheet(_Sheet(book.create_sheet(s.XL_FORFEITS_SHEET), s.XL_FORFEITS_SHEET), report, sample, now)
     _loans_sheet(_Sheet(book.create_sheet(s.XL_LOANS_SHEET), s.XL_LOANS_SHEET), loans, report.today)
     _save(book, path)
 
@@ -182,23 +186,42 @@ def _months(months: Decimal | None) -> tuple[Decimal | None, str]:
 # ------------------------------------------------------------ day report
 
 
-def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> None:
-    out.line([s.XL_TITLE.format(date=s.long_date(report.day))], font=TITLE, fit=0)
+def _report_top(out: _Sheet, report: DayReport, sample: bool, now: datetime, summary: bool = True) -> None:
+    """Each report sheet starts the same: its title and day, and the day summary, so it
+    can be printed on its own."""
+    out.line([s.XL_TITLE.format(report=out.sheet.title, date=s.long_date(report.day))], font=TITLE, fit=0)
     if sample:
         out.line([s.XL_SAMPLE], font=WARNING, fit=0)
     out.line([s.XL_EXPORTED.format(when=f"{calc.format_date(now.date())} {now:%H:%M}")], font=GREY, fit=0)
     out.line([s.app_only_note(report.go_live)], font=GREY, fit=0)
     out.gap()
+    if not summary:
+        return
+    out.line([s.DAY_SUMMARY], font=HEADING, fit=0)
+    # The notes in the third column may run on into the empty cells beside them.
+    out.line([s.MONEY_IN, report.money_in, s.MONEY_IN_DETAIL], fit=2)
+    out.line([s.MONEY_LENT, report.money_lent, s.new_loans_detail(len(report.new_loans))], fit=2)
+    out.line([s.NET_FOR_DAY, report.net, s.net_detail(report.net)], font=BOLD, formats={1: SIGNED}, fit=2)
+    out.gap()
 
+
+def _print_setup(out: _Sheet) -> None:
+    out.finish()
+    setup = out.sheet.page_setup
+    setup.orientation = "landscape"
+    setup.fitToWidth, setup.fitToHeight = 1, 0
+    out.sheet.sheet_properties.pageSetUpPr.fitToPage = True
+
+
+def _counter_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> None:
+    _report_top(out, report, sample, now)
     totals = report.totals
     out.line([s.XL_SUMMARY], font=HEADING, fit=0)
-    # The notes in the third column may run on into the empty cells beside them.
     out.line([s.TILE_INTEREST, totals.interest, s.interest_detail(totals.count, totals.rounding)], fit=2)
     out.line([s.XL_NET_ROUNDING, totals.rounding], formats={1: _signed_format(totals.rounding)}, fit=2)
     loan_detail = s.loan_detail(report.count(TxType.REDEEM), report.count(TxType.PARTIAL))
     out.line([s.TILE_LOAN, totals.loan_paid, loan_detail], fit=2)
     out.line([s.TILE_TOTAL, totals.total, s.TILE_TOTAL_DETAIL], fit=2)
-    out.line([s.TILE_NEW_LOANS, report.new_loans_total, s.new_loans_detail(len(report.new_loans))], fit=2)
     out.gap()
 
     out.line([s.XL_PAYMENTS], font=HEADING, fit=0)
@@ -213,16 +236,42 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
         )
     else:
         out.line([s.NO_PAYMENTS], font=GREY)
+    _credit(out)
+    _print_setup(out)
+
+
+def _entry_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> None:
+    _report_top(out, report, sample, now)
+    out.line([s.XL_SUMMARY], font=HEADING, fit=0)
+    out.line([s.TILE_NEW_LOAN_COUNT, len(report.new_loans)], formats={1: "0"}, fit=2)
+    out.line([s.TILE_MONEY_LENT, report.money_lent], fit=2)
+    for item_type in ItemType:
+        out.line([s.ITEM_TYPE_NAMES[item_type], report.count_of_type(item_type)], formats={1: "0"}, fit=2)
+    out.line([s.TILE_SPECIAL, report.special_count], formats={1: "0"}, fit=2)
     out.gap()
 
-    out.line([s.XL_NEW_LOANS], font=HEADING, fit=0)
-    out.heading_row(s.XL_NEW_LOAN_COLUMNS)
-    for loan in report.new_loans:
-        out.line([s.item_label(loan), loan.customer_name, loan.address, loan.description, loan.original_amount])
-    if not report.new_loans:
-        out.line([s.XL_NOTHING], font=GREY)
-    out.gap()
+    out.line([s.ENTRY_REPORT], font=HEADING, fit=0)
+    out.heading_row(s.XL_ENTRY_COLUMNS)
+    for loan in report.new_loans:  # by item number
+        rate, rate_format = _rate(loan.current_rate)
+        out.line(
+            [s.item_label(loan), loan.customer_name, loan.address, loan.original_amount, rate,
+             s.XL_YES if loan.special_rate else None, loan.description],
+            formats={4: rate_format},
+        )
+    if report.new_loans:
+        out.line(
+            [s.XL_LOANS_TOTAL.format(loans=s.loans_count(len(report.new_loans))), None, None, report.money_lent],
+            font=BOLD, border=TOTAL_BORDER,
+        )
+    else:
+        out.line([s.NO_ENTRIES], font=GREY)
+    _credit(out)
+    _print_setup(out)
 
+
+def _forfeits_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> None:
+    _report_top(out, report, sample, now, summary=False)
     out.line([s.FORFEIT_SOON_TITLE], font=HEADING, fit=0)
     out.line([s.FORFEIT_FROM_TODAY.format(today=calc.format_date(report.today))], font=GREY, fit=0)
     out.heading_row(s.XL_FORFEIT_SOON_COLUMNS)
@@ -243,12 +292,7 @@ def _day_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> N
     if not report.past_forfeit:
         out.line([s.XL_NOTHING], font=GREY)
     _credit(out)
-
-    out.finish()
-    setup = out.sheet.page_setup
-    setup.orientation = "landscape"
-    setup.fitToWidth, setup.fitToHeight = 1, 0
-    out.sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    _print_setup(out)
 
 
 def _payment_line(out: _Sheet, payment: Payment) -> None:

@@ -427,7 +427,24 @@ TILE_INTEREST = "Interest collected"
 TILE_LOAN = "Loan money returned"
 TILE_TOTAL = "Total collected"
 TILE_TOTAL_DETAIL = "Interest + loan money"
-TILE_NEW_LOANS = "New loans entered"
+DAY_SUMMARY = "Day summary"
+MONEY_IN = "Money in"
+MONEY_IN_DETAIL = "Total collected at the Counter"
+MONEY_LENT = "Money lent"
+NET_FOR_DAY = "Net for the day"
+COUNTER_REPORT = "Counter report"
+ENTRY_REPORT = "Entry report"
+FORFEITS_SECTION = "Forfeits"
+TILE_NEW_LOAN_COUNT = "New loans"
+TILE_NEW_LOAN_COUNT_DETAIL = "With this pawn date"
+TILE_MONEY_LENT = "Money lent"
+TILE_ITEM_TYPES = "Item types"
+TILE_SPECIAL = "Special rate"
+ENTRIES_TODAY = "Loans pawned today"
+ENTRIES_ON = "Loans pawned on {date}"
+ENTRY_COLUMNS = ("Item number", "Customer", "Amount", "Rate", "Description")
+NO_ENTRIES = "No loans with this pawn date."
+NO_ENTRIES_OF_TYPE = "No {type} loans with this pawn date."
 PAYMENTS_TODAY = "Payments today"
 PAYMENTS_ON = "Payments on {date}"
 FILTER_LABELS = {None: "All", TxType.REDEEM: "Redeem", TxType.RENEW: "Renew", TxType.PARTIAL: "Partial"}
@@ -492,8 +509,35 @@ def loan_detail(redeemed: int, partial: int) -> str:
 
 
 def new_loans_detail(n: int) -> str:
-    """3 loans from night entry"""
-    return f"{loans_count(n)} from night entry" if n else "No new loans on this day"
+    """Money lent: 3 new loans"""
+    return f"{n} new {'loan' if n == 1 else 'loans'}" if n else "No new loans on this day"
+
+
+def signed_amount(amount: int) -> str:
+    """+1,065,500 / −2,284,500 (a minus sign, not a hyphen) / 0"""
+    if amount > 0:
+        return f"+{calc.format_ks(amount)}"
+    if amount < 0:
+        return f"−{calc.format_ks(-amount)}"
+    return "0"
+
+
+def net_detail(net: int) -> str:
+    if net > 0:
+        return "More came in than was lent"
+    if net < 0:
+        return "More was lent than came in"
+    return "As much came in as was lent"
+
+
+def special_detail(n: int) -> str:
+    """Of the new loans"""
+    return "Of the new loans" if n else "No new loan has it"
+
+
+def entry_rate(rate: Decimal, special: bool) -> str:
+    """3% / Special 2.5%"""
+    return CHIP_SPECIAL.format(rate=calc.format_rate(rate)) if special else calc.format_rate(rate)
 
 
 def forfeit_soon_detail(amount: int, forfeit: date, forfeitable_from: date) -> str:
@@ -521,22 +565,23 @@ def days_past(days: int) -> str:
 
 # ------------------------------------------------------------ Excel file
 
-XL_REPORT_SHEET = "Day report"
+XL_COUNTER_SHEET = "Counter report"
+XL_ENTRY_SHEET = "Entry report"
+XL_FORFEITS_SHEET = "Forfeits"
 XL_LOANS_SHEET = "All loans"
-XL_TITLE = "Pawn shop report · {date}"
+XL_TITLE = "{report} · {date}"
 XL_SAMPLE = "SAMPLE DATA, not the shop's real loans"
 XL_EXPORTED = "Exported {when}"
 XL_SUMMARY = "Summary"
 XL_NET_ROUNDING = "Net rounding"
-XL_NEW_LOANS_COUNT = "Number of new loans"
+XL_ENTRY_COLUMNS = ("Item number", "Customer", "Address", "Amount", "Rate", "Special rate", "Description")
+XL_LOANS_TOTAL = "Total · {loans}"
 XL_PAYMENTS = "Payments"
 XL_PAYMENT_COLUMNS = (
     "Type", "Customer", "Item code", "Exact interest", "Interest", "Rounding", "Loan paid", "Total",
     "Months paid", "Rate", "New amount", "New date on the receipt",
 )
 XL_TOTAL = "Total"
-XL_NEW_LOANS = "New loans entered"
-XL_NEW_LOAN_COLUMNS = ("Item code", "Name", "Address", "Description", "Amount")
 XL_FORFEIT_SOON_COLUMNS = (
     "Name", "Item code", "Current amount", "Counting from", "1-year date", "Can be forfeited from", "Days left",
 )
@@ -590,6 +635,7 @@ ADMIN_SECTIONS = {
     "numbers": ("Item numbers", "Yearly letters, next number"),
     "password": ("Password", "Change it"),
     "backup": ("Backup", "Save or restore records"),
+    "large": ("Large amounts", "Night entry asks"),
     "shop": ("Shop name", "Shown in About"),
     "screens": ("Screens", "Boss and customer"),
     "log": ("Change log", "Every admin change"),
@@ -647,7 +693,6 @@ PAST_DATE = "Past date"
 NOTHING_TO_FORFEIT = "Nothing is past its 1-year date."
 TICK_ITEMS = "Tick the items to forfeit"
 FORFEIT_REASON = "Past the 1-year date"
-GO_BACK = "Go back"
 YES_FORFEIT = "Yes, mark them"
 
 RATES_TITLE = "Rates"
@@ -795,6 +840,7 @@ LOG_WHAT = {
     "shop_name": "Shop name",
     "year_letter": "Yearly letter",
     "next_item_number": "Next item number",
+    "large_amount": "Large amount check",
     "special_rate": "Special rate",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
@@ -836,7 +882,7 @@ def moment_text(moment: datetime) -> str:
 
 # How the change log shows a field's value (Admin's Change log and History).
 DATE_FIELDS = {"pawn_date", "current_start_date", "forfeit_from_date", "done_date", "go_live_date"}
-AMOUNT_FIELDS = {"original_amount", "current_amount", "rate_threshold"}
+AMOUNT_FIELDS = {"original_amount", "current_amount", "rate_threshold", "large_amount"}
 RATE_FIELDS = {"current_rate", "rate_low", "rate_high"}
 
 
@@ -1083,6 +1129,21 @@ LICENSED_TO = "Licensed to: {shop}"
 NO_SHOP_NAME = "not set yet (Admin → Shop name)"
 CLOSE = "Close"
 XL_CREDIT = f"Made with {about.APP_NAME} {about.VERSION} by {about.AUTHOR} · {about.COPYRIGHT}"
+LARGE_TITLE = "Large amounts"
+LARGE_HINT = (
+    "Night entry asks “Is it right?” before adding a loan above this amount, so a typing slip "
+    "(an extra 0) is caught before it is written on the item."
+)
+LARGE_FIELD = "Ask for amounts over"
+LARGE_SAVE = "Save"
+LARGE_NOT_AMOUNT = "Type an amount, e.g. 20,000,000."
+LARGE_SAVED = "Saved. It is in the change log."
+LARGE_REASON = "Set in Admin"
+LARGE_QUESTION = "This amount is very large: {amount} Ks. Is it right?"
+LARGE_DETAIL = "The app asks for amounts over {limit} Ks (Admin → Large amounts)."
+LARGE_YES = "Yes, add it"
+LARGE_NO = "No, change it"
+
 SCREENS_TITLE = "Screens"
 SCREENS_HINT = (
     "Which screen shows the Boss screen and which shows the Customer screen. The Counter stays on the main "

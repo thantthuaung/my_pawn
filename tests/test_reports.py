@@ -11,11 +11,12 @@ import pytest
 from openpyxl import load_workbook
 from PySide6.QtWidgets import QFileDialog
 
-from helpers import TODAY, Shop, visible_texts
+from helpers import TODAY, Shop, fully_visible, visible_texts
 from pawnshop import export
 from pawnshop.reports import day_report, totals
-from pawnshop.repo import TxType
+from pawnshop.repo import ItemType, NewLoan, TxType
 from pawnshop.ui import strings as s
+from pawnshop.ui.main_window import MIN_HEIGHT
 
 
 def mockup_day(shop):
@@ -29,9 +30,11 @@ def mockup_day(shop):
     repo.renew(myint.id, today=TODAY, months_paid=1, expected_total=6_000)
     repo.partial_payment(aung.id, today=TODAY, principal_paid=400_000, expected_total=422_500)
     repo.redeem(thida.id, today=TODAY, expected_total=154_500)
-    shop.add_loan(TODAY, 150_000, code="A-31", name="Daw Su Su")
-    shop.add_loan(TODAY, 800_000, code="B-15", name="U Thein Naing")
-    shop.add_loan(TODAY, 2_400_000, code="C-08", name="ဒေါ်နီနီဝင်း")
+    repo.add_loans([
+        NewLoan(TODAY, "A-31", "Daw Su Su", "No. 12, Bogyoke Road", 150_000, "Gold ring", ItemType.SMALL_BOX),
+        NewLoan(TODAY, "B-15", "U Thein Naing", "No. 12, Bogyoke Road", 800_000, "Gold chain", ItemType.NORMAL, True),
+        NewLoan(TODAY, "C-08", "ဒေါ်နီနီဝင်း", "No. 12, Bogyoke Road", 2_400_000, "Gold bangles"),
+    ])
     shop.add_loan(date(2025, 11, 2), 250_000, code="A-05", name="Daw Khin Mar")
     shop.add_loan(date(2025, 11, 15), 700_000, code="C-11", name="U Soe Win")
     shop.add_loan(date(2025, 10, 3), 120_000, code="K-07", name="Ko Min Thu")
@@ -62,6 +65,13 @@ def test_the_days_figures(shop):
     assert (report.count(TxType.REDEEM), report.count(TxType.RENEW), report.count(TxType.PARTIAL)) == (2, 1, 1)
     assert [p.item_code for p in report.of_type(TxType.REDEEM)] == ["B-14", "B-02"]
     assert report.new_loans_total == 3_350_000 and len(report.new_loans) == 3
+    # The day summary: money in − money lent = net.
+    assert (report.money_in, report.money_lent, report.net) == (1_065_500, 3_350_000, -2_284_500)
+    # The Entry report: by number (8, 15, 31), not by the letter.
+    assert [loan.item_code for loan in report.new_loans] == ["C-08", "B-15", "A-31"]
+    assert [report.count_of_type(t) for t in ItemType] == [2, 1, 0]
+    assert report.special_count == 1
+    assert [loan.item_code for loan in report.entries(ItemType.SMALL_BOX)] == ["A-31"]
     assert [loan.item_code for loan in report.forfeit_soon] == ["A-05", "C-11"]
     assert [loan.item_code for loan in report.past_forfeit] == ["K-07", "A-14"]
 
@@ -103,7 +113,7 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
     assert reports.interest_tile.text() == "60,500 Ks · From 4 payments · rounding −130 Ks"
     assert reports.loan_tile.text() == "1,005,000 Ks · 2 redeemed, 1 partial payment"
     assert reports.total_tile.text() == "1,065,500 Ks · Interest + loan money"
-    assert reports.new_loans_tile.text() == "3,350,000 Ks · 3 loans from night entry"
+    assert not hasattr(reports, "new_loans_tile")  # the Entry report has the new loans now
     assert reports.payments_title.text() == "Payments today"
     assert [b.text() for b in reports.filters.buttons.values()] == [
         "All (4)", "Redeem (2)", "Renew (1)", "Partial (1)"
@@ -123,6 +133,124 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
     assert "Ko Min Thu · K-07 · Normal" in past and "18 days past" in past and "2 days past" in past
     assert "120,000 Ks · 1-year date was 3 Oct 2026" in past
     assert not reports.forfeit_note.isVisible()
+
+
+def test_the_day_summary_is_money_in_minus_money_lent(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    assert reports.money_in_tile.text() == "1,065,500 Ks · Total collected at the Counter"
+    assert reports.money_lent_tile.text() == "3,350,000 Ks · 3 new loans"
+    assert reports.net_tile.text() == "−2,284,500 Ks · More was lent than came in"
+    shown = visible_texts(reports)
+    assert "−" in shown and "=" in shown  # Money in − Money lent = Net for the day
+
+
+def test_net_above_zero_and_a_day_with_nothing(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    reports.set_day(TODAY - timedelta(days=1))
+    assert reports.net_tile.text() == "0 Ks · As much came in as was lent"
+    shop.add_loan(date(2026, 9, 21), 1_000_000, code="Q-1", name="U Mya")
+    loan = shop.repo.all_loans()[-1]
+    shop.repo.redeem(loan.id, today=TODAY - timedelta(days=1), expected_total=1_030_000)
+    reports.refresh()
+    assert reports.net_tile.text() == "+1,030,000 Ks · More came in than was lent"
+
+
+def test_the_page_goes_summary_counter_entry_forfeits(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    content = reports.scroll.widget()
+    titles = [w for w in content.findChildren(type(reports.date_text)) if w.property("role") == "sectionTitle"]
+    titles.sort(key=lambda w: w.mapTo(content, w.rect().topLeft()).y())
+    assert [w.text() for w in titles] == ["Day summary", "Counter report", "Entry report", "Forfeits"]
+
+    def top(widget):
+        return widget.mapTo(content, widget.rect().topLeft()).y()
+
+    assert top(reports.net_tile) < top(reports.total_tile) < top(reports.table) < top(reports.special_tile)
+    assert top(reports.entry_table) < top(reports.soon_card)
+
+
+def test_the_counter_report_has_three_tiles(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    tiles = [reports.interest_tile, reports.loan_tile, reports.total_tile]
+    assert {tile.parentWidget() for tile in tiles} == {reports.interest_tile.parentWidget()}
+    assert len({tile.y() for tile in tiles}) == 1  # one row
+    assert "New loans entered" not in visible_texts(reports)
+
+
+def entry_rows(reports):
+    return [reports.entry_table.texts(index) for index in range(len(reports.entry_table.rows))]
+
+
+def test_the_entry_report(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    assert reports.entry_count_tile.text() == "3 · With this pawn date"
+    assert reports.lent_tile.text() == "3,350,000 Ks · 3 new loans"
+    assert reports.types_tile.text() == "Normal 2 · Small box 1 · Package 0"
+    assert reports.special_tile.text() == "1 · Of the new loans"
+    assert reports.entries_title.text() == "Loans pawned today"
+    assert entry_rows(reports) == [
+        ["C-08 · Normal", "ဒေါ်နီနီဝင်း", "2,400,000", "2.5%", "Gold bangles"],
+        ["B-15 · Normal", "U Thein Naing", "800,000", "Special 2.5%", "Gold chain"],
+        ["A-31 · Small box", "Daw Su Su", "150,000", "3%", "Gold ring"],
+        ["3 loans", "", "3,350,000", "", ""],
+    ]
+    assert [b.text() for b in reports.entry_filters.buttons.values()] == [
+        "All (3)", "Normal (2)", "Small box (1)", "Package (0)",
+    ]
+
+
+def test_the_entry_filters_show_one_type_with_its_own_totals(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    reports.entry_filters.buttons[ItemType.NORMAL].click()
+    shop.settle()
+    assert entry_rows(reports)[-1] == ["2 loans", "", "3,200,000", "", ""]
+    reports.entry_filters.buttons[ItemType.PACKAGE].click()
+    shop.settle()
+    assert not reports.entry_table.isVisible()
+    assert reports.entries_empty.isVisible() and reports.entries_empty.text() == "No package loans with this pawn date."
+    reports.entry_filters.buttons[None].click()
+    shop.settle()
+    assert len(entry_rows(reports)) == 4
+
+
+def test_the_entry_report_goes_by_the_loans_pawn_date(shop):
+    """A pawn date corrected in Admin moves the loan to the day it was really pawned."""
+    mockup_day(shop)
+    [loan] = [loan for loan in shop.repo.all_loans() if loan.item_code == "A-31"]
+    shop.repo.update_loan(loan.id, {"pawn_date": TODAY - timedelta(days=1)}, "Typed the wrong day")
+    assert [l.item_code for l in day_report(shop.repo, TODAY, TODAY).new_loans] == ["C-08", "B-15"]
+    assert [l.item_code for l in day_report(shop.repo, TODAY - timedelta(days=1), TODAY).new_loans] == ["A-31"]
+
+
+@pytest.mark.parametrize("height", [728, MIN_HEIGHT])
+def test_it_fits_well_at_1366x768(shop, height):
+    """Nothing scrolls sideways, is cut off or squashed. Up and down, the page scrolls."""
+    mockup_day(shop)
+    shop.window.resize(1366, height)
+    reports = open_reports(shop)
+    shop.settle()
+    content, viewport = reports.scroll.widget(), reports.scroll.viewport()
+    assert content.width() <= viewport.width()
+    tiles = [
+        reports.money_in_tile, reports.money_lent_tile, reports.net_tile, reports.interest_tile, reports.loan_tile,
+        reports.total_tile, reports.entry_count_tile, reports.lent_tile, reports.types_tile, reports.special_tile,
+    ]
+    for tile in tiles:
+        assert tile.width() >= tile.minimumSizeHint().width(), tile.text()
+        assert tile.mapTo(content, tile.rect().topRight()).x() <= content.width()
+    for row in (reports.filters, reports.entry_filters):
+        for widget in row.buttons.values():
+            assert widget.width() >= widget.sizeHint().width(), widget.text()
+    for table in (reports.table, reports.entry_table):
+        assert table.mapTo(content, table.rect().topRight()).x() <= content.width()
+    assert fully_visible(shop.window, reports.net_tile)  # the day's net, without scrolling
+    assert fully_visible(shop.window, reports.export_button)
 
 
 def test_a_loan_due_today_can_be_forfeited_tomorrow(shop):
@@ -218,7 +346,7 @@ def test_export_to_excel(shop, tmp_path, monkeypatch):
     assert reports.notice.isVisible()
     assert reports.notice.title.text() == "Exported to Excel"
     assert str(saved) in reports.notice.body.text() and "Open it" in reports.notice.body.text()
-    assert load_workbook(saved).sheetnames == ["Day report", "All loans"]
+    assert load_workbook(saved).sheetnames == ["Counter report", "Entry report", "Forfeits", "All loans"]
 
 
 def test_the_export_folder_is_remembered_after_the_app_closes(shop, tmp_path, monkeypatch):
@@ -285,17 +413,26 @@ def find_row(sheet, first):
     return next(row for row in sheet.iter_rows() if row[0].value == first)
 
 
-def test_excel_day_report(shop, tmp_path):
+def day_summary_of(sheet):
+    """The three lines under the Day summary heading."""
+    rows = rows_of(sheet)
+    start = next(index for index, row in enumerate(rows) if row[0] == s.DAY_SUMMARY) + 1
+    return [(row[0], row[1]) for row in rows[start:start + 3]]
+
+
+def test_excel_counter_report(shop, tmp_path):
     mockup_day(shop)
     book, path = write(shop, tmp_path)
-    sheet = book["Day report"]
-    assert sheet["A1"].value == "Pawn shop report · Wednesday, 21 October 2026"
+    sheet = book["Counter report"]
+    assert sheet["A1"].value == "Counter report · Wednesday, 21 October 2026"
     assert sheet["A2"].value == "Exported 21 Oct 2026 21:30"
+    assert day_summary_of(sheet) == [("Money in", 1_065_500), ("Money lent", 3_350_000), ("Net for the day", -2_284_500)]
+    assert find_row(sheet, "Net for the day")[1].number_format == '+#,##0;"−"#,##0;"–"'
     interest = find_row(sheet, "Interest collected")
     assert interest[1].value == 60_500 and interest[1].number_format == "#,##0"
     assert find_row(sheet, "Net rounding")[1].value == -130
     assert find_row(sheet, "Total collected")[1].value == 1_065_500
-    assert find_row(sheet, "New loans entered")[1].value == 3_350_000
+    assert not [row for row in sheet.iter_rows() if row[0].value == "New loans entered"]
 
     redeem = find_row(sheet, "Redeem")  # U Kyaw Min, the first payment
     assert [c.value for c in redeem[:8]] == ["Redeem", "U Kyaw Min", "B-14 · Normal", 27_300, 27_500, 200, 455_000, 482_500]
@@ -306,14 +443,43 @@ def test_excel_day_report(shop, tmp_path):
     total = find_row(sheet, "Total · 4 payments")
     assert [c.value for c in total[4:8]] == [60_500, -130, 1_005_000, 1_065_500]
 
-    names = [row[1] for row in rows_of(sheet)]
-    assert "ဒေါ်နီနီဝင်း" in names  # Burmese, as typed
+    assert sheet.page_setup.orientation == "landscape"
+    assert not list(tmp_path.glob("*.part"))  # nothing half written left behind
+
+
+def test_excel_entry_report(shop, tmp_path):
+    mockup_day(shop)
+    book, _ = write(shop, tmp_path)
+    sheet = book["Entry report"]
+    assert sheet["A1"].value == "Entry report · Wednesday, 21 October 2026"
+    assert day_summary_of(sheet) == [("Money in", 1_065_500), ("Money lent", 3_350_000), ("Net for the day", -2_284_500)]
+    assert find_row(sheet, "New loans")[1].value == 3
+    assert [find_row(sheet, name)[1].value for name in ("Normal", "Small box", "Package", "Special rate")] == [2, 1, 0, 1]
+    rows = rows_of(sheet)
+    heading = next(index for index, row in enumerate(rows) if row[0] == "Item number")
+    assert rows[heading][:len(s.XL_ENTRY_COLUMNS)] == list(s.XL_ENTRY_COLUMNS)
+    loans = rows[heading + 1:heading + 4]
+    assert [row[0] for row in loans] == ["C-08 · Normal", "B-15 · Normal", "A-31 · Small box"]  # by number
+    assert loans[0][1] == "ဒေါ်နီနီဝင်း"  # Burmese, as typed
+    assert [row[3] for row in loans] == [2_400_000, 800_000, 150_000]
+    assert [row[5] for row in loans] == [None, "Yes", None]  # the special rate
+    special = find_row(sheet, "B-15 · Normal")
+    assert special[4].value == pytest.approx(0.025) and special[4].number_format == "0.0%"
+    total = find_row(sheet, "Total · 3 loans")
+    assert total[3].value == 3_350_000
+    assert rows_of(sheet)[-1][0] == s.XL_CREDIT
+
+
+def test_excel_forfeits(shop, tmp_path):
+    mockup_day(shop)
+    book, _ = write(shop, tmp_path)
+    sheet = book["Forfeits"]
+    assert sheet["A1"].value == "Forfeits · Wednesday, 21 October 2026"
     khin_mar = find_row(sheet, "Daw Khin Mar")
     assert khin_mar[4].value == datetime(2026, 11, 2)  # the 1-year date
     assert (khin_mar[5].value, khin_mar[6].value) == (datetime(2026, 11, 3), 13)  # can be forfeited from, days left
     assert find_row(sheet, "Ko Min Thu")[5].value == 18  # days past
     assert sheet.page_setup.orientation == "landscape"
-    assert not list(tmp_path.glob("*.part"))  # nothing half written left behind
 
 
 def test_excel_all_loans(shop, tmp_path):
@@ -338,6 +504,7 @@ def test_excel_all_loans(shop, tmp_path):
 
 def test_excel_from_the_sample_database_says_so(shop, tmp_path):
     book, _ = write(shop, tmp_path, sample=True)
-    sheet = book["Day report"]
-    assert sheet["A2"].value == "SAMPLE DATA, not the shop's real loans"
-    assert find_row(sheet, "No payments on this day.") is not None
+    for name in ("Counter report", "Entry report", "Forfeits"):
+        assert book[name]["A2"].value == "SAMPLE DATA, not the shop's real loans"
+    assert find_row(book["Counter report"], "No payments on this day.") is not None
+    assert find_row(book["Entry report"], "No loans with this pawn date.") is not None

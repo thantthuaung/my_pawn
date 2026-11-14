@@ -27,6 +27,8 @@ SAMPLE_MARKER = "sample_data"  # setting that marks a sample (test) database
 GO_LIVE = "go_live_date"  # the first day the shop used the app (spec 10.6)
 SHOP_NAME = "shop_name"  # who this copy is licensed to (About)
 SPECIAL_RATE = "special_rate"  # the change log's name for the boss's switch (spec 3.13)
+LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
+DEFAULT_LARGE_AMOUNT = 20_000_000
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP,
@@ -1090,6 +1092,22 @@ class Repo:
             changed = [self._put_setting_logged(k, v, reason) for k, v in values.items()]
         return sum(changed)
 
+    def large_amount(self) -> int:
+        """Night entry asks before adding a loan above this (spec 6.4)."""
+        value = self.get_setting(LARGE_AMOUNT)
+        return int(value) if value else DEFAULT_LARGE_AMOUNT
+
+    def set_large_amount(self, amount: int, reason: str) -> bool:
+        """Admin → Large amounts, logged. False if it did not change."""
+        value = str(_kyat(LARGE_AMOUNT, amount))
+        with transaction(self.conn):
+            old = self.get_setting(LARGE_AMOUNT) or str(DEFAULT_LARGE_AMOUNT)
+            if old == value:
+                return False
+            self._put_setting(LARGE_AMOUNT, value)
+            self._audit(None, LARGE_AMOUNT, old, value, reason)
+        return True
+
     def partial_resets_forfeit(self) -> bool:
         return self.get_setting("partial_resets_forfeit") == "1"
 
@@ -1144,6 +1162,10 @@ class Repo:
             " WHERE type = 'pawn' AND business_date = ?)",
             (day.isoformat(),),
         )
+
+    def loans_with_pawn_date(self, day: date) -> list[Loan]:
+        """Reports' Entry report: the loans pawned on `day`."""
+        return self._loans("loans.pawn_date = ?", (day.isoformat(),))
 
     def loans_past_forfeit(self, today: date) -> list[Loan]:
         """Active loans past their forfeit date, so they can be forfeited (spec 10.5)."""

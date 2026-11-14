@@ -67,8 +67,12 @@ venv\Scripts\python scripts\time_lists.py
   keyboard stays on the Counter. Renew W-6 for 1 month: its receipt shows on
   the Boss screen at once, Burmese name included. F11 there switches full
   screen off and on.
+- [ ] **Reports:** the day summary, then the Counter report, the Entry report (today's
+  new loans by item number) and the forfeit lists, with nothing cut off at the
+  shop PC's screen size.
 - [ ] **Excel export:** Reports → **Export to Excel** → **Open it**. It opens in
-  Excel, and W-6's renewal is there with its Burmese name. Do the same in History,
+  Excel with the sheets Counter report, Entry report, Forfeits and All loans, and
+  W-6's renewal is there with its Burmese name. Do the same in History,
   and in History → **Table** → Payments.
 - [ ] **About:** the ⓘ button shows the crystal A and "Licensed to: Sample Pawn Shop". Right-click
   `C:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
@@ -78,6 +82,8 @@ venv\Scripts\python scripts\time_lists.py
   above the form says to write its number, with "Small box" and the customer's name,
   and the line is highlighted in the list. Add another, then click the first line, change the name
   and press **Save line**: it keeps its number. Only the last line has an ×.
+- [ ] **Large amount:** in Night entry, type an amount of 109,200,000. It asks "Is it
+  right?" with the cursor on **No**: Enter goes back to the amount box.
 - [ ] **Money to count:** on the Counter, choose a loan: its item code shows big at
   once. Press **Send to count**: the Counter clears, and a **Count 1** card shows at
   the top. Search for the same loan: it says "Waiting to be counted: Count 1", with

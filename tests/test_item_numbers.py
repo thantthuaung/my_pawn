@@ -418,8 +418,8 @@ def test_reports_and_excel_show_the_type(shop, tmp_path):
     path = tmp_path / "report.xlsx"
     export.write_report(path, day_report(shop.repo, TODAY, TODAY), shop.repo.all_loans(), sample=False, now=datetime(2026, 10, 21, 21, 0))
     book = load_workbook(path)
-    day = [cell.value for row in book["Day report"].iter_rows() for cell in row]
-    assert "W-1 · Small box" in day
+    counter = [cell.value for row in book["Counter report"].iter_rows() for cell in row]
+    assert "W-1 · Small box" in counter
     assert book["All loans"]["A2"].value == "W-1 · Small box"
     diary = tmp_path / "history.xlsx"
     export.write_history(diary, TODAY, day_events(shop.repo, TODAY), sample=False, now=datetime(2026, 10, 21, 21, 0))

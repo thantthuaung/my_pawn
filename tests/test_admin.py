@@ -669,3 +669,34 @@ def test_the_sample_database_has_a_known_password(tmp_path, capsys):
     assert security.check_password("1234", *repo.password())
     assert "Password for Night entry, Reports, Admin and History: 1234" in capsys.readouterr().out
     repo.conn.close()
+
+
+# ------------------------------------------------------------ Large amounts (spec 6.4)
+
+
+def test_large_amounts_is_20_million_at_first_and_can_be_changed_logged(shop):
+    from pawnshop.repo import DEFAULT_LARGE_AMOUNT
+
+    assert shop.repo.large_amount() == DEFAULT_LARGE_AMOUNT == 20_000_000
+    admin = open_admin(shop, "large")
+    section = admin.large
+    assert section.isVisible() and section.amount_input.value() == 20_000_000
+    section.amount_input.set_value(25_000_000)
+    section.save_button.click()
+    shop.settle()
+    assert shop.repo.large_amount() == 25_000_000
+    assert section.saved.isVisible() and section.saved.text() == "Saved. It is in the change log."
+    [entry] = [e for e in shop.repo.audit_entries() if e.what == "large_amount"]
+    assert (entry.old_value, entry.new_value, entry.reason) == ("20000000", "25000000", "Set in Admin")
+    assert s.change_text("large_amount", "20000000", "25000000") == "Large amount check: 20,000,000 → 25,000,000"
+    section.save_button.click()  # nothing changed
+    assert section.saved.text() == s.NOTHING_CHANGED
+    assert len([e for e in shop.repo.audit_entries() if e.what == "large_amount"]) == 1
+
+
+def test_large_amounts_needs_an_amount(shop):
+    admin = open_admin(shop, "large")
+    admin.large.amount_input.set_value(None)
+    admin.large.save_button.click()
+    assert admin.large.error.isVisible() and admin.large.error.text() == "Type an amount, e.g. 20,000,000."
+    assert shop.repo.large_amount() == 20_000_000
