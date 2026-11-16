@@ -10,9 +10,20 @@ from PySide6.QtCore import QPoint
 from PySide6.QtTest import QTest
 
 from helpers import PASSWORD, TODAY, visible_texts
-from pawnshop import export
+from pawnshop import db, export
 from pawnshop.history import EventKind, day_events, loan_events
-from pawnshop.repo import PAST_FORFEIT_PAYMENT, InvalidInput, NewLostCase, NotActive, Status, Told
+from pawnshop.repo import (
+    PAST_FORFEIT_PAYMENT,
+    InvalidInput,
+    NewLoan,
+    NewLostCase,
+    NotActive,
+    PastForfeitDate,
+    Repo,
+    Status,
+    Told,
+    TxType,
+)
 from pawnshop.ui import strings as s
 from pawnshop.ui.admin import log_cells
 
@@ -189,3 +200,105 @@ def test_the_ok_is_only_for_an_active_loan_past_its_date(shop):
     with pytest.raises(InvalidInput):
         repo.allow_past_forfeit_payment(past_loan(shop, code="K-08").id, today=TODAY, reason=" ")
     assert oks(repo) == []
+
+
+# ============================================================== the database refuses too
+
+
+@pytest.fixture
+def repo(tmp_path):
+    conn = db.connect(tmp_path / "pawnshop.db")
+    yield Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
+    conn.close()
+
+
+def old_loan(repo, code="K-07"):
+    [loan] = repo.add_loans([NewLoan(PAWNED, code, "U Mya", "Pyay Road", 455_000, "Gold chain")])
+    return loan
+
+
+def ok_for(repo, loan):
+    return repo.allow_past_forfeit_payment(loan.id, today=TODAY, reason=s.PAST_YEAR_REASON)
+
+
+def kept_ok(repo, tx_id):
+    return repo.conn.execute("SELECT past_year_ok FROM transactions WHERE id = ?", (tx_id,)).fetchone()[0]
+
+
+def pay(repo, loan, kind, ok=None):
+    """One payment of each kind, as the Counter saves it."""
+    loan = repo.get_loan(loan.id)
+    if kind == "redeem":
+        return repo.redeem(loan.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total, past_year_ok=ok)
+    if kind == "renew":
+        total = repo.quote_renew(loan, TODAY, 1).total
+        return repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=total, past_year_ok=ok)
+    if kind == "partial":
+        total = repo.quote_partial(loan, TODAY, 100_000).total
+        return repo.partial_payment(loan.id, today=TODAY, principal_paid=100_000, expected_total=total, past_year_ok=ok)
+    total = repo.quote_redeem(loan, TODAY).total
+    return repo.send_to_count(loan.id, TxType.REDEEM, today=TODAY, expected_total=total, past_year_ok=ok)
+
+
+def test_the_database_refuses_a_payment_past_the_date_without_the_bosss_ok(repo):
+    loan = old_loan(repo)
+    for kind in ("redeem", "renew", "partial", "send to count"):
+        with pytest.raises(PastForfeitDate, match="K-07 is past its 1-year date .since 2026-09-11.: the boss allows"):
+            pay(repo, loan, kind)
+    assert [t.type for t in repo.transactions_for_loan(loan.id)] == ["pawn"] and repo.waiting_count_jobs() == []
+    assert repo.get_loan(loan.id).status is Status.ACTIVE
+
+
+def test_an_ok_allows_one_payment_on_its_own_loan(repo):
+    loan, other = old_loan(repo), old_loan(repo, "K-08")
+    ok = ok_for(repo, loan)
+    with pytest.raises(PastForfeitDate, match="not the boss's OK for this loan"):
+        pay(repo, other, "renew", ok)
+    first = pay(repo, loan, "renew", ok)  # a month paid: still past its date
+    assert kept_ok(repo, first.transaction.id) == ok
+    with pytest.raises(PastForfeitDate, match="already taken"):
+        pay(repo, loan, "renew", ok)  # the same OK again
+    with pytest.raises(PastForfeitDate, match="not the boss's OK"):
+        pay(repo, loan, "renew", 999)
+    second = pay(repo, loan, "redeem", ok_for(repo, loan))  # the boss allows the next one
+    assert repo.get_loan(loan.id).status is Status.DONE and kept_ok(repo, second.transaction.id) != ok
+
+
+def test_a_payment_sent_to_be_counted_takes_its_ok_with_it(repo):
+    loan, other = old_loan(repo), old_loan(repo, "K-08")
+    ok = ok_for(repo, loan)
+    job = pay(repo, loan, "send to count", ok)
+    assert job.past_year_ok == ok
+    result = repo.count_job_counted(job.id)  # counted: saved with the same OK, not asked again
+    assert result.transaction.type == "redeem" and kept_ok(repo, result.transaction.id) == ok
+    assert repo.get_loan(loan.id).status is Status.DONE
+    cancelled = ok_for(repo, other)
+    repo.cancel_count_job(pay(repo, other, "send to count", cancelled).id)
+    with pytest.raises(PastForfeitDate, match="already taken"):  # each OK is for one payment, even a cancelled one
+        pay(repo, other, "redeem", cancelled)
+    pay(repo, other, "redeem", ok_for(repo, other))
+
+
+def test_a_loan_inside_its_year_needs_no_ok(repo):
+    [young] = repo.add_loans([NewLoan(date(2026, 9, 10), "B-14", "U Mya", "Pyay Road", 455_000, "Gold ring")])
+    result = pay(repo, young, "renew")
+    assert kept_ok(repo, result.transaction.id) is None
+
+
+def test_redeem_without_the_receipt_past_the_date_needs_no_ok(repo):
+    """Lost receipts asks for the boss's password for every redeem without the receipt."""
+    loan = old_loan(repo)
+    case = repo.open_lost_case(NewLostCase("U Mya", "Pyay Road", None, Told(), TODAY, loan.id), today=TODAY)
+    total = repo.quote_redeem(repo.get_loan(loan.id), TODAY).total
+    repo.redeem_without_receipt(case.id, today=TODAY, expected_total=total, proof_checked=True)
+    assert repo.get_loan(loan.id).status is Status.DONE
+
+
+def test_the_counter_saves_the_payment_with_the_bosss_ok(shop):
+    loan = past_loan(shop)
+    c = shop.find(loan)
+    allow(c)
+    [ok] = oks(shop.repo)
+    shop.collect()
+    [_, redeem] = shop.repo.transactions_for_loan(loan.id)
+    assert kept_ok(shop.repo, redeem.id) == ok.id

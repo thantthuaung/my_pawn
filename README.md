@@ -509,6 +509,9 @@ taking money." The amounts show, but **Collect** and **Send to count** stay grey
 - Each OK is in the change log ("Payment past the 1-year date") and in History
   ("Boss allowed a payment past the 1-year date (since …)").
 - Loans already marked Forfeited stay as they were: nothing to collect.
+- The database refuses such a payment too unless it carries the boss's OK for
+  that loan, and each OK is used by one payment only (a payment sent to be
+  counted takes it along).
 
 ## The Customer screen
 

@@ -473,6 +473,19 @@ def _v10_lost_case_items_and_edits(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _v11_past_year_oks(conn: sqlite3.Connection) -> None:
+    # 17 Nov 2026 (spec 6.2): a payment past the 1-year date needs the boss's OK, a
+    # change-log row. The payment keeps it (a payment sent to be counted too, and the
+    # payment saved when it is counted), so each OK allows one payment only.
+    for statement in (
+        "ALTER TABLE transactions ADD COLUMN past_year_ok INTEGER REFERENCES audit_log (id)",
+        "ALTER TABLE count_jobs ADD COLUMN past_year_ok INTEGER REFERENCES audit_log (id)",
+        "CREATE UNIQUE INDEX uq_transactions_past_year_ok ON transactions (past_year_ok) WHERE past_year_ok IS NOT NULL",
+        "CREATE UNIQUE INDEX uq_count_jobs_past_year_ok ON count_jobs (past_year_ok) WHERE past_year_ok IS NOT NULL",
+    ):
+        conn.execute(statement)
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -486,6 +499,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v8_item_code_order,
     _v9_special_rate_snapshot,
     _v10_lost_case_items_and_edits,
+    _v11_past_year_oks,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

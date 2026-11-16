@@ -250,7 +250,8 @@ def test_while_waiting_the_loan_cant_be_paid_or_changed(repo):
 def test_while_waiting_it_cant_be_forfeited(repo):
     old = add_loan(repo, "K-1", day=date(2025, 9, 1))
     total = repo.quote_redeem(old, TODAY).total
-    send_redeem(repo, old, total=total)
+    ok = repo.allow_past_forfeit_payment(old.id, today=TODAY, reason="Boss allowed a payment past the 1-year date")
+    repo.send_to_count(old.id, TxType.REDEEM, today=TODAY, expected_total=total, past_year_ok=ok)
     with pytest.raises(WaitingToBeCounted):
         repo.forfeit_loans([old.id], today=TODAY)
     assert repo.get_loan(old.id).status is Status.ACTIVE
@@ -322,6 +323,7 @@ def test_a_database_from_before_this_version_is_upgraded(tmp_path):
         "DROP TABLE count_jobs", "DROP INDEX idx_loans_special", "ALTER TABLE loans DROP COLUMN special_rate",
         "DROP INDEX idx_loans_code_order", "DROP INDEX idx_transactions_code_order",
         "ALTER TABLE transactions DROP COLUMN snap_special_rate", "ALTER TABLE lost_cases DROP COLUMN item_note",
+        "DROP INDEX uq_transactions_past_year_ok", "ALTER TABLE transactions DROP COLUMN past_year_ok",
         "UPDATE settings SET value = '6' WHERE key = 'schema_version'",
     ):
         conn.execute(statement)

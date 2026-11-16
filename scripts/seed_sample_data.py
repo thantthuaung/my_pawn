@@ -227,7 +227,8 @@ def seed(repo: Repo, today: date) -> None:
     b19 = pawn(44, "U Mya", "No. 34, Pyay Road, Kamayut, Yangon", 455_000, "Gold necklace, 1 kyattha")
     mya = case(14, "U Mya", "Pyay Road", Told(original_amount=455_000), b19, item="gold necklace")
     at(ago(10), 10)
-    repo.edit_lost_case(mya, {"phone": "09 450 123 456"}, today=ago(10))  # the phone, given at the next visit
+    # Given at the next visit: a phone, and the item more exactly.
+    repo.edit_lost_case(mya, {"phone": "09 450 123 456", "item_note": "gold necklace, 1 kyattha"}, today=ago(10))
     visit(mya, 7, still_lost)
     # Loan found, the proof checked on paper: coming back with the money (a Burmese name).
     khin_mar = case(9, "ဒေါ်ခင်မာ", "မဟာဗန္ဓုလလမ်း", Told(original_amount=180_000), b14, item="ရွှေလက်စွပ်")

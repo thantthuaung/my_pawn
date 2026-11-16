@@ -400,7 +400,7 @@ def test_version_9_cases_keep_their_steps_and_proof_and_can_be_edited(tmp_path):
 
     conn = db.connect(path)
     repo = Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
-    assert db.schema_version(conn) == db.SCHEMA_VERSION == 10
+    assert db.schema_version(conn) == db.SCHEMA_VERSION
     case = repo.get_lost_case(1)
     assert (case.status, case.item_note, case.proof.id_number, case.proof.village) == (
         CaseStatus.PROOF, None, ID_NUMBER, "Ward 5"

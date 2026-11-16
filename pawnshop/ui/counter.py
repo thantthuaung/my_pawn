@@ -774,6 +774,7 @@ class CounterScreen(QWidget):
         self._month_keys: list[Decimal] | None = None
         self._last_search: tuple | None = None
         self.allowed_past_loan: int | None = None  # past its 1-year date: the boss allowed this payment
+        self.past_year_ok: int | None = None  # ... and the OK it carries (a change-log row)
         self.result_cards: list[ClickableCard] = []
         self._quote_total: int | None = None
         self._confirm_detail = ""
@@ -1724,15 +1725,20 @@ class CounterScreen(QWidget):
         """Collect and Send to count wait for the boss, for this loan and this payment only."""
         return self._past_year() and self.allowed_past_loan != self.loan.id
 
+    def _boss_ok(self) -> int | None:
+        """The boss's OK that goes with this payment, if given for this loan (the database
+        refuses a payment past the 1-year date without one)."""
+        return self.past_year_ok if self.allowed_past_loan == self.loan.id else None
+
     def _past_year_allowed(self) -> None:
         """The boss's password: this payment may be taken. In the change log and History."""
         try:
-            self.store.allow_past_forfeit_payment(self.loan.id, s.PAST_YEAR_REASON)
+            ok = self.store.allow_past_forfeit_payment(self.loan.id, s.PAST_YEAR_REASON)
         except RepoError as error:
             set_message(self.past_year.error, s.SAVE_FAILED.format(reason=error), "danger")
             return
         log.info("Boss allowed a payment past the 1-year date: %s", self.loan.item_code)
-        self.allowed_past_loan = self.loan.id
+        self.allowed_past_loan, self.past_year_ok = self.loan.id, ok
         self._refresh_collect()
         if self.main_button.isEnabled():
             self.main_button.setFocus()
@@ -1770,6 +1776,7 @@ class CounterScreen(QWidget):
                 self.loan.id, TxType(kind), expected_total=self._quote_total,
                 months_paid=value if kind == RENEW else None,
                 principal_paid=value if kind == PARTIAL else None,
+                past_year_ok=self._boss_ok(),
             )
         except QuoteChanged:
             self._reload_loan()
@@ -1795,11 +1802,13 @@ class CounterScreen(QWidget):
         loan, total, (kind, value) = self.loan, self._quote_total, self._action
         try:
             if kind == REDEEM:
-                result = self.store.redeem(loan.id, expected_total=total)
+                result = self.store.redeem(loan.id, expected_total=total, past_year_ok=self._boss_ok())
             elif kind == RENEW:
-                result = self.store.renew(loan.id, months_paid=value, expected_total=total)
+                result = self.store.renew(loan.id, months_paid=value, expected_total=total, past_year_ok=self._boss_ok())
             else:
-                result = self.store.partial_payment(loan.id, principal_paid=value, expected_total=total)
+                result = self.store.partial_payment(
+                    loan.id, principal_paid=value, expected_total=total, past_year_ok=self._boss_ok()
+                )
         except QuoteChanged:
             self._reload_loan()
             self.collect_message.set(s.QUOTE_CHANGED, "danger")

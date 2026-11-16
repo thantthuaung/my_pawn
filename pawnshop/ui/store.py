@@ -79,26 +79,32 @@ class Store(QObject):
         self.loans_changed.emit()
         return loans
 
-    def redeem(self, loan_id: int, *, expected_total: int) -> ActionResult:
-        result = self.repo.redeem(loan_id, today=self.today(), expected_total=expected_total)
+    def redeem(self, loan_id: int, *, expected_total: int, past_year_ok: int | None = None) -> ActionResult:
+        result = self.repo.redeem(
+            loan_id, today=self.today(), expected_total=expected_total, past_year_ok=past_year_ok
+        )
         self.loans_changed.emit()
         if result.closed_jobs:
             self.jobs_changed.emit()
         return result
 
-    def renew(self, loan_id: int, *, months_paid: Decimal, expected_total: int) -> ActionResult:
+    def renew(
+        self, loan_id: int, *, months_paid: Decimal, expected_total: int, past_year_ok: int | None = None
+    ) -> ActionResult:
         result = self.repo.renew(
-            loan_id, today=self.today(), months_paid=months_paid, expected_total=expected_total
+            loan_id, today=self.today(), months_paid=months_paid, expected_total=expected_total,
+            past_year_ok=past_year_ok,
         )
         self.loans_changed.emit()
         self.jobs_changed.emit()
         return result
 
     def partial_payment(
-        self, loan_id: int, *, principal_paid: int, expected_total: int
+        self, loan_id: int, *, principal_paid: int, expected_total: int, past_year_ok: int | None = None
     ) -> ActionResult:
         result = self.repo.partial_payment(
-            loan_id, today=self.today(), principal_paid=principal_paid, expected_total=expected_total
+            loan_id, today=self.today(), principal_paid=principal_paid, expected_total=expected_total,
+            past_year_ok=past_year_ok,
         )
         self.loans_changed.emit()
         self.jobs_changed.emit()
@@ -120,10 +126,11 @@ class Store(QObject):
         expected_total: int,
         months_paid: Decimal | None = None,
         principal_paid: int | None = None,
+        past_year_ok: int | None = None,
     ) -> CountJob:
         job = self.repo.send_to_count(
             loan_id, action, today=self.today(), expected_total=expected_total,
-            months_paid=months_paid, principal_paid=principal_paid,
+            months_paid=months_paid, principal_paid=principal_paid, past_year_ok=past_year_ok,
         )
         self.counts_changed.emit()
         self.loans_changed.emit()  # its chip
@@ -246,9 +253,10 @@ class Store(QObject):
         self._lost_changed(loan=case.loan_id is not None)
         return case
 
-    def allow_past_forfeit_payment(self, loan_id: int, reason: str) -> None:
-        """The boss's OK for one payment past the 1-year date (spec 6.2): the change log."""
-        self.repo.allow_past_forfeit_payment(loan_id, today=self.today(), reason=reason)
+    def allow_past_forfeit_payment(self, loan_id: int, reason: str) -> int:
+        """The boss's OK for one payment past the 1-year date (spec 6.2): the change log.
+        Gives the OK, which that payment carries."""
+        return self.repo.allow_past_forfeit_payment(loan_id, today=self.today(), reason=reason)
 
     def _lost_changed(self, loan: bool) -> None:
         self.lost_changed.emit()

@@ -360,6 +360,7 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | note | |
 | snap_customer_name, snap_address, snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount | the loan as it was at that moment |
 | snap_special_rate | 0 / 1: whether the loan had the special rate at that moment (added 14 Nov 2026, schema 9). On the `pawn` row, with `rate_used`, it is the rate on the pawn day for the Entry report (6.5). Rows saved before it was added get it from the change log (the value before the first special-rate change after them, else the loan's) |
+| past_year_ok | the boss's OK (its `audit_log` row) for a payment past the 1-year date (6.2); NULL otherwise. Unique: an OK is on one payment at most (added 17 Nov 2026, schema 11) |
 
 **write_jobs**: receipts waiting for the boss
 
@@ -394,6 +395,7 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | created_at | |
 | closed_at | when it was counted or cancelled |
 | transaction_id | the payment, once counted |
+| past_year_ok | the boss's OK it was sent with, past the 1-year date (6.2); the payment saved when it is counted keeps it. Unique (schema 11) |
 
 A unique index allows a loan one waiting job only.
 
@@ -533,7 +535,8 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
   - The figures show as usual, but Collect and Send to count are greyed ("Past its 1-year date: the boss allows the payment first.") until the boss types the password in place (Cancel | Allow).
   - The OK is for this loan and this payment only: choosing a loan again (this one or another), Next customer, or the payment saved or sent to count ends it, and the next payment asks again.
   - It goes in the change log when given ("Payment past the 1-year date · Allowed · past since 13 Sep 2027", reason "Boss allowed a payment past the 1-year date") and in History ("Boss allowed a payment past the 1-year date (since 13 Sep 2027)"). The warning turns orange: "… The boss allowed this payment."
-  - Loans already marked Forfeited stay as they are ("Nothing to collect"). A lost receipt's red box and Waiting to be counted come first. The repository does not refuse these payments: the Counter asks for the boss.
+  - Loans already marked Forfeited stay as they are ("Nothing to collect"). A lost receipt's red box and Waiting to be counted come first.
+  - The repository refuses these payments too (17 Nov 2026), as it does for an open lost-receipt case, unless the payment carries the boss's OK for that loan, and no other payment has used that OK. The payment keeps it (`past_year_ok`). A payment sent to be counted takes its OK with it, and Counted ✓ saves the payment with that OK without asking again; a cancelled count has used its OK up. Redeem without the receipt (3.10) asks for the boss's password itself and needs no OK.
 - **After saving**
   - Redeem: "Fetch the item **W-1234 · Small box**" in very large text, plus a reminder to check the item against the description.
   - Renew / Partial payment: "Put the receipt in the boss's tray: **No. {n}** in the list", the line the boss will write, and "Don't write on the receipt."
@@ -795,4 +798,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 21. Changed (14 Nov 2026): Night entry's date is the app's and locked; the boss changes it for late receipts, which are marked Late (6.4). The app uses Inter everywhere on the Mac too (7).
 22. Changed (15–16 Nov 2026): Reports opens without the password; some figures stay hidden until the boss shows them, and Export to Excel asks for it. No day summary, on screen or in Excel (6.5, 6.1).
 23. Changed (16 Nov 2026): Reports' payments table shows for everyone, with dots for each payment's interest, rounding and loan paid until the boss shows them (6.5).
-24. Changed (16 Nov 2026): Lost receipts opens on "Find a loan without the receipt", with a What item is it? box and every match; a case is started only when the shop wants to follow the customer, can be edited, and is redeemed with "Proof checked on paper" ticked: the shop checks the proof on paper, and the Proof section is gone (cases from before keep theirs, read-only) (3.10, 6.7, schema 10). The Counter waits for the boss's password before taking money for an item past its 1-year date (6.2).
+24. Changed (16 Nov 2026): Lost receipts opens on "Find a loan without the receipt", with a What item is it? box and every match; a case is started only when the shop wants to follow the customer, can be edited, and is redeemed with "Proof checked on paper" ticked: the shop checks the proof on paper, and the Proof section is gone (cases from before keep theirs, read-only) (3.10, 6.7, schema 10). The Counter waits for the boss's password before taking money for an item past its 1-year date, and the database refuses such a payment without that OK (6.2, schema 11, 17 Nov 2026).
