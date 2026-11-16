@@ -295,7 +295,7 @@ def test_a_database_from_before_gets_the_special_rate_of_each_day(tmp_path):
     repo.set_special_rate(switched_on.id, True)
     repo.set_special_rate(switched_off.id, False)
     for statement in (
-        "ALTER TABLE transactions DROP COLUMN snap_special_rate",
+        "ALTER TABLE transactions DROP COLUMN snap_special_rate", "ALTER TABLE lost_cases DROP COLUMN item_note",
         "UPDATE settings SET value = '8' WHERE key = 'schema_version'",
     ):
         conn.execute(statement)

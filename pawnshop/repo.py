@@ -11,6 +11,7 @@ No Qt here. The screens wrap this and send the Qt signals.
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import unicodedata
@@ -28,6 +29,7 @@ GO_LIVE = "go_live_date"  # the first day the shop used the app (spec 10.6)
 SHOP_NAME = "shop_name"  # who this copy is licensed to (About)
 SPECIAL_RATE = "special_rate"  # the change log's name for the boss's switch (spec 3.13)
 LATE_ENTRY = "late_entry"  # the change log's name for a late receipt typed in at Night entry (spec 6.4)
+PAST_FORFEIT_PAYMENT = "past_forfeit_payment"  # the boss allowed a payment past the 1-year date (spec 6.2)
 LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
 DEFAULT_LARGE_AMOUNT = 20_000_000
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
@@ -100,10 +102,11 @@ def case_number(case_id: int) -> str:
 
 
 class CaseStep(StrEnum):
-    OPENED = "opened"
+    OPENED = "opened"  # note: what they remembered and the item, as JSON (cases from 16 Nov 2026)
     LINKED = "linked"  # the loan was found
     VISIT = "visit"
-    PROOF = "proof"
+    PROOF = "proof"  # recorded by cases before 16 Nov 2026; the proof is checked on paper now
+    EDITED = "edited"  # note: each changed detail, before and after, as JSON
     REDEEMED = "redeemed"
     RECEIPT_FOUND = "receipt_found"
     NOT_FOUND = "not_found"
@@ -485,6 +488,7 @@ class NewLostCase:
     told: Told
     come_back_on: date
     loan_id: int | None = None  # the loan, if staff found it at once
+    item_note: str | None = None  # what item it is, in the customer's words ("gold chain")
 
 
 @dataclass(frozen=True)
@@ -511,9 +515,10 @@ class LostCase:
     come_back_on: date | None
     loan_id: int | None
     status: CaseStatus
-    proof: Proof | None
+    proof: Proof | None  # only cases from before 16 Nov 2026 recorded it
     transaction_id: int | None  # the redeem without the receipt
     closed_at: str | None
+    item_note: str | None = None  # what item it is, in the customer's words
 
     @property
     def number(self) -> str:
@@ -547,11 +552,6 @@ class LostStep:
 def clean_text(value: str) -> str:
     """Trim spaces and keep Burmese (and all) text in one Unicode form (NFC)."""
     return unicodedata.normalize("NFC", value).strip()
-
-
-def same_name(a: str, b: str) -> bool:
-    """The same name, whatever the spaces and capitals (the ID card against the loan)."""
-    return " ".join(clean_text(a).casefold().split()) == " ".join(clean_text(b).casefold().split())
 
 
 def _decimal_text(value: Decimal) -> str:
@@ -730,6 +730,7 @@ def lost_case_from_row(row: sqlite3.Row) -> LostCase:
         proof=proof,
         transaction_id=row["transaction_id"],
         closed_at=row["closed_at"],
+        item_note=row["item_note"],
     )
 
 
@@ -846,6 +847,30 @@ def _come_back(day: object, today: date) -> str:
     if day < today:
         raise InvalidInput("the come-back date can't be before today")
     return value
+
+
+def _told_date(field: str) -> Callable[[object, date], str | None]:
+    def check(value: object, today: date) -> str | None:
+        if value is not None and type(value) is date and value > today:
+            raise InvalidInput(f"{field} can't be after today")
+        return _optional_date(field, value)
+    return check
+
+
+# What a case's edit can change (Repo.edit_lost_case): each checks the new value and
+# gives it as it is kept in the database.
+TOLD_FIELDS = ("told_original_date", "told_original_amount", "told_renew_date", "told_new_amount")
+CASE_FIELDS: dict[str, Callable[[object, date], object]] = {
+    "customer_name": lambda value, today: _text("customer_name", value),
+    "address": lambda value, today: _text("address", value),
+    "phone": lambda value, today: _optional_text("phone", value),
+    "item_note": lambda value, today: _optional_text("item_note", value),
+    "told_original_date": _told_date("the original date"),
+    "told_original_amount": lambda value, today: _optional_kyat("original_amount", value),
+    "told_renew_date": _told_date("the renew date"),
+    "told_new_amount": lambda value, today: _optional_kyat("new_amount", value),
+    "come_back_on": lambda value, today: _date("come_back_on", value),
+}
 
 
 # -------------------------------------------------------------------- Repo
@@ -1912,7 +1937,8 @@ class Repo:
         return lines
 
     def open_lost_case(self, new: NewLostCase, *, today: date) -> LostCase:
-        """A customer lost the receipt. With its loan found, the Counter blocks the receipt at once."""
+        """Staff start a case, only when the shop wants to follow it (spec 3.10). With its
+        loan, the Counter blocks the receipt at once."""
         told = new.told
         values = (
             _text("customer_name", new.customer_name),
@@ -1922,20 +1948,23 @@ class Repo:
             _optional_kyat("original_amount", told.original_amount),
             _optional_date("renew_date", told.renew_date),
             _optional_kyat("new_amount", told.new_amount),
+            _optional_text("item_note", new.item_note),
         )
         _no_later_than("the original date", told.original_date, today)
         _no_later_than("the renew date", told.renew_date, today)
         come_back = _come_back(new.come_back_on, today)
+        # What they said when the case was opened, as History shows it however it is edited later.
+        opened = {"told": dict(zip(TOLD_FIELDS, values[3:7])), "item": values[7]}
         with transaction(self.conn):
             case_id = self.conn.execute(
                 """
                 INSERT INTO lost_cases (opened_at, customer_name, address, phone, told_original_date,
-                    told_original_amount, told_renew_date, told_new_amount, come_back_on, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'searching')
+                    told_original_amount, told_renew_date, told_new_amount, item_note, come_back_on, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'searching')
                 """,
                 (self._stamp(), *values, come_back),
             ).lastrowid
-            self._lost_step(case_id, CaseStep.OPENED, come_back_on=come_back)
+            self._lost_step(case_id, CaseStep.OPENED, note=json.dumps(opened, ensure_ascii=False), come_back_on=come_back)
             if new.loan_id is not None:
                 self._link(case_id, new.loan_id)
         return self.get_lost_case(case_id)
@@ -1964,56 +1993,62 @@ class Repo:
             self._lost_step(case_id, CaseStep.VISIT, note=note, come_back_on=come_back)
         return self.get_lost_case(case_id)
 
-    def record_lost_proof(self, case_id: int, proof: Proof, *, today: date) -> LostCase:
-        """The ID card and the village head's letter were checked and the customer signed
-        in the paper book (the screen asks for the password). If the ID name is not
-        the loan's name, a reason is needed: normally only that person may collect."""
-        values = (
-            _text("id_name", proof.id_name),
-            _text("id_number", proof.id_number),
-            _text("village_head", proof.village_head),
-            _text("village", proof.village),
-            _date("letter_date", proof.letter_date),
-        )
-        _no_later_than("the letter's date", proof.letter_date, today)
-        if proof.signed is not True:
-            raise InvalidInput("the customer signs in the paper book first")
-        reason = _optional_text("name_reason", proof.name_reason)
+    def edit_lost_case(self, case_id: int, changes: dict[str, object], *, today: date) -> LostCase:
+        """Staff correct an open case: the name, address, phone, item note, what the customer
+        remembers, or the come-back date (CASE_FIELDS). The changed details go in the
+        case's history as one step, each before and after. Nothing changed: no step."""
+        unknown = set(changes) - set(CASE_FIELDS)
+        if unknown:
+            raise InvalidInput(f"a case has no {', '.join(sorted(unknown))}")
+        values = {field: CASE_FIELDS[field](value, today) for field, value in changes.items()}
         with transaction(self.conn):
-            case = self._open_case(case_id)
-            if case.status is not CaseStatus.FOUND:
-                raise InvalidInput(f"{case.number} needs its loan first, and takes the proof once")
-            if same_name(values[0], self.get_loan(case.loan_id).customer_name):
-                reason = None
-            elif reason is None:
-                raise InvalidInput("the name on the ID card is not the loan's: a reason is required")
+            self._open_case(case_id)
+            row = self.conn.execute("SELECT * FROM lost_cases WHERE id = ?", (case_id,)).fetchone()
+            changed = {field: [row[field], value] for field, value in values.items() if row[field] != value}
+            if not changed:
+                return self.get_lost_case(case_id)
+            if "come_back_on" in changed and changed["come_back_on"][1] < today.isoformat():
+                raise InvalidInput("the come-back date can't be before today")
+            assignments = ", ".join(f"{field} = ?" for field in changed)
             self.conn.execute(
-                """
-                UPDATE lost_cases SET status = 'proof', proof_id_name = ?, proof_id_number = ?,
-                    proof_village_head = ?, proof_village = ?, proof_letter_date = ?, proof_signed = 1,
-                    proof_name_reason = ?
-                WHERE id = ?
-                """,
-                (*values, reason, case_id),
+                f"UPDATE lost_cases SET {assignments} WHERE id = ?", (*(new for _, new in changed.values()), case_id)
             )
-            self._lost_step(case_id, CaseStep.PROOF)
+            self._lost_step(
+                case_id, CaseStep.EDITED, note=json.dumps(changed, ensure_ascii=False),
+                come_back_on=changed["come_back_on"][1] if "come_back_on" in changed else None,
+            )
         return self.get_lost_case(case_id)
 
-    def redeem_without_receipt(self, case_id: int, *, today: date, expected_total: int) -> ActionResult:
-        """After the proof: the normal redeem, saved with the case, which closes as Redeemed.
-        Only ever a redeem: no renewal or partial payment without the receipt."""
+    def redeem_without_receipt(
+        self, case_id: int, *, today: date, expected_total: int, proof_checked: bool, note: str | None = None,
+    ) -> ActionResult:
+        """The normal redeem, saved with the case, which closes as Redeemed. The shop checks
+        the proof on paper; staff tick that it was (required), and may add a note. Only
+        ever a redeem: no renewal or partial payment without the receipt."""
+        if proof_checked is not True:
+            raise InvalidInput("tick that the proof was checked on paper first")
+        note = _optional_text("note", note)
         with transaction(self.conn):
             case = self._open_case(case_id)
-            if case.status is not CaseStatus.PROOF:
-                raise InvalidInput(f"{case.number} needs the proof first")
+            if case.loan_id is None:
+                raise InvalidInput(f"{case.number} has no loan yet")
             loan = self._active_loan(case.loan_id)
             tx_id, closed_ids = self._redeem(loan, today, expected_total)
             self.conn.execute(
                 "UPDATE lost_cases SET status = 'redeemed', transaction_id = ?, closed_at = ? WHERE id = ?",
                 (tx_id, self._stamp(), case_id),
             )
-            self._lost_step(case_id, CaseStep.REDEEMED)
+            self._lost_step(case_id, CaseStep.REDEEMED, note=note)
         return self._redeem_result(tx_id, closed_ids)
+
+    def allow_past_forfeit_payment(self, loan_id: int, *, today: date, reason: str) -> None:
+        """The boss allows one payment on an active loan past its 1-year date (spec 6.2),
+        in the change log: the day it was past from, and `reason`."""
+        loan = self._active_loan(loan_id)
+        if not calc.can_forfeit(loan.forfeit_from_date, today):
+            raise InvalidInput(f"{loan.item_code} is not past its 1-year date")
+        with transaction(self.conn):
+            self._audit(loan.id, PAST_FORFEIT_PAYMENT, loan.forfeitable_from.isoformat(), None, _text("reason", reason))
 
     def close_lost_case(self, case_id: int, outcome: CaseStatus) -> LostCase:
         """Receipt found (staff can: no gold leaves the shop), or Not found (the screen

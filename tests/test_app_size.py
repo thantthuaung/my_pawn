@@ -203,6 +203,10 @@ def every_tab(shop):
     check("Counter, Given back asks")
     c.strip.cards[0].confirm.no_button.click()
     c.strip.collapse()
+    shop.find(shop.add_loan(date(2025, 9, 10), 455_000, code="K-99", name="ဒေါ်နီနီဝင်း"))
+    c.past_year.allow_button.click()
+    check("Counter, past its 1-year date: the boss's password")
+    c.next_customer()
     night = shop.open_tab(1)
     check("Night entry")
     type_large(night)
@@ -225,9 +229,24 @@ def every_tab(shop):
     history.show_table(True)
     check("History, table")
     lost = shop.open_tab(5)
-    check("Lost receipts")
-    lost.new_case()
-    check("Lost receipts, new case")
+    check("Lost receipts, find a loan")
+    lost.find_form.name_input.setText("Daw Customer")
+    lost.find_form.address_input.setText("Bogyoke Road")
+    lost.find_form.item_input.setText("gold necklace")
+    lost.search_timer.timeout.emit()
+    check("Lost receipts, the matches")
+    lost.find_matches.cards[0].button.click()
+    check("Lost receipts, start a case")
+    lost.save_case_button.click()
+    check("Lost receipts, a case")
+    lost.edit_button.click()
+    check("Lost receipts, editing the case")
+    lost.edit_no.click()
+    lost.redeem_button.click()
+    lost.redeem_yes.click()
+    check("Lost receipts, redeem without the receipt")
+    lost.show_list()
+    check("Lost receipts, the cases")
     return found
 
 
@@ -242,7 +261,7 @@ def test_nothing_is_cut_off_on_any_tab(shop, size):
     shop.window.resize(*size)
     shop.settle()
     found = every_tab(shop)
-    assert len(found) == 28  # every state was looked at
+    assert len(found) == 34  # every state was looked at
     assert {state: problems for state, problems in found.items() if problems} == {}
 
 

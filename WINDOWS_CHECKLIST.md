@@ -115,6 +115,15 @@ venv\Scripts\python scripts\time_lists.py
 - [ ] **Special rate:** on a loan of 2,000,000 or less, press **Special rate**. It
   asks for the password (`1234`), then the rate is 2.5% and the total changes.
   Admin → Change log has it.
+- [ ] **Past its 1-year date:** in Lost receipts, type `gold chain` in **What item is
+  it?** and note B-1's first line (U Hla Maung). Search it on the Counter: a red
+  warning at the top says it is past its 1-year date, and Collect is grey. Press
+  **Boss allows this payment** and type `1234`: the warning turns orange and Collect
+  works.
+- [ ] **Lost receipts:** the tab opens on "Find a loan without the receipt". Type
+  `U Mya`: the loans show as you type, with ticks. Press **Cases**, open LR-5
+  (ဒေါ်ခင်မာ) → **Redeem without receipt**, tick **Proof checked on paper**, type
+  `1234`: it is saved. Burmese in the cards and the case shows as letters.
 - [ ] **Customer screen:** press the two people button in the header. It opens and
   shows the shop name. Send a loan to count: its name and amount appear on it at
   once. Press **Counted ✓**: the line disappears. Close the app and open it again:

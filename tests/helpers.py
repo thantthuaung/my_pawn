@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from pawnshop import db, security
-from pawnshop.repo import NewLoan, Repo
+from pawnshop.repo import CaseStep, NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.fast_table import FastTable
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
@@ -104,6 +104,22 @@ class Shop:
     def set_today(self, day):
         self.today = day
         self.store.check_day()
+
+
+def old_proof(repo, case_id, id_name="U Mya", id_number="12/KaMaYa(N)123456", head="U Tin Maung",
+              village="Ward 5, Kamayut", letter=date(2026, 10, 19)):
+    """The proof as staff recorded it on screen before 16 Nov 2026 (the ID card and the
+    village head's letter), saved as that version saved it; kept, read-only, since."""
+    repo.conn.execute(
+        """
+        UPDATE lost_cases SET status = 'proof', proof_id_name = ?, proof_id_number = ?, proof_village_head = ?,
+            proof_village = ?, proof_letter_date = ?, proof_signed = 1
+        WHERE id = ?
+        """,
+        (id_name, id_number, head, village, letter.isoformat(), case_id),
+    )
+    repo._lost_step(case_id, CaseStep.PROOF)
+    return repo.get_lost_case(case_id)
 
 
 def fully_visible(window, widget):

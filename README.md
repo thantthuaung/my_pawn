@@ -46,7 +46,7 @@ it is developed on a Mac.
 | **Reports** | for some figures | One day: the Counter report (payments), the Entry report (new loans), the loans near or past their 1-year date, Export to Excel. Anyone can open it; the interest and some counts show only after the password. |
 | **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, large amounts, shop name, screens, change log. |
 | **History** | yes | A diary of everything that happened on a day, a table of every loan and payment, each loan's whole history, Export to Excel. Read-only. |
-| **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
+| **Lost receipts** | no (some steps ask for it) | Find the loan of a customer who lost the receipt, and a case for the ones the shop wants to follow. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
 
 When the app starts, the **Axora intro** plays first (about 8 seconds):
@@ -324,8 +324,9 @@ before updating, just in case.
 
 Night entry, Admin and History share **one password**. Reports opens without
 it, but shows some figures only after it. The Counter, Lost receipts and the
-Boss screen need none; in Lost receipts, recording the proof, redeeming without
-the receipt and closing as not found ask for the same password there and then.
+Boss screen need none; in Lost receipts, redeeming without the receipt and
+closing as not found ask for the same password there and then, and so do the
+Counter's Special rate switch and a payment past the 1-year date.
 
 - The first time the app opens, it asks the owner to set the password (at
   least 4 letters or numbers).
@@ -494,6 +495,21 @@ Some special customers get the lower rate (2.5% today) even when the amount is
   used.
 - History's table has an **All rates | Special rate** filter on the Loans list.
 
+## Items past their 1-year date
+
+When the loan chosen on the Counter is past its 1-year date (from the day after
+the date "Forfeits after …" shows), a red warning sits at the top of the loan:
+"This item is past its 1-year date (since 13 Sep 2027). Tell the boss before
+taking money." The amounts show, but **Collect** and **Send to count** stay grey.
+
+- The boss presses **Boss allows this payment** and types the password. The
+  warning turns orange and the buttons work, for this loan and this one payment.
+  Choosing a loan again, Next customer, or the payment saved or sent to count
+  ends it: the next payment asks again.
+- Each OK is in the change log ("Payment past the 1-year date") and in History
+  ("Boss allowed a payment past the 1-year date (since …)").
+- Loans already marked Forfeited stay as they were: nothing to collect.
+
 ## The Customer screen
 
 A separate read-only window for customers, opened with the **Customer screen**
@@ -527,38 +543,41 @@ section has the App size (see "Screen size").
 
 ## Lost receipts
 
-A customer who lost the receipt can't be served at the Counter. Staff open a
-**case** for them in the **Lost receipts** tab (no password). Cases are numbered
-LR-1, LR-2, … and the numbers never start again. The full rules are in
-PAWN_SHOP_SPEC.md, section 3.10.
+A customer who lost the receipt can't be served at the Counter. The **Lost
+receipts** tab (no password) helps find their loan; the shop checks the proof
+on paper itself. The full rules are in PAWN_SHOP_SPEC.md, section 3.10.
 
-1. **New case**: the name and address, a phone number if they have one, and
-   whatever they remember (original date and amount, renew date, new amount).
-   **Possible matches** update as you type, with ticks for what matches. Press
-   **This is the loan** if you are sure, or save without one and keep looking.
-   "Come back on" is a week from today; change it if needed.
-2. As soon as a loan is linked, **the Counter blocks its receipt**: if anyone
-   brings it in, a red box says it was reported lost and no money can be
-   collected for it.
-3. **Each visit**: write what happened and the next come-back day. The tab's
-   count shows the customers due back today (or overdue).
-4. **Proof** (password): when the customer brings the village head's letter and
-   the ID card, copy the details, have them sign in the paper book, tick it and
-   save. If the name on the ID card is not the loan's, a reason is needed.
-5. **Redeem without receipt** (password, after the proof): the normal redeem.
-   The loan is done and the case closed. If the customer wants to keep the gold
-   pawned, make a new pawn with today's date and a new receipt at Night entry.
-   If the old receipt turns up later, the Counter says it is no longer valid
-   and shows the proof.
+1. **Find a loan without the receipt** (the tab opens on it): type whatever the
+   customer says: name, address, **What item is it?** ("gold chain"), the
+   original date and amount, the renew date and new amount. Every loan that
+   matches shows, with ticks for what matches, most matches first. Finding a
+   loan changes nothing: without a case, nothing is blocked.
+2. **Start a case** only when the shop wants to follow it: on the loan's card,
+   or **Start a case without a loan**. Add a phone number if they have one;
+   "Come back on" is a week from today. Cases are numbered LR-1, LR-2, … and
+   the numbers never start again.
+3. As soon as a case has its loan, **the Counter blocks its receipt**: if
+   anyone brings it in, a red box says it was reported lost and no money can
+   be collected for it.
+4. **Each visit**: write what happened and the next come-back day. The tab's
+   count shows the customers due back today (or overdue). **Edit** corrects
+   the name, address, phone, item, what they remember or the come-back date;
+   each change is in the case's history.
+5. **Redeem without receipt** (password): once the shop has checked the proof
+   on paper, tick **Proof checked on paper**, add a note if you like, and type
+   the password. It is the normal redeem: the loan is done and the case closed.
+   Keep the proof papers with the paper book, marked with the case number. If
+   the customer wants to keep the gold pawned, make a new pawn with today's
+   date and a new receipt at Night entry. If the old receipt turns up later,
+   the Counter says it is no longer valid.
 
 **Receipt found** (staff) closes a case and frees the Counter. **Close as not
-found** (password) closes a case that has no loan. Every step is in History,
-and Excel files never contain ID numbers.
+found** (password) closes a case that has no loan. Every step is in History.
 
-ID numbers show partly hidden on the Counter and in this tab, e.g.
-12/KaMaYa(N)••••56. To see the whole number, press **Show full ID** under the
-proof and type the password. It hides again when you open another case or
-leave the tab. History, behind the password, shows it in full.
+Cases from before 16 Nov 2026 recorded the proof in the app (ID card and the
+village head's letter). They keep it, read-only. Their ID numbers show partly
+hidden on the Counter and in this tab (12/KaMaYa(N)••••56), in full in History
+(behind the password), and never in an Excel file.
 
 Admin's old "Lost receipt" mark is gone: when the app is updated, each loan
 marked that way becomes a closed case ("Marked lost in Admin") with its note.
@@ -609,8 +628,8 @@ everything that happened, in time order with the time:
 - **Night entry**: each save, with how many loans and the money lent. Each
   loan's name is a link to its history.
 - **Forfeit**, and **Admin changes** with what changed and the reason.
-- **Lost receipt**: each step of a case (opened, loan linked, visit, proof
-  recorded, redeemed, closed). A redeem without the receipt also says so on its
+- **Lost receipt**: each step of a case (opened, loan linked, visit, edited,
+  redeemed, closed). A redeem without the receipt also says so on its
   own row, with the money.
 
 Payments and forfeits are on the day they were collected for (as in Reports);
@@ -711,8 +730,9 @@ without looking at `HOME`.)
 This creates a separate sample database full of test loans (password 1234).
 It never touches the real database, and running it again replaces the old
 sample. It has lost-receipt cases in every state: W-18 (U Mya) is blocked on
-the Counter, W-15 has its proof and can be redeemed without the receipt, and
-W-17's old receipt shows the "no longer valid" box. W-3 has the special rate.
+the Counter, W-15's case is ready to be redeemed without the receipt, and
+W-17's old receipt shows the "no longer valid" box. W-3 has the special rate,
+and B-1 is past its 1-year date (the Counter waits for the boss).
 
 - Mac: `venv/bin/python scripts/seed_sample_data.py`
 - Windows: `venv\Scripts\python scripts\seed_sample_data.py`

@@ -8,6 +8,7 @@ The wording follows the approved mockups in design/mockup/.
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -853,6 +854,7 @@ LOG_WHAT = {
     "large_amount": "Large amount check",
     "special_rate": "Special rate",
     "late_entry": "Late item",
+    "past_forfeit_payment": "Payment past the 1-year date",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -931,6 +933,11 @@ def late_entry_text(entered: str | None, receipt_date: str | None) -> str:
 LATE_LOG = "Receipt date {date}, entered on {entered}"
 
 
+def past_year_text(since: str | None) -> str:
+    """Boss allowed a payment past the 1-year date (since 13 Sep 2027)"""
+    return f"{PAST_YEAR_REASON} (since {change_value('pawn_date', since)})"
+
+
 def change_text(what: str, old: str | None, new: str | None) -> str:
     """Address: 56 Bogyoke Rd → 56 Bogyoke Road, Pabedan"""
     name = LOG_WHAT.get(what, what)
@@ -940,6 +947,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return f"{name}: {new}"
     if what == "late_entry":
         return f"{name}: {late_entry_text(old, new)}"
+    if what == "past_forfeit_payment":
+        return past_year_text(old)
     return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
 
 
@@ -996,6 +1005,15 @@ HISTORY_RECEIPT_DAY = " from {date}"
 HISTORY_PAWNED = "Lent {amount} Ks at {rate} · typed in at Night entry"
 HISTORY_SAVED = "Saved {loans} · {amount} Ks lent"
 HISTORY_REASON = "Reason: {reason}"
+
+
+def history_reason(changes: list[str], reason: str | None) -> str | None:
+    """Reason: …, unless a change already says it (the boss's OK past the 1-year date)."""
+    if not reason or any(change.startswith(reason) for change in changes):
+        return None
+    return HISTORY_REASON.format(reason=reason)
+
+
 HISTORY_NO_RECEIPT = "Without the receipt · case {number}"
 HISTORY_CASE_NO_LOAN = "{number} · no loan linked yet"
 XL_HISTORY_SHEET = "History"
@@ -1312,19 +1330,35 @@ def rounding_total_text(interest: Interest) -> tuple[str, str]:
 
 LOST_TITLE = "Lost receipts"
 LOST_HINT = (
-    "For customers who lost their receipt. Staff open cases and record visits. "
-    "Recording proof and redeeming need the password."
+    "Find the loan of a customer who lost the receipt. Start a case only when the shop "
+    "wants to follow it: then the Counter blocks the receipt until the case is closed."
 )
-NEW_CASE = "New case"
+FIND_LOAN_TITLE = "Find a loan without the receipt"
+FIND_LOAN_HINT = "Type what the customer says. Every detail helps; none is needed."
+ITEM_NOTE = "What item is it?"
+ITEM_PLACEHOLDER = "e.g. gold chain"
+CLEAR_SEARCH = "Clear"
+POSSIBLE_LOANS = "Possible loans"
+START_CASE = "Start a case"
+START_CASE_NO_LOAN = "Start a case without a loan"
+START_CASE_TITLE = "Start case {number}"
+START_FOR_LOAN = "For loan {code} · first line {line}. While the case is open, the Counter blocks its receipt."
+START_NO_LOAN = "No loan yet: the case keeps looking for it."
+START_NEEDS_NAME_ADDRESS = "Type the customer's name and address above to start a case."
+CASES = "Cases"
+CASES_DUE = "Cases · {n} due back today"
+CASES_TITLE = "Cases"
+CASES_HINT = "The customers the shop is following. A case's loan can't be paid at the Counter while it is open."
+FIND_A_LOAN = "Find a loan"
 ALL_CASES = "All cases"
 CASE_LISTS = {"due": "Due back today ({n})", "open": "Open ({n})", "closed": "Closed ({n})"}
-CASE_SEARCH = "Search by name, address or case number"
+CASE_SEARCH = "Name, address, item or case number"
 NO_CASES_DUE = "Nobody is due back today."
 NO_CASES = "No cases here."
 NO_CASES_MATCH = "No cases match “{text}”."
 CASE_STATUS = {
     CaseStatus.SEARCHING: "Looking for the loan",
-    CaseStatus.FOUND: "Loan found · waiting for proof",
+    CaseStatus.FOUND: "Loan found",
     CaseStatus.PROOF: "Proof recorded · ready to redeem",
     CaseStatus.REDEEMED: "Redeemed without receipt",
     CaseStatus.RECEIPT_FOUND: "Receipt found",
@@ -1333,6 +1367,7 @@ CASE_STATUS = {
 }
 CASE_LOAN = "Loan {code} · first line {line}"
 CASE_NO_LOAN = "Loan not found yet"
+CASE_ITEM = "Item: {item}"
 CASE_NO_LOAN_CLOSED = "No loan linked"
 CASE_OPENED = "Opened {date}"
 CASE_COME_BACK = "Come back: {date}"
@@ -1342,10 +1377,7 @@ CASE_META = "Opened {opened} · {state}"
 META_DUE_TODAY = "Due back today"
 META_COME_BACK = "Come back {date}"
 
-# New case
-NEW_CASE_TITLE = "New case <span style='color:#566070; font-weight:600'>{number}</span>"
-NEW_CASE_HINT = "Type what the customer remembers. Name and address are needed; fill in the rest only if they know it."
-THE_CUSTOMER = "The customer"
+# Find a loan, start a case
 CASE_NAME = "Name"
 CASE_ADDRESS = "Address"
 CASE_PHONE = "Phone (optional)"
@@ -1362,14 +1394,12 @@ RENEW_DATE_PLACEHOLDER = "If they renewed"
 NEW_AMOUNT_PLACEHOLDER = "After a partial payment"
 COME_BACK_ON = "Come back on"
 COME_BACK_HINT = "7 days from today. Change it if needed."
-MATCHES_TITLE = "Possible matches"
-MATCHES_HINT = (
-    "Updates as you type. Ticks show which details match. "
-    "Choose one if you're sure, or save without one and keep looking."
-)
-MATCHES_WAITING = "Type the name, address or amount to see possible matches."
-NO_MATCHES_NEW = "No matching loans. You can still save the case and keep looking."
-HITS = {Hit.NAME: "✓ name", Hit.ADDRESS: "✓ address", Hit.AMOUNT: "✓ amount", Hit.DATE: "✓ date"}
+MATCHES_HINT = "Updates as you type, most matching details first. Ticks show which details match."
+MATCHES_WAITING = "Type the name, address, item or amount to see the possible loans."
+NO_MATCHES_SEARCH = "No loan matches. You can still start a case and keep looking."
+HITS = {
+    Hit.NAME: "✓ name", Hit.ADDRESS: "✓ address", Hit.ITEM: "✓ item", Hit.AMOUNT: "✓ amount", Hit.DATE: "✓ date",
+}
 MATCH_FIRST = "First line: {line}"
 MATCH_NOW = "Now {amount}, counting from {date}"
 THIS_IS_THE_LOAN = "This is the loan"
@@ -1378,8 +1408,6 @@ ALREADY_DONE = "Already done"
 IN_CASE = "In case {number}"
 SAVE_CASE = "Save case {number}"
 CANCEL = "Cancel"
-SAVE_HINT_LINKED = "Loan {code} will be linked, and the Counter will block its receipt."
-SAVE_HINT_NONE = "No loan chosen: the case stays as “Looking for the loan”."
 NEEDS_NAME_ADDRESS = "Type at least the name and the address."
 CASE_DATE_FUTURE = "{field} can't be after today."
 COME_BACK_PAST = "The come-back date can't be before today."
@@ -1387,6 +1415,10 @@ COME_BACK_PAST = "The come-back date can't be before today."
 # One case
 TOLD_TITLE = "What the customer told us"
 TOLD_PHONE = "Phone"
+TOLD_ITEM = "Item"
+EDIT_CASE = "Edit"
+EDIT_CASE_TITLE = "Edit the case"
+EDIT_CASE_HINT = "Correct what the customer told us, or the come-back date. Each change goes in the case's history."
 TOLD_AMOUNT = "{amount} Ks"
 UNKNOWN = "—"
 THE_LOAN = "The loan"
@@ -1403,20 +1435,11 @@ CASE_MATCHES = "Not found yet. Possible matches from what the customer told us:"
 NO_LOAN_LINKED = "No loan was linked to this case."
 NO_MATCHES_CASE = "No matches. Ask for more details at the next visit."
 VISITS_TITLE = "Visits"
-NEXT_PROOF_TITLE = "Next step: proof"
-NEXT_PROOF_TEXT = (
-    "When the customer brings the village head's letter and their ID card, "
-    "check them, have them sign in the paper book, then record it here."
+NEXT_REDEEM_TITLE = "Next step"
+NEXT_REDEEM_TEXT = (
+    "When the customer brings proof, the shop checks it on paper. "
+    "Then redeem without the receipt here: it needs the boss's password."
 )
-RECORD_PROOF = "Record proof"
-PROOF_DONE_TITLE = "Proof recorded"
-PROOF_ROWS = (
-    "Name on the ID card", "ID card number", "Village head", "Village / ward", "Letter dated",
-    "Signed in the paper book",
-)
-PROOF_REASON_ROW = "Name differs because"
-SHOW_FULL_ID = "Show full ID"
-PASSWORD_TO_SHOW_ID = "Type the password to see the full ID number."
 REDEEM_NO_RECEIPT = "Redeem without receipt"
 VISIT_TITLE = "Record a visit"
 VISIT_HINT = "Write what happened today and when the customer should come back. No password needed."
@@ -1436,28 +1459,10 @@ YES_RECEIPT_FOUND = "Yes, receipt found"
 NOT_FOUND_QUESTION = "Close {number} as not found?"
 NOT_FOUND_DETAIL = "Use this when no matching loan exists. Needs the password."
 PASSWORD_TO_CLOSE = "Type the password to close the case."
-NEEDS_PASSWORD = "Needs password"
-PROOF_HINT = "Look at the original ID card and the village head's letter. Copy the details exactly."
-PROOF_ID_NAME = "Full name on the ID card"
-PROOF_ID_NUMBER = "ID card number"
-PROOF_VILLAGE_HEAD = "Village head's name"
-PROOF_VILLAGE = "Village / ward"
-PROOF_LETTER_DATE = "Date on the letter"
-ID_NUMBER_PLACEHOLDER = "e.g. 12/KaMaYa(N)123456"
-SAME_NAME = "Same name as on the loan: {name}"
-OTHER_NAME = "The name on the ID is different from the loan ({name})."
-OTHER_NAME_HINT = "Normally only the person named on the loan may collect. Write the reason to continue."
-PROOF_REASON = "Reason"
-SIGNED = "The customer signed in the paper book"
-SAVE_PROOF = "Save proof"
-PROOF_MISSING = "Still needed: {fields}."
-PROOF_MISSING_FIELDS = (
-    "name on the ID card", "ID card number", "village head's name", "village / ward", "date on the letter",
-)
-PROOF_NEEDS_REASON = "The ID name is different from the loan name. Write the reason to continue."
-PROOF_NEEDS_SIGNED = "Tick “The customer signed in the paper book” after they sign."
-PASSWORD_TO_PROOF = "Type the password to save the proof."
-LETTER_DATE_FUTURE = "The date on the letter can't be after today."
+PROOF_CHECKED = "Proof checked on paper"
+REDEEM_NOTE = "Note (optional)"
+REDEEM_NOTE_PLACEHOLDER = "e.g. Village head letter and ID card seen"
+REDEEM_NEEDS_TICK = "Tick “Proof checked on paper” once the shop has checked it."
 REDEEM_SAME = "Same calculation as a normal redeem"
 ROW_LOAN = "Loan"
 LOAN_LINE = "{code} · {amount} Ks at {rate}"
@@ -1468,7 +1473,7 @@ KEEP_PAWNED = (
     "If the customer wants to keep the gold pawned, make a new pawn with today's date "
     "and a new receipt, and enter it at Night entry tonight."
 )
-KEEP_LETTER = "Keep the village head's letter with the signed paper book entry, marked {number}."
+KEEP_PAPERS = "Keep the proof papers with the paper book, marked {number}."
 BACK_TO_CASES = "Back to all cases"
 CLOSED_REDEEMED = "On {date} · collected {total} Ks. If the old receipt shows up, the Counter shows this case and blocks it."
 CLOSED_RECEIPT_FOUND = "Closed on {date}. The customer found the receipt, so the Counter works normally."
@@ -1478,11 +1483,20 @@ CLOSED_MARKED = "Marked as lost in Admin on {date}, before the Lost receipts tab
 # Each step, in the Visits list and in History
 STEP_OPENED = "Case opened. Remembers {told}. Come back {date}."
 STEP_OPENED_NOTHING = "Case opened. Does not remember the date or amount. Come back {date}."
+STEP_ITEM = " Item: {item}."
 STEP_LINKED = "Loan {code} linked to this case. The Counter now blocks this receipt."
 STEP_VISIT = "{note} Come back {date}."
 STEP_PROOF = "Proof recorded: ID {id}, village head letter from {head}, {village}, dated {date}. Signed in the paper book."
 STEP_NAME_REASON = " Name differs from the loan because: {reason}"
+STEP_EDITED = "Case edited: {changes}."
 STEP_REDEEMED = "Redeemed without receipt. Collected {total} Ks. Item {code} released."
+STEP_REDEEMED_PAPER = "Redeemed without receipt; proof checked on paper. Collected {total} Ks. Item {code} released."
+STEP_NOTE = " Note: {note}"
+EDIT_FIELD_NAMES = {
+    "customer_name": "name", "address": "address", "phone": "phone", "item_note": "item",
+    "told_original_date": "original date", "told_original_amount": "original amount",
+    "told_renew_date": "renew date", "told_new_amount": "new amount", "come_back_on": "come back",
+}
 STEP_RECEIPT_FOUND = "The customer found the receipt. Case closed; the Counter works normally again."
 STEP_NOT_FOUND = "No matching loan found. Closed by the boss."
 STEP_MARKED = "Marked as lost in Admin, before the Lost receipts tab. Note: {note}"
@@ -1499,13 +1513,64 @@ OLD_RECEIPT_TEXT = (
     "Case {number} · ID: {name}, {id_number} · Village head letter from {head}, {village}, "
     "dated {date} · Signed in the paper book."
 )
+OLD_RECEIPT_TEXT_PAPER = "Case {number} · Proof checked on paper."
 OLD_RECEIPT_DO = "This receipt is no longer valid. Keep it and tell the boss."
 OPEN_CASE = "Open case {number}"
+
+# On the Counter: an item past its 1-year date (spec 6.2)
+PAST_YEAR_WARNING = "This item is past its 1-year date (since {date}). Tell the boss before taking money."
+PAST_YEAR_ALLOW = "Boss allows this payment"
+PAST_YEAR_ASK = "The boss's password allows this one payment, for this loan only."
+PAST_YEAR_ALLOWED = "This item is past its 1-year date (since {date}). The boss allowed this payment."
+PAST_YEAR_NEEDS_PASSWORD = "Type the password to allow the payment."
+PAST_YEAR_NEXT = "Past its 1-year date: the boss allows the payment first."
+PAST_YEAR_REASON = "Boss allowed a payment past the 1-year date"
+ALLOW = "Allow"
+PAST_YEAR_LOG = "Allowed · past since {date}"
 
 
 def case_list_label(key: str, n: int) -> str:
     """Due back today (2)"""
     return CASE_LISTS[key].format(n=n)
+
+
+def matches_count(n: int) -> str:
+    """12 loans match"""
+    return "1 loan matches" if n == 1 else f"{n:,} loans match"
+
+
+def cases_button(due: int) -> str:
+    """The Lost receipts page's way to the cases: Cases · 2 due back today"""
+    return CASES_DUE.format(n=due) if due else CASES
+
+
+def _told_values(told: dict) -> Told:
+    """What they remembered, as an OPENED step kept it (ISO dates, whole kyat)."""
+    day = lambda value: date.fromisoformat(value) if value else None  # noqa: E731
+    return Told(
+        original_date=day(told.get("told_original_date")), original_amount=told.get("told_original_amount"),
+        renew_date=day(told.get("told_renew_date")), new_amount=told.get("told_new_amount"),
+    )
+
+
+def edit_value(field: str, value: object) -> str:
+    """A case detail before or after an edit, as people read it."""
+    if value is None or value == "":
+        return "–"
+    if field in ("told_original_date", "told_renew_date", "come_back_on"):
+        return calc.format_date(date.fromisoformat(value))
+    if field in ("told_original_amount", "told_new_amount"):
+        return calc.format_ks(value)
+    return str(value)
+
+
+def edit_changes(note: str) -> str:
+    """name U Mya → U Mya Win; come back 21 Oct 2026 → 25 Oct 2026"""
+    changes = json.loads(note)
+    return "; ".join(
+        f"{EDIT_FIELD_NAMES.get(field, field)} {edit_value(field, old)} → {edit_value(field, new)}"
+        for field, (old, new) in changes.items()
+    )
 
 
 def stamp_day(stamp: str) -> str:
@@ -1584,8 +1649,13 @@ def step_text(
     kind = step.step
     come_back = calc.format_date(step.come_back_on) if step.come_back_on else ""
     if kind is CaseStep.OPENED:
-        told = told_text(case.told)
-        return STEP_OPENED.format(told=told, date=come_back) if told else STEP_OPENED_NOTHING.format(date=come_back)
+        # What they said then (kept with the step since 16 Nov 2026), however the case was edited later.
+        opened = json.loads(step.note) if step.note else {"told": None, "item": None}
+        told = told_text(_told_values(opened["told"]) if opened["told"] is not None else case.told)
+        text = STEP_OPENED.format(told=told, date=come_back) if told else STEP_OPENED_NOTHING.format(date=come_back)
+        return text + (STEP_ITEM.format(item=opened["item"]) if opened["item"] else "")
+    if kind is CaseStep.EDITED:
+        return STEP_EDITED.format(changes=edit_changes(step.note))
     if kind is CaseStep.LINKED:
         return STEP_LINKED.format(code=loan_code)
     if kind is CaseStep.VISIT:
@@ -1599,7 +1669,10 @@ def step_text(
         )
         return text + (STEP_NAME_REASON.format(reason=proof.name_reason) if proof.name_reason else "")
     if kind is CaseStep.REDEEMED:
-        return STEP_REDEEMED.format(total=calc.format_ks(total or 0), code=loan_code)
+        # Before 16 Nov 2026 the proof was recorded as a step of its own; since, it is checked on paper.
+        template = STEP_REDEEMED if case.proof is not None else STEP_REDEEMED_PAPER
+        text = template.format(total=calc.format_ks(total or 0), code=loan_code)
+        return text + (STEP_NOTE.format(note=step.note) if step.note else "")
     if kind is CaseStep.RECEIPT_FOUND:
         return STEP_RECEIPT_FOUND
     if kind is CaseStep.NOT_FOUND:

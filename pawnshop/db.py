@@ -436,6 +436,43 @@ def _v9_special_rate_snapshot(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v10_lost_case_items_and_edits(conn: sqlite3.Connection) -> None:
+    # Lost receipts, changed 16 Nov 2026 (spec 3.10): the shop checks the proof on paper,
+    # so a case no longer records it (cases that did keep it). A case has a note of what
+    # the item is, and can be edited: each edit is a step of its own. SQLite can't change
+    # a CHECK, so the steps table is made again with the new step and its rows copied.
+    conn.execute("ALTER TABLE lost_cases ADD COLUMN item_note TEXT")
+    statements = [
+        """
+        CREATE TABLE lost_case_steps_v10 (
+            id           INTEGER PRIMARY KEY,
+            case_id      INTEGER NOT NULL REFERENCES lost_cases (id),
+            at           TEXT    NOT NULL,
+            step         TEXT    NOT NULL CHECK (step IN (
+                             'opened', 'linked', 'visit', 'proof', 'edited',
+                             'redeemed', 'receipt_found', 'not_found', 'marked')),
+            note         TEXT,
+            come_back_on TEXT,
+            loan_id      INTEGER REFERENCES loans (id)
+        )
+        """,
+        "INSERT INTO lost_case_steps_v10 SELECT id, case_id, at, step, note, come_back_on, loan_id FROM lost_case_steps",
+        "DROP TABLE lost_case_steps",
+        "ALTER TABLE lost_case_steps_v10 RENAME TO lost_case_steps",
+        "CREATE INDEX idx_lost_case_steps_case ON lost_case_steps (case_id)",
+        """
+        CREATE TRIGGER lost_case_steps_no_update BEFORE UPDATE ON lost_case_steps
+        BEGIN SELECT RAISE(ABORT, 'lost_case_steps rows cannot be changed'); END
+        """,
+        """
+        CREATE TRIGGER lost_case_steps_no_delete BEFORE DELETE ON lost_case_steps
+        BEGIN SELECT RAISE(ABORT, 'lost_case_steps rows cannot be deleted'); END
+        """,
+    ]
+    for statement in statements:
+        conn.execute(statement)
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -448,6 +485,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v7_count_jobs_and_special_rate,
     _v8_item_code_order,
     _v9_special_rate_snapshot,
+    _v10_lost_case_items_and_edits,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

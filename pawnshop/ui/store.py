@@ -26,7 +26,6 @@ from pawnshop.repo import (
     LostCase,
     NewLoan,
     NewLostCase,
-    Proof,
     Repo,
     TxType,
     WriteJob,
@@ -226,13 +225,17 @@ class Store(QObject):
         self._lost_changed(loan=False)
         return case
 
-    def record_lost_proof(self, case_id: int, proof: Proof) -> LostCase:
-        case = self.repo.record_lost_proof(case_id, proof, today=self.today())
-        self._lost_changed(loan=True)
+    def edit_lost_case(self, case_id: int, changes: dict[str, object]) -> LostCase:
+        case = self.repo.edit_lost_case(case_id, changes, today=self.today())
+        self._lost_changed(loan=False)
         return case
 
-    def redeem_without_receipt(self, case_id: int, *, expected_total: int) -> ActionResult:
-        result = self.repo.redeem_without_receipt(case_id, today=self.today(), expected_total=expected_total)
+    def redeem_without_receipt(
+        self, case_id: int, *, expected_total: int, proof_checked: bool, note: str | None = None,
+    ) -> ActionResult:
+        result = self.repo.redeem_without_receipt(
+            case_id, today=self.today(), expected_total=expected_total, proof_checked=proof_checked, note=note,
+        )
         self._lost_changed(loan=True)
         if result.closed_jobs:
             self.jobs_changed.emit()
@@ -242,6 +245,10 @@ class Store(QObject):
         case = self.repo.close_lost_case(case_id, outcome)
         self._lost_changed(loan=case.loan_id is not None)
         return case
+
+    def allow_past_forfeit_payment(self, loan_id: int, reason: str) -> None:
+        """The boss's OK for one payment past the 1-year date (spec 6.2): the change log."""
+        self.repo.allow_past_forfeit_payment(loan_id, today=self.today(), reason=reason)
 
     def _lost_changed(self, loan: bool) -> None:
         self.lost_changed.emit()

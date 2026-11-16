@@ -317,6 +317,17 @@ class Timer:
         self.close(window, boss)
         return seconds
 
+    def lost_find(self) -> float:
+        repo, store, window, boss, clock = self.shop()
+        old_loans(repo, clock, self.n)  # every one a "Gold ring"
+        window.tab_bar.setCurrentIndex(5)
+        lost = window.lost
+        lost.show_find()
+        lost.find_form.item_input.setText("gold ring")
+        seconds = self.timed(lambda: (lost._update_find_matches(), window)[1])
+        self.close(window, boss)
+        return seconds
+
     def collect_when_busy(self) -> float:
         repo, store, window, boss, clock = self.shop()
         busy_day(repo, clock, self.n)
@@ -349,6 +360,7 @@ LISTS = [
     ("Admin, Forfeit items (300)", Timer.admin_forfeit),
     ("Admin, change log (300 changes)", Timer.change_log),
     ("Lost receipts, 300 open cases", Timer.lost_receipts),
+    ("Lost receipts, 300 loans match the search", Timer.lost_find),
     ("Counter, one payment while every list is busy", Timer.collect_when_busy),
 ]
 

@@ -1,21 +1,23 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""Lost receipts (spec 3.10): one case for each customer who lost a receipt, from
-the first visit until the loan is redeemed with proof or the case is closed.
+"""Lost receipts (spec 3.10, 6.7): find the loan of a customer who lost the receipt,
+and follow them with a case only when the shop wants to.
 
-Not behind the password: staff open cases, link the loan and record visits.
-Recording the proof, redeeming without the receipt and closing as not found ask
-for the password in place, and so does "Show full ID": until then ID numbers are
-partly hidden (12/KaMaYa(N)••••56). Three pages: the list of cases, a new case with its
-possible matches, and one case. The look follows design/mockup/lost_receipts.html.
+Not behind the password. Three pages: "Find a loan without the receipt" (the tab opens
+on it), the cases, and one case. The search shows every loan that may be the
+customer's, a batch of cards at a time; "Start a case" starts one, with that loan or
+none. A case keeps a come-back date and the visits, and while it is open with its
+loan, the Counter takes no money for that receipt. The shop checks the proof on
+paper; redeeming without the receipt and closing as not found ask for the password
+in place. The look follows design/mockup/lost_receipts.html.
 """
 from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QHideEvent, QResizeEvent, QShowEvent
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -23,6 +25,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -37,14 +40,12 @@ from pawnshop.repo import (
     LostCase,
     NewLostCase,
     NotActive,
-    Proof,
     QuoteChanged,
     RepoError,
     Status,
     Told,
     case_number,
     clean_text,
-    same_name,
 )
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
@@ -81,8 +82,10 @@ from pawnshop.ui.widgets import (
 
 log = logging.getLogger("pawnshop")
 
-LIST, NEW, CASE = 0, 1, 2
+FIND, LIST, CASE = 0, 1, 2
 COME_BACK_DAYS = 7  # "come back on" starts a week from today
+SEARCH_PAUSE_MS = 200  # the search runs once typing pauses
+MATCH_BATCH = 10  # match cards made at once: tall cards, about three on screen (30 took half a second)
 CARD_WIDTH, CARD_GAP = 360, 14  # case cards: at least this wide, as many in a row as fit
 CASE_CHIPS = {
     CaseStatus.SEARCHING: "info",
@@ -93,7 +96,7 @@ CASE_CHIPS = {
     CaseStatus.NOT_FOUND: "done",
     CaseStatus.MARKED: "done",
 }
-IDLE, PROOF, REDEEM, RECEIPT_FOUND, NOT_FOUND, DONE = "idle", "proof", "redeem", "receipt_found", "not_found", "done"
+IDLE, EDIT, REDEEM, RECEIPT_FOUND, NOT_FOUND, DONE = "idle", "edit", "redeem", "receipt_found", "not_found", "done"
 
 fd = calc.format_date
 ks = calc.format_ks
@@ -154,11 +157,28 @@ def _loan_now(loan: Loan, later_lines: tuple | list) -> str | None:
     return s.MATCH_NOW.format(amount=ks(loan.current_amount), date=fd(loan.current_start_date))
 
 
+def _date_problem(box: DateInput, caption: str, today: date) -> str | None:
+    """A date typed wrong, or after today (what the customer remembers)."""
+    if box.edit.text().strip() and box.value() is None:
+        return s.DATE_NEEDED.format(field=caption)
+    if box.value() is not None and box.value() > today:
+        return s.CASE_DATE_FUTURE.format(field=caption)
+    return None
+
+
+def _come_back_problem(box: DateInput, today: date) -> str | None:
+    if box.value() is None:
+        return s.DATE_NEEDED.format(field=s.COME_BACK_ON)
+    if box.value() < today:
+        return s.COME_BACK_PAST
+    return None
+
+
 # ------------------------------------------------------------ pieces
 
 
 class CaseCard(ClickableCard):
-    """One case in the list: its number and state, who, the loan, and when they come back."""
+    """One case in the list: its number and state, who, the item, the loan, and when they come back."""
 
     def __init__(self, case: LostCase, loan: Loan | None, today: date):
         super().__init__("caseCard")
@@ -176,6 +196,8 @@ class CaseCard(ClickableCard):
         who.setSpacing(2)
         who.addWidget(label(case.customer_name, "caseName", wrap=True))
         who.addWidget(label(case.address, "caseAddress", wrap=True))
+        if case.item_note:
+            who.addWidget(label(s.CASE_ITEM.format(item=case.item_note), "caseAddress", wrap=True))
         layout.addLayout(who)
         layout.addWidget(tabular(label(_loan_text(case, loan), "caseLoan", wrap=True)))
         layout.addStretch()
@@ -194,15 +216,17 @@ class CaseCard(ClickableCard):
 
 
 class MatchCard(QFrame):
-    """A loan that may be the customer's, the details that match, and "This is the loan"."""
+    """A loan that may be the customer's, the details that match, and its button: "Start a
+    case" (Find a loan) or "This is the loan" (a case looking for its loan)."""
 
     picked = Signal(int)  # the loan id
 
-    def __init__(self, match: Match, chosen: bool = False):
+    def __init__(self, match: Match, button_text: str, chosen: bool = False):
         super().__init__()
         self.setObjectName("matchCard")
         loan = match.loan
         self.loan_id = loan.id
+        self.button_text = button_text
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(8)
@@ -237,7 +261,7 @@ class MatchCard(QFrame):
             hits.addWidget(Chip(s.HITS[hit], "success"))
         hits.addStretch()
         layout.addLayout(hits)
-        self.button = button(self.blocked or s.THIS_IS_THE_LOAN)
+        self.button = button(self.blocked or button_text)
         self.button.setEnabled(self.blocked is None)
         layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeft)
         self.button.clicked.connect(lambda: self.picked.emit(self.loan_id))
@@ -246,8 +270,45 @@ class MatchCard(QFrame):
     def set_chosen(self, chosen: bool) -> None:
         set_prop(self, "chosen", chosen)
         if self.blocked is None:
-            self.button.setText(s.CHOSEN if chosen else s.THIS_IS_THE_LOAN)
+            self.button.setText(s.CHOSEN if chosen else self.button_text)
             set_prop(self.button, "kind", "primary" if chosen else None)
+
+
+class MatchList(QWidget):
+    """Every possible loan, most matching details first: a batch of cards now, the next
+    as the page is scrolled, so a long list stays quick (spec 3.10)."""
+
+    picked = Signal(int)
+
+    def __init__(self, button_text: str):
+        super().__init__()
+        self.button_text = button_text
+        self.layout_ = QVBoxLayout(self)
+        self.layout_.setContentsMargins(0, 0, 0, 0)
+        self.layout_.setSpacing(10)
+        self.cards: list[MatchCard] = []
+        self.chosen: int | None = None
+        self.batches: Batches | None = None
+
+    def scrolls_in(self, area: QScrollArea) -> None:
+        """The page's scroll area, which asks for more cards as it is scrolled."""
+        self.batches = Batches(area, self._card, lambda card, _: self.layout_.addWidget(card), batch=MATCH_BATCH)
+
+    def set_matches(self, matches: list[Match]) -> None:
+        clear_layout(self.layout_)
+        self.cards = []
+        self.batches.reset(matches)
+
+    def _card(self, match: Match) -> MatchCard:
+        card = MatchCard(match, self.button_text, match.loan.id == self.chosen)
+        card.picked.connect(self.picked)
+        self.cards.append(card)
+        return card
+
+    def choose(self, loan_id: int | None) -> None:
+        self.chosen = loan_id
+        for card in self.cards:
+            card.set_chosen(card.loan_id == loan_id)
 
 
 class TickBox(RichButton):
@@ -289,59 +350,96 @@ def _visit_item(day: str, text: str) -> QWidget:
     return item
 
 
-class ShowFullId(QWidget):
-    """[Show full ID] under the proof. This tab has no password, so ID numbers are
-    partly hidden until someone types the password here."""
+class ToldForm:
+    """Name, address, phone, the item and what they remember: the boxes Find a loan and
+    Edit the case both use."""
 
-    shown = Signal()
+    def __init__(self, store: Store, phone: bool):
+        self.name_input = _line(s.NAME_PLACEHOLDER)
+        self.address_input = _line(s.ADDRESS_PLACEHOLDER)
+        self.phone_input = _line(s.PHONE_PLACEHOLDER) if phone else None
+        self.item_input = _line(s.ITEM_PLACEHOLDER)
+        self.date_input = DateInput(None, today=store.today)
+        self.amount_input = MoneyInput()
+        self.amount_input.setPlaceholderText("455,000")
+        self.renew_date_input = DateInput(None, today=store.today)
+        self.renew_date_input.edit.setPlaceholderText(s.RENEW_DATE_PLACEHOLDER)
+        self.new_amount_input = MoneyInput()
+        self.new_amount_input.setPlaceholderText(s.NEW_AMOUNT_PLACEHOLDER)
 
-    def __init__(self, store: Store):
-        super().__init__()
-        self.store = store
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 4, 0, 0)
-        layout.setSpacing(12)
-        self.button = button(s.SHOW_FULL_ID, icon="lock", icon_size=16)
-        layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeft)
-        self.ask = QWidget()
-        ask = QVBoxLayout(self.ask)
-        ask.setContentsMargins(0, 0, 0, 0)
-        ask.setSpacing(12)
-        self.password = password_box()
-        ask.addWidget(_holder(field(s.PASSWORD, self.password), 320))
-        self.error = message("", "danger")
-        self.error.hide()
-        ask.addWidget(self.error)
-        buttons, self.cancel_button, self.yes_button = _two_buttons(s.CANCEL, s.SHOW_FULL_ID)
-        ask.addLayout(buttons)
-        layout.addWidget(self.ask)
-        self.button.clicked.connect(self.ask_password)
-        self.cancel_button.clicked.connect(self.reset)
-        self.yes_button.clicked.connect(self.check)
-        self.password.returnPressed.connect(self.check)
-        self.password.textEdited.connect(self.error.hide)
-        self.reset()
+    def who_grid(self) -> QGridLayout:
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(14)
+        grid.addLayout(field(s.CASE_NAME, self.name_input), 0, 0)
+        grid.addLayout(field(s.CASE_ADDRESS, self.address_input), 0, 1)
+        if self.phone_input is not None:
+            grid.addLayout(field(s.CASE_PHONE, self.phone_input), 1, 0)
+            grid.addLayout(field(s.ITEM_NOTE, self.item_input), 1, 1)
+        else:
+            grid.addLayout(field(s.ITEM_NOTE, self.item_input), 1, 0, 1, 2)
+        for column in range(2):
+            grid.setColumnStretch(column, 1)
+        return grid
 
-    def reset(self) -> None:
-        self.password.clear()
-        self.error.hide()
-        self.ask.hide()
-        self.button.show()
+    def told_grid(self) -> QGridLayout:
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(14)
+        grid.addLayout(field(s.TOLD_ORIGINAL_DATE, self.date_input), 0, 0)
+        grid.addLayout(field(s.TOLD_ORIGINAL_AMOUNT, self.amount_input), 0, 1)
+        grid.addLayout(field(s.TOLD_RENEW_DATE, self.renew_date_input), 1, 0)
+        grid.addLayout(field(s.TOLD_NEW_AMOUNT, self.new_amount_input), 1, 1)
+        for column in range(2):
+            grid.setColumnStretch(column, 1)
+        return grid
 
-    def ask_password(self) -> None:
-        self.button.hide()
-        self.ask.show()
-        self.password.setFocus()
+    def told(self) -> Told:
+        return Told(
+            original_date=self.date_input.value(),
+            original_amount=self.amount_input.value() or None,
+            renew_date=self.renew_date_input.value(),
+            new_amount=self.new_amount_input.value() or None,
+        )
 
-    def check(self) -> None:
-        problem = password_problem(self.store, self.password.text(), s.PASSWORD_TO_SHOW_ID)
-        if problem:
-            set_message(self.error, problem, "danger")
-            self.password.clear()
-            self.password.setFocus()
-            return
-        self.reset()
-        self.shown.emit()
+    def boxes(self) -> list[QLineEdit]:
+        return [box for box in (self.name_input, self.address_input, self.phone_input, self.item_input) if box]
+
+    def clear(self) -> None:
+        for box in (*self.boxes(), self.amount_input, self.new_amount_input):
+            box.clear()
+        for box in (self.date_input, self.renew_date_input):
+            box.clear()
+
+    def fill(self, case: LostCase) -> None:
+        self.name_input.setText(case.customer_name)
+        self.address_input.setText(case.address)
+        if self.phone_input is not None:
+            self.phone_input.setText(case.phone or "")
+        self.item_input.setText(case.item_note or "")
+        told = case.told
+        for box, day in ((self.date_input, told.original_date), (self.renew_date_input, told.renew_date)):
+            if day:
+                box.set_value(day)
+            else:
+                box.clear()
+        self.amount_input.set_value(told.original_amount)
+        self.new_amount_input.set_value(told.new_amount)
+
+    def problem(self, today: date) -> str | None:
+        """Name and address are needed; remembered dates are real and not after today."""
+        if not self.name_input.text().strip() or not self.address_input.text().strip():
+            return s.NEEDS_NAME_ADDRESS
+        return _date_problem(self.date_input, s.TOLD_ORIGINAL_DATE, today) or _date_problem(
+            self.renew_date_input, s.TOLD_RENEW_DATE, today
+        )
+
+    def changed_signals(self) -> list:
+        """Whatever is typed: the search runs again."""
+        signals = [box.textEdited for box in (self.name_input, self.address_input, self.item_input)]
+        signals += [box.value_changed for box in (self.amount_input, self.new_amount_input)]
+        signals += [box.edit.textChanged for box in (self.date_input, self.renew_date_input)]
+        return signals
 
 
 # ------------------------------------------------------------ the screen
@@ -354,31 +452,35 @@ class LostReceiptsScreen(QWidget):
         self.list_key = "due"
         self.cards: list[CaseCard] = []
         self._columns = 0
-        self.chosen_loan: int | None = None  # New case: the loan staff chose
-        self.new_matches: list[MatchCard] = []
-        self._candidates: list[Candidate] | None = None  # every loan, while New case is open
+        self._candidates: list[Candidate] | None = None  # every loan, while a search is on screen
+        self.start_loan: int | None = None  # Find a loan: the loan a case is being started for
+        self.starting = False  # the Start a case box is open
         self.case: LostCase | None = None  # the case on screen
         self.mode = IDLE  # what the case's right column shows
-        self.id_shown = False  # the full ID number, after the password; hidden again when the case or tab is left
-        self.case_matches: list[MatchCard] = []
         self.redeem_total: int | None = None
+        self.search_timer = QTimer(self)
+        self.search_timer.setSingleShot(True)
+        self.search_timer.setInterval(SEARCH_PAUSE_MS)
 
         self.pages = QStackedWidget()
+        self.find_scroll = page_scroll(self._build_find())
+        self.find_matches.scrolls_in(self.find_scroll)
         self.list_scroll = page_scroll(self._build_list())
         self.case_batches = Batches(self.list_scroll, self._case_card, self._place_card)
         self.case_batches.added.connect(lambda: tab_after(self.search_input, self.cards))
-        self.new_scroll = page_scroll(self._build_new())
         self.case_scroll = page_scroll(self._build_case())
-        for page in (self.list_scroll, self.new_scroll, self.case_scroll):
+        self.case_matches.scrolls_in(self.case_scroll)
+        for page in (self.find_scroll, self.list_scroll, self.case_scroll):
             self.pages.addWidget(page)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self.pages)
 
+        self.search_timer.timeout.connect(self._update_find_matches)
         store.lost_changed.connect(self._data_changed)
         store.loans_changed.connect(self._data_changed)
         store.day_changed.connect(self._data_changed)
-        self.show_list()
+        self.show_find()
 
     @staticmethod
     def _page() -> tuple[QWidget, QVBoxLayout]:
@@ -388,18 +490,18 @@ class LostReceiptsScreen(QWidget):
         page.setSpacing(20)
         return content, page
 
-    def _back_row(self, page: QVBoxLayout) -> object:
-        back = button(s.ALL_CASES, icon="chevron_left")
+    @staticmethod
+    def _back_row(page: QVBoxLayout, text: str) -> object:
+        back = button(text, icon="chevron_left")
         row = QHBoxLayout()
         row.addWidget(back)
         row.addStretch()
         page.addLayout(row)
-        back.clicked.connect(self.show_list)
         return back
 
-    # =========================================================== the list
+    # =========================================================== find a loan
 
-    def _build_list(self) -> QWidget:
+    def _build_find(self) -> QWidget:
         content, page = self._page()
         header = QHBoxLayout()
         header.setSpacing(12)
@@ -408,10 +510,186 @@ class LostReceiptsScreen(QWidget):
         heading.addWidget(label(s.LOST_TITLE, "pageTitle"))
         heading.addWidget(label(s.LOST_HINT, "pageHint", wrap=True))
         header.addLayout(heading, 1)
-        self.new_button = button(s.NEW_CASE, "primary", icon="plus", icon_size=20)
-        self.new_button.setProperty("variant", "tall")
-        header.addWidget(self.new_button, 0, Qt.AlignmentFlag.AlignBottom)
+        self.cases_button = button(s.CASES, icon="tray")
+        self.cases_button.setProperty("variant", "tall")
+        header.addWidget(self.cases_button, 0, Qt.AlignmentFlag.AlignBottom)
         page.addLayout(header)
+
+        columns = QHBoxLayout()
+        columns.setSpacing(20)
+        left = QVBoxLayout()
+        left.setSpacing(20)
+        form = Card(s.FIND_LOAN_TITLE, s.FIND_LOAN_HINT)
+        form.body.setSpacing(16)
+        self.find_form = ToldForm(self.store, phone=False)
+        form.body.addLayout(self.find_form.who_grid())
+        remembers = QVBoxLayout()
+        remembers.setSpacing(2)
+        remembers.setContentsMargins(0, 4, 0, 0)
+        remembers.addWidget(label(s.REMEMBERS_TITLE, "h2"))
+        remembers.addWidget(label(s.REMEMBERS_HINT, "fieldHint", wrap=True))
+        form.body.addLayout(remembers)
+        form.body.addLayout(self.find_form.told_grid())
+        self.clear_button = button(s.CLEAR_SEARCH, "link")
+        form.body.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignLeft)
+        left.addWidget(form)
+        left.addWidget(self._build_start())
+        left.addStretch()
+        columns.addLayout(left, 11)
+
+        matches = Card(s.POSSIBLE_LOANS, s.MATCHES_HINT)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.match_count = label("", "secondaryStrong", wrap=True)
+        top.addWidget(self.match_count, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.no_loan_button = button(s.START_CASE_NO_LOAN)
+        top.addWidget(self.no_loan_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        matches.body.addLayout(top)
+        self.matches_note = label("", "listEmpty", wrap=True)
+        self.matches_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        matches.body.addWidget(self.matches_note)
+        self.find_matches = MatchList(s.START_CASE)
+        matches.body.addWidget(self.find_matches)
+        columns.addWidget(matches, 10, Qt.AlignmentFlag.AlignTop)
+        page.addLayout(columns)
+        page.addStretch()
+
+        for signal in self.find_form.changed_signals():
+            signal.connect(lambda *_: self.search_timer.start())
+        for box in self.find_form.boxes():
+            box.textEdited.connect(self.start_error.hide)
+        self.cases_button.clicked.connect(self.show_list)
+        self.clear_button.clicked.connect(self.clear_find)
+        self.find_matches.picked.connect(self.start_case)
+        self.no_loan_button.clicked.connect(lambda: self.start_case(None))
+        return content
+
+    def _build_start(self) -> Card:
+        """Start a case: for the loan chosen, or none; the phone and when they come back."""
+        self.start_card = Card(s.START_CASE, object_name="stepCard")  # the title gets the case number
+        self.start_card.body.setSpacing(14)
+        self.start_text = label("", "caseText", wrap=True)
+        self.start_card.body.addWidget(self.start_text)
+        self.phone_input = _line(s.PHONE_PLACEHOLDER)
+        self.come_back_input = DateInput(None, today=self.store.today)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        top = Qt.AlignmentFlag.AlignTop
+        grid.addLayout(field(s.CASE_PHONE, self.phone_input), 0, 0, top)
+        come_back = field(s.COME_BACK_ON, self.come_back_input)
+        come_back.addWidget(label(s.COME_BACK_HINT, "fieldHint", wrap=True))
+        grid.addLayout(come_back, 0, 1, top)
+        for column in range(2):
+            grid.setColumnStretch(column, 1)
+        self.start_card.body.addLayout(grid)
+        self.start_error = message("", "danger")
+        self.start_error.hide()
+        self.start_card.body.addWidget(self.start_error)
+        buttons, self.start_cancel, self.save_case_button = _two_buttons(s.CANCEL, "")
+        self.start_card.body.addLayout(buttons)
+        self.start_card.hide()
+        self.start_cancel.clicked.connect(self.cancel_start)
+        self.save_case_button.clicked.connect(self.save_case)
+        self.phone_input.returnPressed.connect(self.save_case)
+        return self.start_card
+
+    def show_find(self) -> None:
+        """The tab's first page: the search, as it was left."""
+        self.case = None
+        self.mode = IDLE
+        self._candidates = candidates(self.store.repo)
+        self._update_find_matches()
+        self._show_cases_button()
+        self.pages.setCurrentIndex(FIND)
+
+    def _show_cases_button(self) -> None:
+        today = self.store.today()
+        self.cases_button.setText(f" {s.cases_button(len(self.store.repo.lost_cases_due(today)))}")
+
+    def clear_find(self) -> None:
+        self.find_form.clear()
+        self.cancel_start()
+        self._update_find_matches()
+        self.find_form.name_input.setFocus()
+
+    def _update_find_matches(self) -> None:
+        self.search_timer.stop()
+        form = self.find_form
+        found = possible_matches(
+            form.name_input.text(), form.address_input.text(), form.told(), self._candidates or [], form.item_input.text(),
+        )
+        if self.start_loan is not None and self.start_loan not in {m.loan.id for m in found or []}:
+            self.cancel_start()  # its loan no longer in the list
+        self.find_matches.chosen = self.start_loan
+        self.find_matches.set_matches(found or [])
+        self.match_count.setText(s.matches_count(len(found)) if found else "")
+        self.match_count.setVisible(bool(found))
+        self.matches_note.setText(s.MATCHES_WAITING if found is None else s.NO_MATCHES_SEARCH)
+        self.matches_note.setVisible(not found)
+
+    def start_case(self, loan_id: int | None) -> None:
+        """"Start a case" on a match, or without a loan: only when the shop wants to follow it."""
+        self.start_loan = loan_id
+        self.starting = True
+        self.find_matches.choose(loan_id)
+        number = case_number(self.store.repo.next_lost_case_number())
+        self.start_card.title.setText(s.START_CASE_TITLE.format(number=number))
+        self.save_case_button.setText(s.SAVE_CASE.format(number=number))
+        if loan_id is None:
+            self.start_text.setText(s.START_NO_LOAN)
+        else:
+            loan = self.store.repo.get_loan(loan_id)
+            line = calc.paper_line(loan.pawn_date, loan.original_amount)
+            self.start_text.setText(s.START_FOR_LOAN.format(code=s.item_label(loan), line=line))
+        self.phone_input.clear()
+        self.come_back_input.set_value(self.store.today() + timedelta(days=COME_BACK_DAYS))
+        self.start_error.hide()
+        self.start_card.show()
+        self.phone_input.setFocus()
+        QTimer.singleShot(0, lambda: self.find_scroll.ensureWidgetVisible(self.start_card, 0, 40))
+
+    def cancel_start(self) -> None:
+        self.start_loan = None
+        self.starting = False
+        self.find_matches.choose(None)
+        self.start_card.hide()
+
+    def save_case(self) -> None:
+        today, form = self.store.today(), self.find_form
+        problem = form.problem(today) or _come_back_problem(self.come_back_input, today)
+        if problem:
+            text = s.START_NEEDS_NAME_ADDRESS if problem == s.NEEDS_NAME_ADDRESS else problem
+            set_message(self.start_error, text, "danger")
+            name_missing = not form.name_input.text().strip()
+            if problem == s.NEEDS_NAME_ADDRESS:
+                (form.name_input if name_missing else form.address_input).setFocus()
+            return
+        new = NewLostCase(
+            customer_name=form.name_input.text().strip(), address=form.address_input.text().strip(),
+            phone=self.phone_input.text().strip() or None, told=form.told(), come_back_on=self.come_back_input.value(),
+            loan_id=self.start_loan, item_note=form.item_input.text().strip() or None,
+        )
+        try:
+            case = self.store.open_lost_case(new)
+        except RepoError as error:
+            set_message(self.start_error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        log.info("Opened lost-receipt case %s", case.number)
+        form.clear()  # ready for the next customer
+        self.cancel_start()
+        self.open_case(case.id)
+
+    # =========================================================== the cases
+
+    def _build_list(self) -> QWidget:
+        content, page = self._page()
+        self.list_back = self._back_row(page, s.FIND_A_LOAN)
+        self.list_back.clicked.connect(self.show_find)
+        heading = QVBoxLayout()
+        heading.setSpacing(4)
+        heading.addWidget(label(s.CASES_TITLE, "pageTitle"))
+        heading.addWidget(label(s.CASES_HINT, "pageHint", wrap=True))
+        page.addLayout(heading)
 
         card = Card()
         card.body.setSpacing(18)
@@ -436,13 +714,11 @@ class LostReceiptsScreen(QWidget):
 
         self.list_tabs.changed.connect(self._list_chosen)
         self.search_input.textChanged.connect(self._fill_list)
-        self.new_button.clicked.connect(self.new_case)
         return content
 
     def show_list(self) -> None:
         self.case = None
         self.mode = IDLE
-        self._candidates = None
         self._fill_list()
         self.pages.setCurrentIndex(LIST)
 
@@ -466,7 +742,7 @@ class LostReceiptsScreen(QWidget):
         text = _folded(self.search_input.text())
         shown = [
             case for case in lists[self.list_key]
-            if not text or text in _folded(f"{case.number} {case.customer_name} {case.address}")
+            if not text or text in _folded(f"{case.number} {case.customer_name} {case.address} {case.item_note or ''}")
         ]
         clear_layout(self.grid)
         self.cards = []
@@ -511,195 +787,11 @@ class LostReceiptsScreen(QWidget):
         super().resizeEvent(event)
         self._place_cards()
 
-    # =========================================================== new case
-
-    def _build_new(self) -> QWidget:
-        content, page = self._page()
-        self._back_row(page)
-        heading = QVBoxLayout()
-        heading.setSpacing(4)
-        self.new_title = rich("", "pageTitle", wrap=False)
-        heading.addWidget(self.new_title)
-        heading.addWidget(label(s.NEW_CASE_HINT, "pageHint", wrap=True))
-        page.addLayout(heading)
-
-        columns = QHBoxLayout()
-        columns.setSpacing(20)
-        form = Card(s.THE_CUSTOMER)
-        form.body.setSpacing(16)
-        self.name_input = _line(s.NAME_PLACEHOLDER)
-        self.address_input = _line(s.ADDRESS_PLACEHOLDER)
-        self.phone_input = _line(s.PHONE_PLACEHOLDER)
-        who = QGridLayout()
-        who.setHorizontalSpacing(16)
-        who.setVerticalSpacing(14)
-        who.addLayout(field(s.CASE_NAME, self.name_input), 0, 0)
-        who.addLayout(field(s.CASE_ADDRESS, self.address_input), 0, 1)
-        who.addLayout(field(s.CASE_PHONE, self.phone_input), 1, 0)
-        form.body.addLayout(who)
-        remembers = QVBoxLayout()
-        remembers.setSpacing(2)
-        remembers.setContentsMargins(0, 4, 0, 0)
-        remembers.addWidget(label(s.REMEMBERS_TITLE, "h2"))
-        remembers.addWidget(label(s.REMEMBERS_HINT, "fieldHint", wrap=True))
-        form.body.addLayout(remembers)
-        self.told_date_input = DateInput(None, today=self.store.today)
-        self.told_amount_input = MoneyInput()
-        self.told_amount_input.setPlaceholderText("455,000")
-        self.renew_date_input = DateInput(None, today=self.store.today)
-        self.renew_date_input.edit.setPlaceholderText(s.RENEW_DATE_PLACEHOLDER)
-        self.new_amount_input = MoneyInput()
-        self.new_amount_input.setPlaceholderText(s.NEW_AMOUNT_PLACEHOLDER)
-        told = QGridLayout()
-        told.setHorizontalSpacing(16)
-        told.setVerticalSpacing(14)
-        told.addLayout(field(s.TOLD_ORIGINAL_DATE, self.told_date_input), 0, 0)
-        told.addLayout(field(s.TOLD_ORIGINAL_AMOUNT, self.told_amount_input), 0, 1)
-        told.addLayout(field(s.TOLD_RENEW_DATE, self.renew_date_input), 1, 0)
-        told.addLayout(field(s.TOLD_NEW_AMOUNT, self.new_amount_input), 1, 1)
-        for column in range(2):
-            who.setColumnStretch(column, 1)
-            told.setColumnStretch(column, 1)
-        form.body.addLayout(told)
-        self.come_back_input = DateInput(None, today=self.store.today)
-        come_back = field(s.COME_BACK_ON, self.come_back_input)
-        come_back.addWidget(label(s.COME_BACK_HINT, "fieldHint"))
-        form.body.addWidget(_holder(come_back, 320))
-        columns.addWidget(form, 11, Qt.AlignmentFlag.AlignTop)
-
-        matches = Card(s.MATCHES_TITLE, s.MATCHES_HINT)
-        self.matches_note = label("", "listEmpty", wrap=True)
-        self.matches_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        matches.body.addWidget(self.matches_note)
-        self.matches_layout = QVBoxLayout()
-        self.matches_layout.setSpacing(10)
-        matches.body.addLayout(self.matches_layout)
-        columns.addWidget(matches, 10, Qt.AlignmentFlag.AlignTop)
-        page.addLayout(columns)
-
-        self.new_error = message("", "danger")
-        self.new_error.hide()
-        page.addWidget(self.new_error)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(14)
-        self.save_case_button = button("", "primary")
-        self.cancel_button = button(s.CANCEL)
-        for widget in (self.save_case_button, self.cancel_button):
-            widget.setProperty("variant", "tall")
-            buttons.addWidget(widget)
-        self.save_hint = label("", "secondary", wrap=True)
-        buttons.addWidget(self.save_hint, 1)
-        page.addLayout(buttons)
-        page.addStretch()
-
-        for box in (self.name_input, self.address_input):
-            box.textEdited.connect(self._update_new_matches)
-        for box in (self.told_amount_input, self.new_amount_input):
-            box.value_changed.connect(self._update_new_matches)
-        for box in (self.told_date_input, self.renew_date_input):
-            box.edit.textChanged.connect(self._update_new_matches)
-        for box in (self.name_input, self.address_input, self.phone_input):
-            box.textEdited.connect(self.new_error.hide)
-        self.save_case_button.clicked.connect(self.save_case)
-        self.cancel_button.clicked.connect(self.show_list)
-        return content
-
-    def new_case(self) -> None:
-        number = case_number(self.store.repo.next_lost_case_number())
-        self.new_title.setText(s.NEW_CASE_TITLE.format(number=number))
-        self.save_case_button.setText(s.SAVE_CASE.format(number=number))
-        for box in (self.name_input, self.address_input, self.phone_input, self.told_amount_input, self.new_amount_input):
-            box.clear()
-        for box in (self.told_date_input, self.renew_date_input):
-            box.clear()
-        self.come_back_input.set_value(self.store.today() + timedelta(days=COME_BACK_DAYS))
-        self.new_error.hide()
-        self.chosen_loan = None
-        self._candidates = candidates(self.store.repo)
-        self._update_new_matches()
-        self.pages.setCurrentIndex(NEW)
-        self.new_scroll.verticalScrollBar().setValue(0)
-        self.name_input.setFocus()
-
-    def _told(self) -> Told:
-        return Told(
-            original_date=self.told_date_input.value(),
-            original_amount=self.told_amount_input.value() or None,
-            renew_date=self.renew_date_input.value(),
-            new_amount=self.new_amount_input.value() or None,
-        )
-
-    def _update_new_matches(self) -> None:
-        found = possible_matches(self.name_input.text(), self.address_input.text(), self._told(), self._candidates or [])
-        if self.chosen_loan not in [match.loan.id for match in found or []]:
-            self.chosen_loan = None  # no longer in the list: not chosen
-        clear_layout(self.matches_layout)
-        self.new_matches = []
-        for match in found or []:
-            card = MatchCard(match, match.loan.id == self.chosen_loan)
-            card.picked.connect(self._choose)
-            self.new_matches.append(card)
-            self.matches_layout.addWidget(card)
-        self.matches_note.setText(s.MATCHES_WAITING if found is None else s.NO_MATCHES_NEW)
-        self.matches_note.setVisible(not found)
-        self._show_save_hint()
-
-    def _choose(self, loan_id: int) -> None:
-        self.chosen_loan = None if loan_id == self.chosen_loan else loan_id
-        for card in self.new_matches:
-            card.set_chosen(card.loan_id == self.chosen_loan)
-        self._show_save_hint()
-
-    def _show_save_hint(self) -> None:
-        if self.chosen_loan is None:
-            self.save_hint.setText(s.SAVE_HINT_NONE)
-        else:
-            code = s.item_label(self.store.repo.get_loan(self.chosen_loan))
-            self.save_hint.setText(s.SAVE_HINT_LINKED.format(code=code))
-
-    def _date_problem(self, box: DateInput, caption: str, today: date) -> str | None:
-        """A date typed wrong, or after today (what the customer remembers)."""
-        if box.edit.text().strip() and box.value() is None:
-            return s.DATE_NEEDED.format(field=caption)
-        if box.value() is not None and box.value() > today:
-            return s.CASE_DATE_FUTURE.format(field=caption)
-        return None
-
-    def _come_back_problem(self, box: DateInput, today: date) -> str | None:
-        if box.value() is None:
-            return s.DATE_NEEDED.format(field=s.COME_BACK_ON)
-        if box.value() < today:
-            return s.COME_BACK_PAST
-        return None
-
-    def save_case(self) -> None:
-        today = self.store.today()
-        name, address = self.name_input.text().strip(), self.address_input.text().strip()
-        problem = None if name and address else s.NEEDS_NAME_ADDRESS
-        problem = problem or self._date_problem(self.told_date_input, s.TOLD_ORIGINAL_DATE, today)
-        problem = problem or self._date_problem(self.renew_date_input, s.TOLD_RENEW_DATE, today)
-        problem = problem or self._come_back_problem(self.come_back_input, today)
-        if problem:
-            set_message(self.new_error, problem, "danger")
-            (self.name_input if not name else self.address_input if not address else self.come_back_input).setFocus()
-            return
-        new = NewLostCase(
-            customer_name=name, address=address, phone=self.phone_input.text().strip() or None,
-            told=self._told(), come_back_on=self.come_back_input.value(), loan_id=self.chosen_loan,
-        )
-        try:
-            case = self.store.open_lost_case(new)
-        except RepoError as error:
-            set_message(self.new_error, s.SAVE_FAILED.format(reason=error), "danger")
-            return
-        log.info("Opened lost-receipt case %s", case.number)
-        self.open_case(case.id)
-
     # =========================================================== one case
 
     def _build_case(self) -> QWidget:
         content, page = self._page()
-        self._back_row(page)
+        self._back_row(page, s.ALL_CASES).clicked.connect(self.show_list)
         heading = QVBoxLayout()
         heading.setSpacing(6)
         title = QHBoxLayout()
@@ -731,9 +823,9 @@ class LostReceiptsScreen(QWidget):
         right = QVBoxLayout()
         right.setSpacing(20)
         for card in (
-            self._build_proof_next(), self._build_proof_done(), self._build_visit(), self._build_other(),
-            self._build_found(), self._build_not_found(), self._build_proof_form(), self._build_redeem(),
-            self._build_done(), self._build_closed(),
+            self._build_next(), self._build_visit(), self._build_other(), self._build_found(),
+            self._build_not_found(), self._build_edit(), self._build_redeem(), self._build_done(),
+            self._build_closed(),
         ):
             right.addWidget(card)
         right.addStretch()
@@ -742,7 +834,14 @@ class LostReceiptsScreen(QWidget):
         return content
 
     def _build_told(self) -> Card:
-        card = Card(s.TOLD_TITLE)
+        card = Card()
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        top.addWidget(label(s.TOLD_TITLE, "h2"), 1)
+        self.edit_button = button(s.EDIT_CASE)
+        self.edit_button.setProperty("variant", "compact")
+        top.addWidget(self.edit_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        card.body.addLayout(top)
         who = QVBoxLayout()
         who.setSpacing(2)
         self.told_name = label("", "toldName", wrap=True)
@@ -753,15 +852,17 @@ class LostReceiptsScreen(QWidget):
         tiles = QGridLayout()
         tiles.setSpacing(10)
         captions = (s.TOLD_PHONE, s.TOLD_ORIGINAL_DATE, s.TOLD_ORIGINAL_AMOUNT.removesuffix(" (Ks)"), s.TOLD_RENEW_DATE,
-                    s.TOLD_NEW_AMOUNT.removesuffix(" (Ks)"))
+                    s.TOLD_NEW_AMOUNT.removesuffix(" (Ks)"), s.TOLD_ITEM)
         self.told_tiles = [Tile(caption) for caption in captions]
         for index, tile in enumerate(self.told_tiles):
             tile.setObjectName("toldTile")
             tile.layout().setContentsMargins(12, 10, 12, 10)
+            tile.value.setWordWrap(True)
             tiles.addWidget(tile, index // 3, index % 3)
         for column in range(3):
             tiles.setColumnStretch(column, 1)
         card.body.addLayout(tiles)
+        self.edit_button.clicked.connect(lambda: self._set_mode(EDIT))
         return card
 
     def _build_loan(self) -> Card:
@@ -789,41 +890,23 @@ class LostReceiptsScreen(QWidget):
         self.case_no_matches = label(s.NO_MATCHES_CASE, "listEmpty", wrap=True)
         self.case_no_matches.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card.body.addWidget(self.case_no_matches)
-        self.case_matches_layout = QVBoxLayout()
-        self.case_matches_layout.setSpacing(10)
-        card.body.addLayout(self.case_matches_layout)
+        self.case_matches = MatchList(s.THIS_IS_THE_LOAN)
+        self.case_matches.picked.connect(self.link)
+        card.body.addWidget(self.case_matches)
         self.no_loan_closed = label(s.NO_LOAN_LINKED, "secondary", wrap=True)
         card.body.addWidget(self.no_loan_closed)
         return card
 
-    def _build_proof_next(self) -> Card:
-        self.proof_next = Card(s.NEXT_PROOF_TITLE, object_name="nextStepCard")
-        self.proof_next.body.setSpacing(12)
-        self.proof_next.body.addWidget(label(s.NEXT_PROOF_TEXT, "caseText", wrap=True))
-        self.record_proof_button = button(s.RECORD_PROOF, "primary", icon="lock")
-        self.record_proof_button.setProperty("variant", "tall")
-        self.proof_next.body.addWidget(self.record_proof_button, 0, Qt.AlignmentFlag.AlignLeft)
-        self.record_proof_button.clicked.connect(lambda: self._set_mode(PROOF))
-        return self.proof_next
-
-    def _build_proof_done(self) -> Card:
-        self.proof_done = Card(object_name="proofCard")
-        heading = QHBoxLayout()
-        heading.setSpacing(10)
-        heading.addWidget(icons.icon_label("check", TONES["success"], 24))
-        heading.addWidget(label(s.PROOF_DONE_TITLE, "h2"), 1)
-        self.proof_done.body.addLayout(heading)
-        self.proof_rows = QVBoxLayout()
-        self.proof_rows.setSpacing(0)
-        self.proof_done.body.addLayout(self.proof_rows)
-        self.proof_show_id = ShowFullId(self.store)
-        self.proof_show_id.shown.connect(self._show_full_id)
-        self.proof_done.body.addWidget(self.proof_show_id)
+    def _build_next(self) -> Card:
+        """With its loan: when the proof has been checked on paper, redeem without the receipt."""
+        self.next_card = Card(s.NEXT_REDEEM_TITLE, object_name="nextStepCard")
+        self.next_card.body.setSpacing(12)
+        self.next_card.body.addWidget(label(s.NEXT_REDEEM_TEXT, "caseText", wrap=True))
         self.redeem_button = button(s.REDEEM_NO_RECEIPT, "primary", icon="lock")
         self.redeem_button.setProperty("variant", "tall")
-        self.proof_done.body.addWidget(self.redeem_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.next_card.body.addWidget(self.redeem_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.redeem_button.clicked.connect(lambda: self._set_mode(REDEEM))
-        return self.proof_done
+        return self.next_card
 
     def _build_visit(self) -> Card:
         self.visit_card = Card(s.VISIT_TITLE, s.VISIT_HINT)
@@ -896,63 +979,25 @@ class LostReceiptsScreen(QWidget):
         self.not_found_password.textEdited.connect(self.not_found_error.hide)
         return self.not_found_card
 
-    def _build_proof_form(self) -> Card:
-        self.proof_form = Card(object_name="stepCard")
-        self.proof_form.body.setSpacing(16)
-        heading = QHBoxLayout()
-        heading.setSpacing(10)
-        heading.addWidget(label(s.RECORD_PROOF, "h2"), 1)
-        heading.addWidget(Chip(s.NEEDS_PASSWORD, "neutral"), 0, Qt.AlignmentFlag.AlignVCenter)
-        self.proof_form.body.addLayout(heading)
-        self.proof_form.body.addWidget(label(s.PROOF_HINT, "caseText", wrap=True))
-        self.id_name_input = _line()
-        self.id_number_input = _line(s.ID_NUMBER_PLACEHOLDER)
-        self.village_head_input = _line()
-        self.village_input = _line()
-        self.letter_date_input = DateInput(None, today=self.store.today)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(14)
-        fields = (
-            (s.PROOF_ID_NAME, self.id_name_input), (s.PROOF_ID_NUMBER, self.id_number_input),
-            (s.PROOF_VILLAGE_HEAD, self.village_head_input), (s.PROOF_VILLAGE, self.village_input),
-            (s.PROOF_LETTER_DATE, self.letter_date_input),
-        )
-        for index, (caption, box) in enumerate(fields):
-            grid.addLayout(field(caption, box), index // 2, index % 2)
-        for column in range(2):
-            grid.setColumnStretch(column, 1)
-        self.proof_form.body.addLayout(grid)
-        self.name_ok = Notice("success", icon="check", size="small")
-        self.proof_form.body.addWidget(self.name_ok)
-        self.name_bad = QFrame()
-        self.name_bad.setObjectName("nameWarning")
-        bad = QVBoxLayout(self.name_bad)
-        bad.setContentsMargins(14, 14, 14, 14)
-        bad.setSpacing(10)
-        self.name_bad_title = label("", "nameWarningTitle", wrap=True)
-        bad.addWidget(self.name_bad_title)
-        bad.addWidget(label(s.OTHER_NAME_HINT, "nameWarningText", wrap=True))
-        self.reason_input = _note_box("", 2)
-        bad.addLayout(field(s.PROOF_REASON, self.reason_input))
-        self.proof_form.body.addWidget(self.name_bad)
-        self.signed_box = TickBox(s.SIGNED)
-        self.proof_form.body.addWidget(self.signed_box)
-        self.proof_password = self._password_field(self.proof_form)
-        self.proof_error = message("", "danger")
-        self.proof_error.hide()
-        self.proof_form.body.addWidget(self.proof_error)
-        buttons, self.proof_no, self.proof_yes = _two_buttons(s.GO_BACK, s.SAVE_PROOF)
-        self.proof_form.body.addLayout(buttons)
-        self.id_name_input.textChanged.connect(self._check_id_name)
-        for box in (self.id_name_input, self.id_number_input, self.village_head_input, self.village_input,
-                    self.proof_password):
-            box.textEdited.connect(self.proof_error.hide)
-        self.signed_box.toggled.connect(self.proof_error.hide)
-        self.proof_no.clicked.connect(lambda: self._set_mode(IDLE))
-        self.proof_yes.clicked.connect(self.save_proof)
-        self.proof_password.returnPressed.connect(self.save_proof)
-        return self.proof_form
+    def _build_edit(self) -> Card:
+        """Edit the case: what the customer told us, and the come-back date. No password."""
+        self.edit_card = Card(s.EDIT_CASE_TITLE, s.EDIT_CASE_HINT, object_name="stepCard")
+        self.edit_card.body.setSpacing(16)
+        self.edit_form = ToldForm(self.store, phone=True)
+        self.edit_card.body.addLayout(self.edit_form.who_grid())
+        self.edit_card.body.addLayout(self.edit_form.told_grid())
+        self.edit_come_back = DateInput(None, today=self.store.today)
+        self.edit_card.body.addWidget(_holder(field(s.COME_BACK_ON, self.edit_come_back), 280))
+        self.edit_error = message("", "danger")
+        self.edit_error.hide()
+        self.edit_card.body.addWidget(self.edit_error)
+        buttons, self.edit_no, self.edit_yes = _two_buttons(s.CANCEL, s.SAVE_CHANGES)
+        self.edit_card.body.addLayout(buttons)
+        self.edit_no.clicked.connect(lambda: self._set_mode(IDLE))
+        self.edit_yes.clicked.connect(self.save_edit)
+        for box in self.edit_form.boxes():
+            box.textEdited.connect(self.edit_error.hide)
+        return self.edit_card
 
     def _build_redeem(self) -> Card:
         self.redeem_card = Card(object_name="stepCard")
@@ -990,6 +1035,10 @@ class LostReceiptsScreen(QWidget):
         amount.addStretch()
         inside.addLayout(amount)
         self.redeem_card.body.addWidget(total)
+        self.proof_checked_box = TickBox(s.PROOF_CHECKED)  # the shop checks the proof on paper
+        self.redeem_card.body.addWidget(self.proof_checked_box)
+        self.redeem_note = _note_box(s.REDEEM_NOTE_PLACEHOLDER, 2)
+        self.redeem_card.body.addLayout(field(s.REDEEM_NOTE, self.redeem_note))
         self.redeem_password = self._password_field(self.redeem_card)
         self.redeem_error = message("", "danger")
         self.redeem_error.hide()
@@ -1000,6 +1049,7 @@ class LostReceiptsScreen(QWidget):
         self.redeem_yes.clicked.connect(self.redeem)
         self.redeem_password.returnPressed.connect(self.redeem)
         self.redeem_password.textEdited.connect(self.redeem_error.hide)
+        self.proof_checked_box.toggled.connect(self.redeem_error.hide)
         return self.redeem_card
 
     def _build_done(self) -> Card:
@@ -1028,8 +1078,8 @@ class LostReceiptsScreen(QWidget):
         keep = Notice("warning", size="small")
         keep.set(s.KEEP_PAWNED, "warning")
         self.done_card.body.addWidget(keep)
-        self.done_letter = label("", "resultText", wrap=True)
-        self.done_card.body.addWidget(self.done_letter)
+        self.done_papers = label("", "resultText", wrap=True)
+        self.done_card.body.addWidget(self.done_papers)
         self.done_button = button(s.BACK_TO_CASES, "primary")
         self.done_button.setProperty("variant", "tall")
         self.done_card.body.addWidget(self.done_button, 0, Qt.AlignmentFlag.AlignLeft)
@@ -1040,21 +1090,14 @@ class LostReceiptsScreen(QWidget):
         self.closed_card = Card(s.CASE_STATUS[CaseStatus.NOT_FOUND])  # the title is set for each case
         self.closed_text = label("", "caseText", wrap=True)
         self.closed_card.body.addWidget(self.closed_text)
-        self.closed_rows = QVBoxLayout()
-        self.closed_rows.setSpacing(0)
-        self.closed_card.body.addLayout(self.closed_rows)
-        self.closed_show_id = ShowFullId(self.store)
-        self.closed_show_id.shown.connect(self._show_full_id)
-        self.closed_card.body.addWidget(self.closed_show_id)
         return self.closed_card
 
     # ------------------------------------------------------------ filling a case
 
     def open_case(self, case_id: int) -> None:
-        """Show one case (from the list, after saving a new one, or from the Counter's red box)."""
+        """Show one case (from the list, after starting one, or from the Counter's red box)."""
         self.case = self.store.repo.get_lost_case(case_id)
         self._candidates = None
-        self._hide_full_id()
         self.visit_note.clear()
         self.visit_date.set_value(self.store.today() + timedelta(days=COME_BACK_DAYS))
         self.visit_error.hide()
@@ -1078,9 +1121,11 @@ class LostReceiptsScreen(QWidget):
             case.phone, told.original_date and fd(told.original_date),
             told.original_amount and s.TOLD_AMOUNT.format(amount=ks(told.original_amount)),
             told.renew_date and fd(told.renew_date), told.new_amount and s.TOLD_AMOUNT.format(amount=ks(told.new_amount)),
+            case.item_note,
         )
         for tile, value in zip(self.told_tiles, values):
             tile.set(value or s.UNKNOWN)
+        self.edit_button.setVisible(case.is_open)
 
         self.loan_box.setVisible(loan is not None)
         if loan is not None:
@@ -1102,87 +1147,52 @@ class LostReceiptsScreen(QWidget):
 
         clear_layout(self.visits_layout)
         total = repo.get_transaction(case.transaction_id).total_paid if case.transaction_id else None
-        id_number = s.IdNumber.FULL if self.id_shown else s.IdNumber.HIDDEN
         for step in repo.lost_steps(case.id):
             code = s.item_label(repo.get_loan(step.loan_id)) if step.loan_id else None
-            text = s.step_text(step, case, code, total, id_number)
+            text = s.step_text(step, case, code, total, s.IdNumber.HIDDEN)  # this tab has no password
             self.visits_layout.addWidget(_visit_item(s.stamp_day(step.at), text))
 
-        self._fill_proof_rows(self.proof_rows)
-        for show_id in (self.proof_show_id, self.closed_show_id):
-            show_id.setVisible(case.proof is not None and not self.id_shown)
         title, text = s.closed_text(case, total) if not case.is_open else ("", "")
         self.closed_card.title.setText(title)
         self.closed_text.setText(text)
-        self._fill_proof_rows(self.closed_rows)
         line = calc.paper_line(loan.pawn_date, loan.original_amount) if loan else ""
         self.found_text.setText(
             s.FOUND_DETAIL.format(line=line, number=case.number) if loan else s.FOUND_DETAIL_NO_LOAN.format(number=case.number)
         )
         self.not_found_card.title.setText(s.NOT_FOUND_QUESTION.format(number=case.number))
-        if loan is not None:
-            self._check_id_name()
 
     def _fill_case_matches(self, searching: bool) -> None:
-        clear_layout(self.case_matches_layout)
-        self.case_matches = []
         found = []
         if searching:
             case = self.case
             if self._candidates is None:
                 self._candidates = candidates(self.store.repo)
-            found = possible_matches(case.customer_name, case.address, case.told, self._candidates) or []
-            for match in found:
-                card = MatchCard(match)
-                card.picked.connect(self.link)
-                self.case_matches.append(card)
-                self.case_matches_layout.addWidget(card)
+            found = possible_matches(
+                case.customer_name, case.address, case.told, self._candidates, case.item_note or "",
+            ) or []
+        self.case_matches.set_matches(found)
+        self.case_matches.setVisible(searching)
         self.case_matches_title.setVisible(searching)
         self.case_no_matches.setVisible(searching and not found)
-
-    def _fill_proof_rows(self, layout: QVBoxLayout) -> None:
-        clear_layout(layout)
-        proof = self.case.proof
-        if proof is None:
-            return
-        number = proof.id_number if self.id_shown else s.hidden_id_number(proof.id_number)
-        values = (proof.id_name, number, proof.village_head, proof.village, fd(proof.letter_date), s.YES)
-        rows = list(zip(s.PROOF_ROWS, values))
-        if proof.name_reason:
-            rows.append((s.PROOF_REASON_ROW, proof.name_reason))
-        for caption, value in rows:
-            row = Row(caption)
-            row.set(value)
-            row.value.setWordWrap(True)
-            layout.addWidget(row)
-
-    def _show_full_id(self) -> None:
-        self.id_shown = True
-        self._fill_case()
-
-    def _hide_full_id(self) -> None:
-        self.id_shown = False
-        for show_id in (self.proof_show_id, self.closed_show_id):
-            show_id.reset()
 
     def _set_mode(self, mode: str) -> None:
         """The right column: the next step's card, a visit and Other, or one step's form."""
         self.mode = mode
-        if mode == PROOF:
-            for box in (self.id_name_input, self.id_number_input, self.village_head_input, self.village_input):
-                box.clear()
-            self.letter_date_input.clear()
-            self.reason_input.clear()
-            self.signed_box.setChecked(False)
-        for box, error in ((self.proof_password, self.proof_error), (self.redeem_password, self.redeem_error),
-                           (self.not_found_password, self.not_found_error)):
+        if mode == EDIT:
+            self.edit_form.fill(self.case)
+            self.edit_come_back.set_value(self.case.come_back_on)
+            self.edit_error.hide()
+        if mode == REDEEM:
+            self.proof_checked_box.setChecked(False)
+            self.redeem_note.clear()
+        for box, error in ((self.redeem_password, self.redeem_error), (self.not_found_password, self.not_found_error)):
             box.clear()
             error.hide()
         self._fill_case()
         if mode == REDEEM:
             self._fill_redeem()
         self._show_mode()
-        focus = {PROOF: self.id_name_input, REDEEM: self.redeem_password, NOT_FOUND: self.not_found_password,
+        focus = {EDIT: self.edit_form.name_input, REDEEM: self.proof_checked_box, NOT_FOUND: self.not_found_password,
                  RECEIPT_FOUND: self.found_yes}.get(mode)
         if focus is not None:
             focus.setFocus()
@@ -1191,28 +1201,17 @@ class LostReceiptsScreen(QWidget):
     def _show_mode(self) -> None:
         case, mode = self.case, self.mode
         idle = mode == IDLE
-        self.proof_next.setVisible(idle and case.status is CaseStatus.FOUND)
-        self.proof_done.setVisible(idle and case.status is CaseStatus.PROOF)
+        with_loan = case.status in (CaseStatus.FOUND, CaseStatus.PROOF)
+        self.next_card.setVisible(idle and with_loan)
         self.visit_card.setVisible(idle and case.is_open)
         self.other_card.setVisible(idle and case.is_open)
         self.not_found_row.setVisible(case.status is CaseStatus.SEARCHING)
         self.found_card.setVisible(mode == RECEIPT_FOUND)
         self.not_found_card.setVisible(mode == NOT_FOUND)
-        self.proof_form.setVisible(mode == PROOF)
+        self.edit_card.setVisible(mode == EDIT)
         self.redeem_card.setVisible(mode == REDEEM)
         self.done_card.setVisible(mode == DONE)
         self.closed_card.setVisible(not case.is_open and mode != DONE)
-
-    def _check_id_name(self) -> None:
-        """Proof: the name on the ID card against the loan's name, as it is typed."""
-        if self.case is None or self.case.loan_id is None:
-            return
-        loan_name = self.store.repo.get_loan(self.case.loan_id).customer_name
-        typed = self.id_name_input.text().strip()
-        ok = bool(typed) and same_name(typed, loan_name)
-        self.name_ok.set(s.SAME_NAME.format(name=loan_name) if ok else "", "success")
-        self.name_bad_title.setText(s.OTHER_NAME.format(name=loan_name))
-        self.name_bad.setVisible(bool(typed) and not ok)
 
     def _fill_redeem(self) -> None:
         """The normal redeem calculation (the Counter's), as of now."""
@@ -1248,7 +1247,7 @@ class LostReceiptsScreen(QWidget):
     def save_visit(self) -> None:
         note = self.visit_note.toPlainText().strip()
         problem = None if note else s.VISIT_NEEDS_NOTE
-        problem = problem or self._come_back_problem(self.visit_date, self.store.today())
+        problem = problem or _come_back_problem(self.visit_date, self.store.today())
         if problem:
             set_message(self.visit_error, problem, "danger")
             (self.visit_note if not note else self.visit_date).setFocus()
@@ -1260,6 +1259,34 @@ class LostReceiptsScreen(QWidget):
             return
         self.visit_note.clear()
         self.visit_date.set_value(self.store.today() + timedelta(days=COME_BACK_DAYS))
+        self._reload_case()
+
+    def save_edit(self) -> None:
+        """Every detail as the form has it; the case's history gets the ones that changed."""
+        today, form, case = self.store.today(), self.edit_form, self.case
+        problem = form.problem(today)
+        come_back = self.edit_come_back.value()
+        if not problem and come_back is None:
+            problem = s.DATE_NEEDED.format(field=s.COME_BACK_ON)
+        if not problem and come_back != case.come_back_on and come_back < today:
+            problem = s.COME_BACK_PAST
+        if problem:
+            set_message(self.edit_error, problem, "danger")
+            return
+        told = form.told()
+        changes = {
+            "customer_name": form.name_input.text().strip(), "address": form.address_input.text().strip(),
+            "phone": form.phone_input.text().strip() or None, "item_note": form.item_input.text().strip() or None,
+            "told_original_date": told.original_date, "told_original_amount": told.original_amount,
+            "told_renew_date": told.renew_date, "told_new_amount": told.new_amount, "come_back_on": come_back,
+        }
+        try:
+            self.store.edit_lost_case(case.id, changes)
+        except RepoError as error:
+            set_message(self.edit_error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        log.info("Edited lost-receipt case %s", case.number)
+        self.mode = IDLE
         self._reload_case()
 
     def confirm_receipt_found(self) -> None:
@@ -1282,45 +1309,13 @@ class LostReceiptsScreen(QWidget):
         self.mode = IDLE
         self._reload_case()
 
-    def save_proof(self) -> None:
-        today = self.store.today()
-        boxes = (self.id_name_input, self.id_number_input, self.village_head_input, self.village_input)
-        missing = [name for name, box in zip(s.PROOF_MISSING_FIELDS, boxes) if not box.text().strip()]
-        letter = self.letter_date_input.value()
-        if letter is None:
-            missing.append(s.PROOF_MISSING_FIELDS[4])
-        if missing:
-            return self._proof_problem(s.PROOF_MISSING.format(fields=", ".join(missing)))
-        if letter > today:
-            return self._proof_problem(s.LETTER_DATE_FUTURE, self.letter_date_input)
-        reason = self.reason_input.toPlainText().strip()
-        if self.name_bad.isVisibleTo(self.proof_form) and not reason:
-            return self._proof_problem(s.PROOF_NEEDS_REASON, self.reason_input)
-        if not self.signed_box.isChecked():
-            return self._proof_problem(s.PROOF_NEEDS_SIGNED, self.signed_box)
-        problem = password_problem(self.store, self.proof_password.text(), s.PASSWORD_TO_PROOF)
-        if problem:
-            self.proof_password.clear()
-            return self._proof_problem(problem, self.proof_password)
-        proof = Proof(
-            id_name=self.id_name_input.text().strip(), id_number=self.id_number_input.text().strip(),
-            village_head=self.village_head_input.text().strip(), village=self.village_input.text().strip(),
-            letter_date=letter, signed=True, name_reason=reason or None,
-        )
-        try:
-            self.store.record_lost_proof(self.case.id, proof)
-        except RepoError as error:
-            return self._proof_problem(s.SAVE_FAILED.format(reason=error))
-        log.info("Proof recorded for %s", self.case.number)
-        self.mode = IDLE
-        self._reload_case()
-
-    def _proof_problem(self, text: str, focus: QWidget | None = None) -> None:
-        set_message(self.proof_error, text, "danger")
-        if focus is not None:
-            focus.setFocus()
-
     def redeem(self) -> None:
+        if not self.proof_checked_box.isChecked():
+            set_message(self.redeem_error, s.REDEEM_NEEDS_TICK, "danger")
+            self.proof_checked_box.setFocus()
+            # The message, and the tick above it, once the page has made room for the message.
+            QTimer.singleShot(0, lambda: self.case_scroll.ensureWidgetVisible(self.redeem_error, 0, 40))
+            return
         problem = password_problem(self.store, self.redeem_password.text(), s.PASSWORD_TO_REDEEM)
         if problem:
             set_message(self.redeem_error, problem, "danger")
@@ -1328,7 +1323,10 @@ class LostReceiptsScreen(QWidget):
             self.redeem_password.setFocus()
             return
         try:
-            result = self.store.redeem_without_receipt(self.case.id, expected_total=self.redeem_total)
+            result = self.store.redeem_without_receipt(
+                self.case.id, expected_total=self.redeem_total, proof_checked=True,
+                note=self.redeem_note.toPlainText().strip() or None,
+            )
         except QuoteChanged:
             self._fill_redeem()
             set_message(self.redeem_error, s.QUOTE_CHANGED, "danger")
@@ -1343,7 +1341,7 @@ class LostReceiptsScreen(QWidget):
             total=ks(result.transaction.total_paid), name=self.case.customer_name, number=self.case.number,
         ))
         self.done_code.setText(s.item_label(loan))
-        self.done_letter.setText(s.KEEP_LETTER.format(number=self.case.number))
+        self.done_papers.setText(s.KEEP_PAPERS.format(number=self.case.number))
         self._set_mode(DONE)
         self.case_scroll.verticalScrollBar().setValue(0)  # from the password box, down the page
         self.done_button.setFocus()
@@ -1360,16 +1358,17 @@ class LostReceiptsScreen(QWidget):
         if not self.isVisible():
             return
         page = self.pages.currentIndex()
-        if page == LIST:
-            self._fill_list()
-        elif page == NEW:
+        if page == FIND:
             self._candidates = candidates(self.store.repo)
-            self._update_new_matches()
+            self._update_find_matches()
+            self._show_cases_button()
+        elif page == LIST:
+            self._fill_list()
         elif self.case is not None:
             self.case = self.store.repo.get_lost_case(self.case.id)
-            if self.mode != DONE and not self.case.is_open:
+            if self.mode not in (DONE, IDLE) and not self.case.is_open:
                 self.mode = IDLE  # closed meanwhile: its form no longer applies
-            self._fill_case()
+            self._fill_case()  # an open form keeps what is typed in it
             if self.mode == REDEEM:
                 self._fill_redeem()
             self._show_mode()
@@ -1378,10 +1377,3 @@ class LostReceiptsScreen(QWidget):
         super().showEvent(event)
         if not event.spontaneous():
             self._data_changed()
-
-    def hideEvent(self, event: QHideEvent) -> None:
-        """Another tab: the full ID number is hidden again, like a locked tab locks."""
-        super().hideEvent(event)
-        if not event.spontaneous() and self.id_shown:
-            self._hide_full_id()
-            self._fill_case()

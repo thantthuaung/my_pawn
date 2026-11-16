@@ -31,7 +31,6 @@ from pawnshop.repo import (  # noqa: E402
     ItemType,
     NewLoan,
     NewLostCase,
-    Proof,
     Repo,
     Told,
 )
@@ -195,10 +194,10 @@ def seed(repo: Repo, today: date) -> None:
 
     # Lost receipts: a case in each state, two of them due back today.
     def case(days_ago: int, name: str, address: str, told: Told, loan: int | None = None,
-             phone: str | None = None) -> int:
+             phone: str | None = None, item: str | None = None) -> int:
         day = ago(days_ago)
         at(day, 15)
-        new = NewLostCase(name, address, phone, told, day + timedelta(days=7), loan)
+        new = NewLostCase(name, address, phone, told, day + timedelta(days=7), loan, item)
         return repo.open_lost_case(new, today=day).id
 
     def visit(case_id: int, days_ago: int, note: str, come_back_in: int = 7) -> None:
@@ -206,23 +205,19 @@ def seed(repo: Repo, today: date) -> None:
         at(day, 15, 30)
         repo.add_lost_visit(case_id, note, day + timedelta(days=come_back_in), today=day)
 
-    def proof(case_id: int, days_ago: int, id_name: str, id_number: str, head: str, village: str) -> None:
-        day = ago(days_ago)
-        at(day, 11)
-        repo.record_lost_proof(case_id, Proof(id_name, id_number, head, village, day - timedelta(days=2), True), today=day)
-
     still_lost = "Came back. Receipt still lost. Asked for the village head letter and ID card."
     # Redeemed without the receipt: its old receipt is no longer valid (the Counter says so).
     b18 = pawn(43, "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha, Yangon",
                455_000, "Gold ring, 3 pe 2 yway")
-    zaw_lin = case(35, "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha", Told(original_amount=455_000), b18)
+    zaw_lin = case(35, "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha", Told(original_amount=455_000), b18,
+                   item="gold ring")
     not_found = case(30, "U Hla Win", "Thaketa", Told(original_amount=200_000))
     visit(zaw_lin, 28, still_lost)
     visit(not_found, 23, "Came back. Still no matching loan.")
-    proof(zaw_lin, 21, "Ko Zaw Lin", "12/LaMaNa(N)045678", "U Aung Myint", "Ward 3, Latha")
     at(ago(21), 11, 10)
     quote = repo.quote_redeem(repo.get_loan(b18), ago(21))
-    repo.redeem_without_receipt(zaw_lin, today=ago(21), expected_total=quote.total)
+    repo.redeem_without_receipt(zaw_lin, today=ago(21), expected_total=quote.total, proof_checked=True,
+                                note="Village head letter from U Aung Myint and ID card seen")
     found_again = case(20, "U Tun Tun", "Kyun Taw Road, Sanchaung", Told(original_amount=600_000), b12)
     at(ago(16), 16)
     repo.close_lost_case(not_found, CaseStatus.NOT_FOUND)
@@ -230,17 +225,18 @@ def seed(repo: Repo, today: date) -> None:
     repo.close_lost_case(found_again, CaseStatus.RECEIPT_FOUND)
     # Loan found, waiting for the proof: due back today. The Counter blocks the receipt.
     b19 = pawn(44, "U Mya", "No. 34, Pyay Road, Kamayut, Yangon", 455_000, "Gold necklace, 1 kyattha")
-    mya = case(14, "U Mya", "Pyay Road", Told(original_amount=455_000), b19, phone="09 450 123 456")
+    mya = case(14, "U Mya", "Pyay Road", Told(original_amount=455_000), b19, item="gold necklace")
+    at(ago(10), 10)
+    repo.edit_lost_case(mya, {"phone": "09 450 123 456"}, today=ago(10))  # the phone, given at the next visit
     visit(mya, 7, still_lost)
-    # Proof recorded, ready to redeem (a Burmese name).
-    khin_mar = case(9, "ဒေါ်ခင်မာ", "မဟာဗန္ဓုလလမ်း", Told(original_amount=180_000), b14)
-    proof(khin_mar, 2, "ဒေါ်ခင်မာ", "12/KaTaTa(N)078912", "ဦးမောင်မောင်", "ရပ်ကွက် ၂၊ ကျောက်တံတား")
-    visit(khin_mar, 2, "Proof checked. Coming back with the money.", come_back_in=3)
+    # Loan found, the proof checked on paper: coming back with the money (a Burmese name).
+    khin_mar = case(9, "ဒေါ်ခင်မာ", "မဟာဗန္ဓုလလမ်း", Told(original_amount=180_000), b14, item="ရွှေလက်စွပ်")
+    visit(khin_mar, 2, "Proof checked on paper. Coming back with the money.", come_back_in=3)
     # Still looking for the loan: one due back today (her loan was renewed), one later.
     b23 = pawn(80, "Daw Khin Khin", "No. 77, Thein Byu Road, Mingalar Taung Nyunt, Yangon",
                1_200_000, "Two gold bangles, 1 kyattha 8 pe", ItemType.PACKAGE)
     renew(b23, 48, months=1)
-    case(7, "Daw Khin Khin", "Thein Byu Road", Told(renew_date=ago(45), new_amount=1_200_000))
+    case(7, "Daw Khin Khin", "Thein Byu Road", Told(renew_date=ago(45), new_amount=1_200_000), item="gold bangles")
     case(2, "Ko Thura", "Bahan", Told(original_date=ago(22), original_amount=300_000), phone="09 790 555 210")
 
     # One Admin edit, for the change log.

@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 from helpers import TODAY
 from pawnshop.history import EventKind
 from pawnshop.repo import NewLoan
+from pawnshop.ui.lost_receipts import MATCH_BATCH
 from pawnshop.ui.widgets import Batches
 from scripts.time_lists import LISTS, Clock, busy_day, lost_cases, old_loans, renewed_today, time_lists
 
@@ -123,6 +124,7 @@ def test_admin_with_300_items_to_forfeit_and_300_changes(busy):
 def test_lost_receipts_with_300_open_cases(busy):
     lost_cases(busy.repo, N)
     lost = busy.open_tab(5)
+    lost.cases_button.click()
     lost.list_tabs.buttons["open"].click()
     busy.settle()
     assert len(lost.cards) == Batches.BATCH
@@ -132,6 +134,22 @@ def test_lost_receipts_with_300_open_cases(busy):
     assert len(lost.cards) == 2 * Batches.BATCH
     lost.case_batches.everything()
     assert len(lost.cards) == N and lost.list_tabs.buttons["open"].text() == "Open (300)"
+
+
+def test_lost_receipts_with_300_loans_matching_the_search(busy):
+    old_loans(busy.repo, busy.clock, N)  # every one a "Gold ring"
+    lost = busy.open_tab(5)
+    lost.find_form.item_input.setText("gold ring")
+    lost.search_timer.timeout.emit()
+    busy.settle()
+    assert lost.match_count.text() == "300 loans match"
+    assert len(lost.find_matches.cards) == MATCH_BATCH < Batches.BATCH  # tall cards: fewer at once (30 took 0.5 s)
+    bar = lost.find_scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())  # scrolled down: the next batch
+    busy.settle()
+    assert len(lost.find_matches.cards) == 2 * MATCH_BATCH
+    lost.find_matches.batches.everything()
+    assert len(lost.find_matches.cards) == N
 
 
 def test_the_timing_command_times_every_list(qapp):

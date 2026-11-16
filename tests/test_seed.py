@@ -22,7 +22,8 @@ def test_seed_builds_every_screen_state(tmp_path):
     loans = repo.all_loans()
     assert {loan.status for loan in loans} == {Status.ACTIVE, Status.DONE, Status.FORFEITED}
     assert any(loan.current_start_date > TODAY for loan in loans)  # paid ahead
-    assert {case.status for case in repo.lost_cases()} == set(CaseStatus) - {CaseStatus.MARKED}
+    # Every state but the two only older versions made: marked in Admin, and proof recorded on screen.
+    assert {case.status for case in repo.lost_cases()} == set(CaseStatus) - {CaseStatus.MARKED, CaseStatus.PROOF}
     assert len(repo.lost_cases_due(TODAY)) == 2  # like the mockup's badge
     assert any(loan.reported_lost for loan in loans) and any(loan.redeemed_without_receipt for loan in loans)
     assert any(loan.current_rate == Decimal("2.5") for loan in loans)

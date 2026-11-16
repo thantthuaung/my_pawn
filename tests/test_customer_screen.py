@@ -17,7 +17,7 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QLabel, QLineEdit, QWidget
 
-from helpers import TODAY, fully_visible
+from helpers import TODAY, fully_visible, old_proof
 from pawnshop import app as app_module
 from pawnshop import db, security
 from pawnshop.repo import (
@@ -29,7 +29,6 @@ from pawnshop.repo import (
     ItemType,
     NewLoan,
     NewLostCase,
-    Proof,
     Repo,
     Told,
     TxType,
@@ -91,8 +90,7 @@ def test_it_shows_the_name_and_the_amount_and_nothing_else_ever(shop):
     second = add(shop, "Daw Hnin Wai", code="W-2", item_type=ItemType.PACKAGE)
     third = add(shop, "Ko Zaw Lin", code="W-3")
     case = repo.open_lost_case(NewLostCase("U Kyaw Min", "12 Bogyoke Road", "09123456789", Told(), TODAY, first.id), today=TODAY)
-    proof = Proof("U Kyaw Min", "12/KaMaYa(N)123456", "U Hla", "Pabedan", TODAY, True)
-    repo.record_lost_proof(case.id, proof, today=TODAY)
+    old_proof(repo, case.id, "U Kyaw Min", "12/KaMaYa(N)123456", "U Hla", "Pabedan", TODAY)  # from before
     repo.close_lost_case(case.id, CaseStatus.RECEIPT_FOUND)
     send(shop, first)
     store.send_to_count(second.id, TxType.RENEW, months_paid=1, expected_total=13_500)

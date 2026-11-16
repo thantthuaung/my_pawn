@@ -10,7 +10,7 @@ from datetime import date, timedelta
 import pytest
 
 from helpers import TODAY
-from pawnshop.repo import NewLostCase, Proof, Told
+from pawnshop.repo import NewLostCase, Told
 
 SECOND = 1.0
 
@@ -64,9 +64,7 @@ def test_the_boss_screen_follows_every_receipt_whatever_the_main_window_shows(sh
     store.renew(mya.id, months_paid=1, expected_total=repo.quote_renew(mya, TODAY, 1).total)
     follows_within_a_second(shop, lambda: waiting(shop) == ("1 waiting", [(3, True)]))
     case = store.open_lost_case(NewLostCase("U Mya", "Pyay Road", None, Told(), TODAY + timedelta(days=7), mya.id))
-    store.record_lost_proof(case.id, Proof("U Mya", "12/KaMaYa(N)123456", "U Tin Maung", "Ward 5",
-                                           date(2026, 10, 19), True, None))
     mya = repo.get_loan(mya.id)
-    store.redeem_without_receipt(case.id, expected_total=repo.quote_redeem(mya, TODAY).total)
+    store.redeem_without_receipt(case.id, expected_total=repo.quote_redeem(mya, TODAY).total, proof_checked=True)
     follows_within_a_second(shop, lambda: waiting(shop) == ("All done", []))
     assert shop.boss.isVisible()

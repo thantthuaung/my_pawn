@@ -11,6 +11,7 @@ The look follows design/mockup/counter.html.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
@@ -91,6 +92,7 @@ TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
 
 fd = calc.format_date
 ks = calc.format_ks
+log = logging.getLogger("pawnshop")
 
 
 def loan_chips(loan: Loan) -> list[tuple[str, str]]:
@@ -112,6 +114,82 @@ def loan_chips(loan: Loan) -> list[tuple[str, str]]:
 
 def bold(text: str) -> str:
     return f"<b style='color:{TEXT}'>{escape(text)}</b>"
+
+
+class PastYearBox(QWidget):
+    """At the top of a loan past its 1-year date (spec 6.2): a red warning, and the boss's
+    password in place, which allows this one payment. Allowed, it turns orange."""
+
+    allowed = Signal()
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self.notice = Notice("danger", size="small")
+        self.allow_button = button(s.PAST_YEAR_ALLOW, icon="lock", icon_size=16)
+        self.allow_button.setProperty("variant", "compact")
+        self.notice.layout().addWidget(self.allow_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.notice)
+        self.ask = QWidget()
+        ask = QVBoxLayout(self.ask)
+        ask.setContentsMargins(0, 0, 0, 0)
+        ask.setSpacing(8)
+        ask.addWidget(label(s.PAST_YEAR_ASK, "fieldLabel", wrap=True))
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.password = password_box()
+        row.addWidget(self.password, 1)
+        self.cancel_button = button(s.CANCEL)
+        self.yes_button = button(s.ALLOW, "primary")
+        row.addWidget(self.cancel_button)
+        row.addWidget(self.yes_button)
+        ask.addLayout(row)
+        self.error = message("", "danger")
+        self.error.hide()
+        ask.addWidget(self.error)
+        layout.addWidget(self.ask)
+        self.allow_button.clicked.connect(self.ask_password)
+        self.cancel_button.clicked.connect(self.close_ask)
+        self.yes_button.clicked.connect(self.check)
+        self.password.returnPressed.connect(self.check)
+        self.password.textEdited.connect(self.error.hide)
+        self.close_ask()
+        self.hide()
+
+    def show_for(self, loan: Loan, allowed: bool) -> None:
+        since = fd(loan.forfeitable_from)
+        if allowed:
+            self.notice.set(s.PAST_YEAR_ALLOWED.format(date=since), "warning")
+            self.close_ask()
+        else:
+            self.notice.set(s.PAST_YEAR_WARNING.format(date=since), "danger")
+        self.allow_button.setVisible(not allowed and not self.ask.isVisibleTo(self))
+        self.show()
+
+    def ask_password(self) -> None:
+        self.allow_button.hide()
+        self.password.clear()
+        self.error.hide()
+        self.ask.show()
+        self.password.setFocus()
+
+    def close_ask(self) -> None:
+        self.password.clear()
+        self.error.hide()
+        self.ask.hide()
+        self.allow_button.show()
+
+    def check(self) -> None:
+        problem = password_problem(self.store, self.password.text(), s.PAST_YEAR_NEEDS_PASSWORD)
+        if problem:
+            set_message(self.error, problem, "danger")
+            self.password.clear()
+            self.password.setFocus()
+            return
+        self.allowed.emit()
 
 
 class LostBlock(QFrame):
@@ -695,6 +773,7 @@ class CounterScreen(QWidget):
         self.renew_months: Decimal | None = None
         self._month_keys: list[Decimal] | None = None
         self._last_search: tuple | None = None
+        self.allowed_past_loan: int | None = None  # past its 1-year date: the boss allowed this payment
         self.result_cards: list[ClickableCard] = []
         self._quote_total: int | None = None
         self._confirm_detail = ""
@@ -900,6 +979,8 @@ class CounterScreen(QWidget):
 
     def pick(self, loan_id: int) -> None:
         self.loan = self.store.repo.get_loan(loan_id)
+        self.allowed_past_loan = None  # a new payment: past its 1-year date, the boss allows it again
+        self.past_year.close_ask()
         self.mode = REDEEM
         self.mode_control.set_current(REDEEM)
         self.renew_months = None
@@ -939,6 +1020,10 @@ class CounterScreen(QWidget):
         page = QVBoxLayout(self.loan_page)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(12)
+        # At the top, always in view: an item past its 1-year date (spec 6.2).
+        self.past_year = PastYearBox(self.store)
+        self.past_year.allowed.connect(self._past_year_allowed)
+        page.addWidget(self.past_year)
         page.addWidget(self.loan_scroll, 1)
         page.addWidget(self._build_total())  # pinned: always in view
         # In Total to collect's place, so it is in view too: a receipt reported lost,
@@ -1436,6 +1521,7 @@ class CounterScreen(QWidget):
         self.boss_note_holder.hide()
         self.lost_block.hide()
         self.waiting_notice.hide()
+        self.past_year.hide()
 
         if loan.reported_lost:  # no Redeem, Renew or Partial payment for it (spec 3.10)
             self.collect_card.hide()
@@ -1463,6 +1549,8 @@ class CounterScreen(QWidget):
         self.done_notice.hide()
         self.collect_card.show()
         self.total_box.show()
+        if self._past_year():
+            self.past_year.show_for(loan, allowed=self.allowed_past_loan == loan.id)
 
         owed = calc.months_owed(loan.current_start_date, today)
         self.r_from.set(fd(loan.current_start_date))
@@ -1579,10 +1667,13 @@ class CounterScreen(QWidget):
     def _show_old_receipt(self) -> None:
         case = self.store.repo.get_lost_case(self.loan.lost_case)
         proof = case.proof
-        text = s.OLD_RECEIPT_TEXT.format(
-            number=case.number, name=proof.id_name, id_number=s.hidden_id_number(proof.id_number), head=proof.village_head,
-            village=proof.village, date=fd(proof.letter_date),
-        )
+        if proof is None:  # since 16 Nov 2026 the shop checks the proof on paper
+            text = s.OLD_RECEIPT_TEXT_PAPER.format(number=case.number)
+        else:
+            text = s.OLD_RECEIPT_TEXT.format(
+                number=case.number, name=proof.id_name, id_number=s.hidden_id_number(proof.id_number),
+                head=proof.village_head, village=proof.village, date=fd(proof.letter_date),
+            )
         title = s.OLD_RECEIPT_TITLE.format(date=fd(self._closed_on() or self.loan.done_date))
         self.lost_block.set(title, text, s.OLD_RECEIPT_DO, case.id)
 
@@ -1619,8 +1710,32 @@ class CounterScreen(QWidget):
             self.total_chip.set(*s.rounding_total_text(interest))
         self.next_text.setText(next_text)
         self.main_button.setText(button_text.format(total=s.NO_TOTAL if total is None else ks(total)))
-        self.main_button.setEnabled(total is not None)
-        self.send_button.setEnabled(total is not None)
+        self.main_button.setEnabled(total is not None and not self._past_year_blocked())
+        self.send_button.setEnabled(total is not None and not self._past_year_blocked())
+        if self._past_year_blocked():
+            self.next_text.setText(s.PAST_YEAR_NEXT)
+
+    def _past_year(self) -> bool:
+        """An active loan past its 1-year date ("Forfeits after …"): it may be forfeited (spec 10.5)."""
+        loan = self.loan
+        return loan is not None and loan.status is Status.ACTIVE and calc.can_forfeit(loan.forfeit_from_date, self.store.today())
+
+    def _past_year_blocked(self) -> bool:
+        """Collect and Send to count wait for the boss, for this loan and this payment only."""
+        return self._past_year() and self.allowed_past_loan != self.loan.id
+
+    def _past_year_allowed(self) -> None:
+        """The boss's password: this payment may be taken. In the change log and History."""
+        try:
+            self.store.allow_past_forfeit_payment(self.loan.id, s.PAST_YEAR_REASON)
+        except RepoError as error:
+            set_message(self.past_year.error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        log.info("Boss allowed a payment past the 1-year date: %s", self.loan.item_code)
+        self.allowed_past_loan = self.loan.id
+        self._refresh_collect()
+        if self.main_button.isEnabled():
+            self.main_button.setFocus()
 
     def _blocked(self, text: str) -> None:
         self.collect_message.set(text, "warning")
@@ -1629,7 +1744,7 @@ class CounterScreen(QWidget):
     # -------------------------------------------------------- confirm, save
 
     def _ask_confirm(self) -> None:
-        if self._action is None or self._quote_total is None:
+        if self._action is None or self._quote_total is None or self._past_year_blocked():
             return
         self.main_button.hide()
         self.send_button.hide()
@@ -1647,7 +1762,7 @@ class CounterScreen(QWidget):
 
     def _send_to_count(self) -> None:
         """Saves no payment: a counting job, and the Counter clears for the next customer (spec 3.12)."""
-        if self._action is None or self._quote_total is None:
+        if self._action is None or self._quote_total is None or self._past_year_blocked():
             return
         kind, value = self._action
         try:
@@ -1703,6 +1818,7 @@ class CounterScreen(QWidget):
         self._fill_loan()
 
     def _show_result(self, kind: str, loan: Loan, result: ActionResult) -> None:
+        self.allowed_past_loan = None  # the payment the boss allowed is taken
         body = self.result_card.body
         clear_layout(body)
         transaction = result.transaction
@@ -1761,6 +1877,7 @@ class CounterScreen(QWidget):
 
     def next_customer(self) -> None:
         self.loan = None
+        self.allowed_past_loan = None
         self._last_search = None
         clear_layout(self.cards_layout)
         self.cards_layout.addStretch()

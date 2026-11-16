@@ -366,8 +366,9 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
     months, months_format = _months(t.months_paid if money else None)
     receipt = event.receipt.number if event.receipt else None
     if event.kind is EventKind.ADMIN:
-        details = "; ".join(s.change_text(c.what, c.old_value, c.new_value) for c in event.changes)
-        details += f" · {s.HISTORY_REASON.format(reason=event.reason)}" if event.reason else ""
+        changes = [s.change_text(c.what, c.old_value, c.new_value) for c in event.changes]
+        reason = s.history_reason(changes, event.reason)
+        details = "; ".join(changes) + (f" · {reason}" if reason else "")
     elif event.kind is EventKind.GIVEN_BACK:
         details = s.HISTORY_GIVEN_BACK.format(
             n=receipt, day=s.receipt_day(event.receipt.day, day or event.at.date()),

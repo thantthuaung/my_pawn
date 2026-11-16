@@ -5,9 +5,11 @@ remember. Every loan is searched, done ones too, so staff can see when the loan
 was already closed.
 
 A loan matches on each detail that fits: any word of the name or the address
-(not "U", "Daw", "Road" and the like), the original amount or the amount now,
-and dates within about a month of the first line or of a later line. The loans
-with the most matching details come first.
+(not "U", "Daw", "Road" and the like), the item (every word of it in the loan's
+description: "gold chain"), the original amount or the amount now, and dates
+within about a month of the first line or of a later line. The loans with the
+most matching details come first, all of them. Each loan's words are made ready
+once (candidates), so a search as staff type stays quick.
 
 No Qt here.
 """
@@ -22,7 +24,6 @@ from enum import StrEnum
 from pawnshop.repo import Loan, Repo, Status, Told, clean_text
 
 DATE_WINDOW = timedelta(days=31)  # "about a month" either side of what they remember
-MATCHES_SHOWN = 5
 
 # Words that say nothing about who it is, in English and Burmese.
 HONORIFICS = {"u", "daw", "ko", "ma", "maung", "mg", "ဦး", "ဒေါ်", "ကို", "မောင်", "မ"}
@@ -37,16 +38,25 @@ _SEPARATORS = re.compile(r"[\s,.;:/()\[\]\-–—၊။]+")
 class Hit(StrEnum):
     NAME = "name"
     ADDRESS = "address"
+    ITEM = "item"
     AMOUNT = "amount"
     DATE = "date"
 
 
 @dataclass(frozen=True)
 class Candidate:
-    """A loan with its lines after the first (renewals, partial payments): (date, amount)."""
+    """A loan with its lines after the first (renewals, partial payments): (date, amount),
+    and its name, address and description ready to search (folded: no capitals)."""
 
     loan: Loan
     later_lines: tuple[tuple[date, int], ...] = ()
+    name: str = ""
+    address: str = ""
+    description: str = ""
+
+    @classmethod
+    def of(cls, loan: Loan, later_lines: Iterable[tuple[date, int]] = ()) -> Candidate:
+        return cls(loan, tuple(later_lines), _fold(loan.customer_name), _fold(loan.address), _fold(loan.description))
 
 
 @dataclass(frozen=True)
@@ -59,11 +69,20 @@ class Match:
 def candidates(repo: Repo) -> list[Candidate]:
     """Every loan, any status, with its later lines."""
     lines = repo.later_lines()
-    return [Candidate(loan, tuple(lines.get(loan.id, ()))) for loan in repo.all_loans()]
+    return [Candidate.of(loan, lines.get(loan.id, ())) for loan in repo.all_loans()]
+
+
+def _fold(text: str) -> str:
+    return clean_text(text).casefold()
 
 
 def _words(text: str) -> list[str]:
-    return [word for word in _SEPARATORS.split(clean_text(text).casefold()) if word]
+    return [word for word in _SEPARATORS.split(_fold(text)) if word]
+
+
+def item_words(item: str) -> list[str]:
+    """The words of "What item is it?": all of them must be in a loan's description."""
+    return [word for word in _words(item) if len(word) >= 2]
 
 
 def name_words(name: str) -> list[str]:
@@ -86,21 +105,24 @@ def _near(a: date, b: date) -> bool:
     return abs(a - b) <= DATE_WINDOW
 
 
-def possible_matches(name: str, address: str, told: Told, loans: Iterable[Candidate]) -> list[Match] | None:
-    """The best matches, most matching details first (at most MATCHES_SHOWN), or
-    None when nothing has been typed to search by."""
-    names, places = name_words(name), address_words(address)
-    if not names and not places and told.is_empty():
+def possible_matches(
+    name: str, address: str, told: Told, loans: Iterable[Candidate], item: str = "",
+) -> list[Match] | None:
+    """Every loan that matches, most matching details first, or None when nothing has
+    been typed to search by."""
+    names, places, things = name_words(name), address_words(address), item_words(item)
+    if not names and not places and not things and told.is_empty():
         return None
     found = []
     for candidate in loans:
         loan, later = candidate.loan, candidate.later_lines
         hits = []
-        loan_name, loan_address = clean_text(loan.customer_name).casefold(), clean_text(loan.address).casefold()
-        if any(word in loan_name for word in names):
+        if any(word in candidate.name for word in names):
             hits.append(Hit.NAME)
-        if any(word in loan_address for word in places):
+        if any(word in candidate.address for word in places):
             hits.append(Hit.ADDRESS)
+        if things and all(word in candidate.description for word in things):
+            hits.append(Hit.ITEM)
         new = told.new_amount
         if loan.original_amount == told.original_amount or (
             new is not None and (loan.current_amount == new or any(amount == new for _, amount in later))
@@ -114,4 +136,4 @@ def possible_matches(name: str, address: str, told: Told, loans: Iterable[Candid
             found.append(Match(loan, later, tuple(hits)))
     # Most details first; then active loans, then the newest.
     found.sort(key=lambda m: (-len(m.hits), m.loan.status is not Status.ACTIVE, -m.loan.pawn_date.toordinal(), -m.loan.id))
-    return found[:MATCHES_SHOWN]
+    return found

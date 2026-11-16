@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QFileDialog
 from helpers import PASSWORD, TODAY, Shop, cut_off
 from pawnshop import night_draft
 from pawnshop import records as r
-from pawnshop.repo import NewLoan, NewLostCase, Proof, Told, TxType
+from pawnshop.repo import NewLoan, TxType
 from pawnshop.ui.widgets import Notice
 from test_night_entry import change_date
 
@@ -100,6 +100,26 @@ def counter_notices(look):
     c.next_customer()
 
 
+def past_year_notices(look, tmp_path, qapp):
+    """A shop with a loan from a year ago (the main one starts on 1 Sep 2026)."""
+    folder = tmp_path / "past"
+    folder.mkdir()
+    shop = Shop(folder, qapp)
+    shop.window.resize(*look.size)
+    try:
+        c = shop.counter
+        shop.find(shop.add_loan(date(2025, 9, 10), 455_000, code="K-07", name="ဒေါ်နီနီဝင်း"))
+        look.check("Counter, past its 1-year date", shop)
+        c.past_year.allow_button.click()
+        c.past_year.yes_button.click()  # no password: the red line under it
+        look.check("Counter, past its 1-year date: the password", shop)
+        c.past_year.password.setText(PASSWORD)
+        c.past_year.yes_button.click()
+        look.check("Counter, past its 1-year date: allowed", shop)
+    finally:
+        shop.close()
+
+
 def export_notices(look, monkeypatch, tmp_path):
     shop = look.shop
     long_folder = tmp_path / "Pawn shop exports for the owner" / "November 2026, every day of the month"
@@ -132,22 +152,22 @@ def export_notices(look, monkeypatch, tmp_path):
 def lost_notices(look):
     shop = look.shop
     loan = shop.add_loan(date(2026, 9, 10), 455_000, code="L-1", name="U Mya")
-    case = shop.repo.open_lost_case(
-        NewLostCase("U Mya", "Pyay Road", None, Told(original_amount=455_000), TODAY + timedelta(days=7), loan.id),
-        today=TODAY,
-    )
     lost = shop.open_tab(LOST)
-    lost.open_case(case.id)
+    lost.find_form.name_input.setText("U Mya")
+    lost.find_form.address_input.setText("Pyay Road")
+    lost.find_form.item_input.setText("Gold necklace")
+    lost.search_timer.timeout.emit()
+    next(card for card in lost.find_matches.cards if card.loan_id == loan.id).button.click()
+    lost.save_case_button.click()
+    case = lost.case
     look.check("Lost receipts, a case with its loan")
-    lost.record_proof_button.click()
-    lost.id_name_input.setText("U Mya")
-    look.check("Lost receipts, proof: the same name")
-    shop.repo.record_lost_proof(
-        case.id, Proof("U Mya", "12/KaMaYa(N)123456", "U Tin Maung", "Ward 5, Kamayut", date(2026, 10, 19), True, None),
-        today=TODAY,
-    )
-    lost.open_case(case.id)
+    lost.edit_button.click()
+    look.check("Lost receipts, editing the case")
+    lost.edit_no.click()
     lost.redeem_button.click()
+    lost.redeem_yes.click()
+    look.check("Lost receipts, redeem: tick the proof first")
+    lost.proof_checked_box.click()
     lost.redeem_password.setText(PASSWORD)
     lost.redeem_yes.click()
     look.check("Lost receipts, redeemed: keep it pawned")
@@ -183,8 +203,9 @@ def test_no_notice_is_cut_off_or_drawn_over_itself(shop, size, monkeypatch, tmp_
     shop.settle()
     look = Looker(shop, size)
     counter_notices(look)
+    past_year_notices(look, tmp_path, qapp)
     export_notices(look, monkeypatch, tmp_path)
     lost_notices(look)
     night_notices(look, tmp_path, qapp)
-    assert len(look.found) == 23  # every state was looked at
+    assert len(look.found) == 27  # every state was looked at
     assert {state: found for state, found in look.found.items() if found} == {}

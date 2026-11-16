@@ -11,11 +11,11 @@ from PySide6.QtGui import QColor, QPalette, QTextLayout
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QVBoxLayout, QWidget
 
-from helpers import PASSWORD, TODAY
+from helpers import PASSWORD, TODAY, old_proof
 from pawnshop import db, export
 from pawnshop import records as r
 from pawnshop.records import Filters, RecordList, Sort
-from pawnshop.repo import ItemType, Loan, NewLoan, NewLostCase, Proof, Repo, Status, Told, TxType, transaction_from_row
+from pawnshop.repo import ItemType, Loan, NewLoan, NewLostCase, Repo, Status, Told, TxType, transaction_from_row
 from pawnshop.ui import records as records_screen
 from pawnshop.ui import strings as s
 from pawnshop.ui.fast_table import ELLIPSIS, FastTable, Row, Text, cut_points
@@ -595,9 +595,9 @@ def proved_case(repo):
     [loan] = repo.add_loans([NewLoan(date(2026, 9, 10), "B-19", "U Mya", "Pyay Road", 455_000, "Gold ring")])
     case = repo.open_lost_case(NewLostCase("U Mya", "Pyay Road", None, Told(), TODAY + timedelta(days=7), loan.id),
                                today=TODAY)
-    proof = Proof("U Mya", "12/KaMaYa(N)123456", "U Tin Maung", "Ward 5", date(2026, 10, 19), True, None)
-    repo.record_lost_proof(case.id, proof, today=TODAY)
-    repo.redeem_without_receipt(case.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total)
+    old_proof(repo, case.id)  # a case from before: its ID number must never reach Excel
+    repo.redeem_without_receipt(case.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total,
+                                proof_checked=True)
 
 
 def save_as(monkeypatch, path, asked):
