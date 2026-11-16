@@ -18,7 +18,7 @@ from pawnshop.ui.admin import breakable, log_cells
 from scripts import reset_password
 from scripts import seed_sample_data as seed_script
 
-NIGHT, REPORTS, ADMIN = 1, 2, 3
+NIGHT, REPORTS, ADMIN, HISTORY = 1, 2, 3, 4
 
 
 def gate(shop, index):
@@ -82,12 +82,17 @@ def test_remembered_settings_are_not_logged(tmp_path):
 # ------------------------------------------------------------ the locks
 
 
-def test_night_entry_reports_and_admin_start_locked(shop):
-    for index in (NIGHT, REPORTS, ADMIN):
+def test_night_entry_admin_and_history_start_locked_and_reports_is_open(shop):
+    for index in (NIGHT, ADMIN, HISTORY):
         shop.window.tab_bar.setCurrentIndex(index)
         shop.settle()
         assert not gate(shop, index).is_unlocked()
         assert gate(shop, index).lock_page.isVisible()
+    assert not shop.window.lock_button.isVisible()
+    shop.window.tab_bar.setCurrentIndex(REPORTS)  # anyone can open it (spec 6.5, 15 Nov 2026)
+    shop.settle()
+    assert gate(shop, REPORTS) is shop.window.reports and shop.window.reports.isVisible()
+    assert shop.window.tab_bar.tabIcon(REPORTS).isNull() and not shop.window.tab_bar.tabIcon(ADMIN).isNull()
     assert not shop.window.lock_button.isVisible()
 
 
@@ -109,11 +114,11 @@ def test_the_lock_page_checks_the_password(shop):
 
 
 def test_a_tab_locks_again_when_left_and_with_the_lock_button(shop):
-    shop.open_tab(REPORTS)
+    shop.open_tab(ADMIN)
     assert shop.window.lock_button.isVisible()
     shop.window.tab_bar.setCurrentIndex(0)  # back to the Counter
     shop.settle()
-    assert not gate(shop, REPORTS).is_unlocked()
+    assert not gate(shop, ADMIN).is_unlocked()
     assert not shop.window.lock_button.isVisible()
     shop.open_tab(NIGHT)
     shop.window.lock_button.click()
@@ -124,7 +129,7 @@ def test_a_tab_locks_again_when_left_and_with_the_lock_button(shop):
 
 
 def test_one_password_opens_all_three(shop):
-    for index in (NIGHT, REPORTS, ADMIN):
+    for index in (NIGHT, ADMIN, HISTORY):
         screen = shop.open_tab(index)
         assert gate(shop, index).is_unlocked() and screen.isVisible()
 
@@ -168,11 +173,11 @@ def test_first_use_asks_the_owner_to_set_the_password(tmp_path, qapp):
             ("password", "Set when the app was first used")
         ]
         # The other tabs now ask for that password.
-        shop.window.tab_bar.setCurrentIndex(REPORTS)
+        shop.window.tab_bar.setCurrentIndex(HISTORY)
         shop.settle()
-        assert gate(shop, REPORTS).lock_page.title.text() == "Reports is locked"
-        type_password(shop, REPORTS, "gold-1234")
-        assert gate(shop, REPORTS).is_unlocked()
+        assert gate(shop, HISTORY).lock_page.title.text() == "History is locked"
+        type_password(shop, HISTORY, "gold-1234")
+        assert gate(shop, HISTORY).is_unlocked()
     finally:
         shop.close()
 
@@ -443,11 +448,11 @@ def test_change_the_password(shop):
     entry = shop.repo.audit_entries()[0]
     assert (entry.what, entry.reason) == ("password", "Changed in Admin")
     assert "ruby" not in str(entry)
-    shop.window.tab_bar.setCurrentIndex(REPORTS)
+    shop.window.tab_bar.setCurrentIndex(HISTORY)
     shop.settle()
-    assert type_password(shop, REPORTS, PASSWORD).error.isVisible()  # the old one no longer works
-    type_password(shop, REPORTS, "ruby-5678")
-    assert gate(shop, REPORTS).is_unlocked()
+    assert type_password(shop, HISTORY, PASSWORD).error.isVisible()  # the old one no longer works
+    type_password(shop, HISTORY, "ruby-5678")
+    assert gate(shop, HISTORY).is_unlocked()
 
 
 # ------------------------------------------------------------ change log

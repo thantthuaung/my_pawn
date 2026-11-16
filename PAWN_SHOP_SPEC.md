@@ -461,10 +461,10 @@ Wrap every money action in a single database transaction. For example, a renewal
 
 ## 6. Screens
 
-One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒 | **Admin** 🔒 | **History** 🔒 | **Lost receipts**, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong. At the right of the header: **Lock** (on an unlocked tab), **Boss screen** and **About** (6.9).
+One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **Admin** 🔒 | **History** 🔒 | **Lost receipts**, plus a separate **Boss screen** window. Show today's date in the header so staff notice if the PC clock is wrong. At the right of the header: **Lock** (on an unlocked tab, and on Reports while its hidden figures show), **Boss screen** and **About** (6.9).
 
 ### 6.1 Password
-- **One password** unlocks Night entry, Reports, Admin and History. Counter, Lost receipts and the Boss screen need no password; in Lost receipts, recording the proof, redeeming without the receipt and closing as not found ask for it in place (3.10), and so does the Counter's Special rate switch, every time (3.13).
+- **One password** unlocks Night entry, Admin and History. Reports opens without it, but shows some figures only after it (6.5, changed 15 Nov 2026). Counter, Lost receipts and the Boss screen need no password; in Lost receipts, recording the proof, redeeming without the receipt and closing as not found ask for it in place (3.10), and so does the Counter's Special rate switch, every time (3.13).
 - On first run, ask the owner to set the password.
 - Store it hashed (`hashlib.pbkdf2_hmac` with a random salt), never in plain text.
 - A tab locks again when the user leaves it or presses **Lock**.
@@ -578,10 +578,18 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** 🔒
 - **A list left unsaved** (the app closed, crashed or lost power) is kept in a file next to the database and comes back on the next start. The app opens on Night entry, locked, with a notice above the lock: "Restored 1 unsaved entry from last night. Unlock Night entry to check it and save it." Night entry itself says "It is not saved yet. Check it, then press Save." "Them" is only for more than one entry (14 Nov 2026). A file that can't be read is kept aside, and the notice says where.
 - The notice above the lock grows to fit its text: at least as wide as the lock card under it, the title and the line under it one under the other. When a long notice needs the room, the space above it shrinks, so the password box stays in view.
 
-### 6.5 Reports (🔒)
+### 6.5 Reports
 
-For a chosen date (default today). Changed 14 Nov 2026: split into a Counter report and an Entry report, under a day summary. From top to bottom:
-- **Day summary:** **Money in** (the total collected at the Counter) − **Money lent** (the new loans) = **Net for the day**, which can be below zero. Then the note that the totals only include loans in the app (10.6).
+For a chosen date (default today). Changed 14 Nov 2026: split into a Counter report and an Entry report. From top to bottom (the note that the totals only include loans in the app, 10.6, comes first):
+- **No day summary** on screen (removed 15 Nov 2026; the Excel file keeps it).
+- **Open to everyone** (changed 15 Nov 2026: it was behind the password). Some details stay hidden until the boss shows them:
+  - Counter report: only **Total collected** shows. Interest collected, Loan money returned and the payments table (it shows each payment's interest), with its filter buttons, are hidden.
+  - Entry report: **Money lent** and the table of loans with that pawn date (with its type buttons and totals row) show. New loans, Item types and Special rate are hidden.
+  - A hidden part keeps its title, shows dots instead of numbers (the numbers are not on screen at all), and has an eye button. The payments table's place is a dashed box with dots, "Each payment, with its interest, is hidden." and its eye.
+  - Pressing any eye asks for the boss's password, in place at the top of the page; the page goes back to where it was afterwards. Then everything hidden on the page shows, with a note that says so, until Reports is left, **Lock** is pressed (it shows in the header meanwhile), or 5 minutes pass. Then it hides again by itself.
+  - **Export to Excel** asks for the password too, because the file has everything (not again while the figures are showing: it was just typed for them). Exporting doesn't show the hidden figures on screen.
+  - The Forfeits lists stay as they are.
+  - It fits at 1366 × 768 and on the laptop at 93% (6.11), hidden or shown.
 - **Counter report:**
   - Tiles: Interest collected, with the net rounding below it; Loan money returned; Total collected.
   - Payments table:
@@ -596,7 +604,7 @@ For a chosen date (default today). Changed 14 Nov 2026: split into a Counter rep
 - It fits well at 1366 × 768: the page scrolls, but nothing is cut off or squashed and nothing scrolls sideways.
 - **Export to Excel**, one file:
   - "Counter report": the day summary, the Counter's figures, and the payments with their totals.
-  - "Entry report": the day summary, the Entry report's figures, and its loans with their totals.
+  - "Entry report": the day summary, the Entry report's figures, and its loans with their totals. A late receipt is marked as on screen: "Late" under its item number in the same cell, bold and orange (15 Nov 2026).
   - "Forfeits": the two lists.
   - "All loans": every loan, as before.
 - Every Excel export (here, History's diary and table) shows the item type with the code in one cell, `W-1234 · Small box`, and ends with the credit line: "Made with Pawn Shop Counter 1.0 by Thant Thu Aung (Teddy) · © 2026 Thant Thu Aung. All rights reserved." No export ever contains an ID card number.

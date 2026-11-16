@@ -262,7 +262,7 @@ class Timer:
             clock.tick()
             repo.redeem(loan.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total)
         window.tab_bar.setCurrentIndex(2)
-        window.reports_gate.unlock()
+        window.reports.show_figures()  # the payments table, as the boss sees it
         seconds = self.timed(lambda: (window.reports.refresh(), window)[1])
         self.close(window, boss)
         return seconds
@@ -271,7 +271,6 @@ class Timer:
         repo, store, window, boss, clock = self.shop()
         old_loans(repo, clock, self.n, day=date(2025, 8, 1))
         window.tab_bar.setCurrentIndex(2)
-        window.reports_gate.unlock()
         seconds = self.timed(lambda: (window.reports.refresh(), window)[1])
         self.close(window, boss)
         return seconds

@@ -87,10 +87,12 @@ venv\Scripts\python scripts\time_lists.py
   keyboard stays on the Counter. Renew W-6 for 1 month: its receipt shows on
   the Boss screen at once, Burmese name included. F11 there switches full
   screen off and on.
-- [ ] **Reports:** the day summary, then the Counter report, the Entry report (today's
-  new loans by item number) and the forfeit lists, with nothing cut off at the
-  shop PC's screen size.
-- [ ] **Excel export:** Reports → **Export to Excel** → **Open it**. It opens in
+- [ ] **Reports:** it opens without the password: the Counter report (only Total
+  collected shows; the rest has dots and an eye), the Entry report (today's new
+  loans by item number) and the forfeit lists, with nothing cut off at the shop
+  PC's screen size. Press an eye, type `1234`: everything shows, and **Lock**
+  hides it again.
+- [ ] **Excel export:** Reports → **Export to Excel** (password `1234`) → **Open it**. It opens in
   Excel with the sheets Counter report, Entry report, Forfeits and All loans, and
   W-6's renewal is there with its Burmese name. Do the same in History,
   and in History → **Table** → Payments.

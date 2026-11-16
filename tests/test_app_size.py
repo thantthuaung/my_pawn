@@ -14,7 +14,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from helpers import TODAY, cut_off, fully_visible
+from helpers import PASSWORD, TODAY, cut_off, fully_visible
 from pawnshop import db, security
 from pawnshop.repo import APP_SIZE, KEPT_ON_RESTORE, InvalidInput, Repo
 from pawnshop.ui import app_size
@@ -209,8 +209,13 @@ def every_tab(shop):
     night.add()
     check("Night entry, large amount asks")
     night.large_check.no_button.click()
-    shop.open_tab(2)
-    check("Reports")
+    reports = shop.open_tab(2)
+    check("Reports, some figures hidden")
+    reports.interest_tile.eye.click()
+    check("Reports, the password asked")
+    reports.ask_password_box.setText(PASSWORD)
+    reports.ask_yes_button.click()
+    check("Reports, every figure showing")
     admin = shop.open_tab(3)
     for key in admin.sections:
         admin.show_section(key)
@@ -237,7 +242,7 @@ def test_nothing_is_cut_off_on_any_tab(shop, size):
     shop.window.resize(*size)
     shop.settle()
     found = every_tab(shop)
-    assert len(found) == 26  # every state was looked at
+    assert len(found) == 28  # every state was looked at
     assert {state: problems for state, problems in found.items() if problems} == {}
 
 

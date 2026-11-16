@@ -9,9 +9,11 @@ from decimal import Decimal
 
 import pytest
 from openpyxl import load_workbook
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog
 
-from helpers import TODAY, Shop, fully_visible, visible_texts
+from helpers import PASSWORD, TODAY, Shop, cut_off, fully_visible, visible_texts
 from pawnshop import db, export
 from pawnshop.reports import day_report, totals
 from pawnshop.repo import ItemType, NewLoan, Repo, TxType
@@ -43,6 +45,22 @@ def mockup_day(shop):
 
 def open_reports(shop):
     return shop.open_tab(2)
+
+
+def show_figures(shop, reports, eye=None, password=PASSWORD):
+    """The boss presses an eye and types the password: every hidden figure shows."""
+    (eye or reports.interest_tile.eye).click()
+    reports.ask_password_box.setText(password)
+    reports.ask_yes_button.click()
+    shop.settle()
+
+
+def export_with_password(reports, password=PASSWORD):
+    """Export to Excel, and the boss's password when it is asked for."""
+    reports.export_button.click()
+    if reports.asking is not None:
+        reports.ask_password_box.setText(password)
+        reports.ask_yes_button.click()
 
 
 def table_rows(reports):
@@ -109,6 +127,7 @@ def test_report_words():
 def test_reports_shows_todays_figures_like_the_mockup(shop):
     mockup_day(shop)
     reports = open_reports(shop)
+    show_figures(shop, reports)
     assert reports.date_text.text() == "Wednesday, 21 October 2026"
     assert reports.interest_tile.text() == "60,500 Ks · From 4 payments · rounding −130 Ks"
     assert reports.loan_tile.text() == "1,005,000 Ks · 2 redeemed, 1 partial payment"
@@ -135,40 +154,37 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
     assert not reports.forfeit_note.isVisible()
 
 
-def test_the_day_summary_is_money_in_minus_money_lent(shop):
+def test_the_screen_has_no_day_summary(shop):
+    """Removed 15 Nov 2026. The Excel file keeps it (money in − money lent = net)."""
     mockup_day(shop)
     reports = open_reports(shop)
-    assert reports.money_in_tile.text() == "1,065,500 Ks · Total collected at the Counter"
-    assert reports.money_lent_tile.text() == "3,350,000 Ks · 3 new loans"
-    assert reports.net_tile.text() == "−2,284,500 Ks · More was lent than came in"
+    show_figures(shop, reports)
     shown = visible_texts(reports)
-    assert "−" in shown and "=" in shown  # Money in − Money lent = Net for the day
+    assert "Day summary" not in shown and "Net for the day" not in shown and "Money in" not in shown
+    assert not hasattr(reports, "net_tile") and not hasattr(reports, "money_in_tile")
 
 
 def test_net_above_zero_and_a_day_with_nothing(shop):
     mockup_day(shop)
-    reports = open_reports(shop)
-    reports.set_day(TODAY - timedelta(days=1))
-    assert reports.net_tile.text() == "0 Ks · As much came in as was lent"
+    assert day_report(shop.repo, TODAY - timedelta(days=1), TODAY).net == 0
     shop.add_loan(date(2026, 9, 21), 1_000_000, code="Q-1", name="U Mya")
     loan = shop.repo.all_loans()[-1]
     shop.repo.redeem(loan.id, today=TODAY - timedelta(days=1), expected_total=1_030_000)
-    reports.refresh()
-    assert reports.net_tile.text() == "+1,030,000 Ks · More came in than was lent"
+    assert day_report(shop.repo, TODAY - timedelta(days=1), TODAY).net == 1_030_000
 
 
-def test_the_page_goes_summary_counter_entry_forfeits(shop):
+def test_the_page_goes_counter_entry_forfeits(shop):
     mockup_day(shop)
     reports = open_reports(shop)
     content = reports.scroll.widget()
     titles = [w for w in content.findChildren(type(reports.date_text)) if w.property("role") == "sectionTitle"]
     titles.sort(key=lambda w: w.mapTo(content, w.rect().topLeft()).y())
-    assert [w.text() for w in titles] == ["Day summary", "Counter report", "Entry report", "Forfeits"]
+    assert [w.text() for w in titles] == ["Counter report", "Entry report", "Forfeits"]
 
     def top(widget):
         return widget.mapTo(content, widget.rect().topLeft()).y()
 
-    assert top(reports.net_tile) < top(reports.total_tile) < top(reports.table) < top(reports.special_tile)
+    assert top(reports.total_tile) < top(reports.payments_hidden) < top(reports.special_tile)
     assert top(reports.entry_table) < top(reports.soon_card)
 
 
@@ -306,18 +322,22 @@ def test_a_database_from_before_gets_the_special_rate_of_each_day(tmp_path):
     conn.close()
 
 
-@pytest.mark.parametrize("height", [728, MIN_HEIGHT])
-def test_it_fits_well_at_1366x768(shop, height):
-    """Nothing scrolls sideways, is cut off or squashed. Up and down, the page scrolls."""
+@pytest.mark.parametrize("shown", [False, True], ids=["hidden", "shown"])
+@pytest.mark.parametrize("size", [(1366, 728), (1366, MIN_HEIGHT), (1376, 697)], ids=lambda size: f"{size[0]}x{size[1]}")
+def test_it_fits_well_at_1366x768_and_on_the_laptop(shop, size, shown):
+    """Nothing scrolls sideways, is cut off or squashed, with the figures hidden or shown.
+    Up and down, the page scrolls."""
     mockup_day(shop)
-    shop.window.resize(1366, height)
+    shop.window.resize(*size)
     reports = open_reports(shop)
+    if shown:
+        show_figures(shop, reports)
     shop.settle()
     content, viewport = reports.scroll.widget(), reports.scroll.viewport()
     assert content.width() <= viewport.width()
     tiles = [
-        reports.money_in_tile, reports.money_lent_tile, reports.net_tile, reports.interest_tile, reports.loan_tile,
-        reports.total_tile, reports.entry_count_tile, reports.lent_tile, reports.types_tile, reports.special_tile,
+        reports.interest_tile, reports.loan_tile, reports.total_tile, reports.entry_count_tile, reports.lent_tile,
+        reports.types_tile, reports.special_tile,
     ]
     for tile in tiles:
         assert tile.width() >= tile.minimumSizeHint().width(), tile.text()
@@ -327,8 +347,9 @@ def test_it_fits_well_at_1366x768(shop, height):
             assert widget.width() >= widget.sizeHint().width(), widget.text()
     for table in (reports.table, reports.entry_table):
         assert table.mapTo(content, table.rect().topRight()).x() <= content.width()
-    assert fully_visible(shop.window, reports.net_tile)  # the day's net, without scrolling
+    assert fully_visible(shop.window, reports.total_tile)  # the day's total, without scrolling
     assert fully_visible(shop.window, reports.export_button)
+    assert cut_off(shop.window) == []
 
 
 def test_a_loan_due_today_can_be_forfeited_tomorrow(shop):
@@ -354,6 +375,7 @@ def test_filter_buttons_show_one_type_with_its_own_totals(shop):
 
 def test_a_day_without_payments(shop):
     reports = open_reports(shop)
+    show_figures(shop, reports)
     assert not reports.table.isVisible()
     assert reports.payments_empty.isVisible() and reports.payments_empty.text() == "No payments on this day."
     assert reports.interest_tile.text() == "0 Ks · No payments on this day"
@@ -366,6 +388,7 @@ def test_a_day_without_payments(shop):
 def test_change_date_shows_another_day(shop):
     mockup_day(shop)
     reports = open_reports(shop)
+    show_figures(shop, reports)
     reports.change_button.click()
     assert reports.calendar.isVisible()
     reports.calendar.choose(date(2026, 10, 20))
@@ -417,7 +440,7 @@ def test_export_to_excel(shop, tmp_path, monkeypatch):
     mockup_day(shop)
     reports = open_reports(shop)
     asked = choose_file(monkeypatch, tmp_path / "day")  # .xlsx is added
-    reports.export_button.click()
+    export_with_password(reports)
     assert asked[0].endswith("pawnshop_report_2026-10-21.xlsx")
     saved = tmp_path / "day.xlsx"
     assert saved.exists()
@@ -432,13 +455,13 @@ def test_the_export_folder_is_remembered_after_the_app_closes(shop, tmp_path, mo
     folder.mkdir()
     reports = open_reports(shop)
     choose_file(monkeypatch, folder / "report.xlsx")
-    reports.export_button.click()
+    export_with_password(reports)
     assert shop.repo.get_setting("export_folder") == str(folder)
     assert [e.what for e in shop.repo.audit_entries()] == ["password"]  # the folder is not an Admin change
     again = Shop(tmp_path, shop.qapp)  # the app opened again
     try:
         asked = choose_file(monkeypatch, None)
-        again.window.reports.export_button.click()
+        export_with_password(again.window.reports)
         assert asked == [str(folder / "pawnshop_report_2026-10-21.xlsx")]
     finally:
         again.close()
@@ -448,14 +471,14 @@ def test_a_missing_export_folder_falls_back_to_documents(shop, tmp_path, monkeyp
     shop.repo.remember("export_folder", str(tmp_path / "unplugged"))
     reports = open_reports(shop)
     asked = choose_file(monkeypatch, None)
-    reports.export_button.click()
+    export_with_password(reports)
     assert not asked[0].startswith(str(tmp_path / "unplugged"))
 
 
 def test_cancelling_the_export_saves_nothing(shop, tmp_path, monkeypatch):
     reports = open_reports(shop)
     choose_file(monkeypatch, None)
-    reports.export_button.click()
+    export_with_password(reports)
     assert not reports.notice.isVisible()
     assert list(tmp_path.glob("*.xlsx")) == []
 
@@ -468,7 +491,7 @@ def test_a_failed_export_says_so(shop, tmp_path, monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(export, "write_report", locked)
-    reports.export_button.click()
+    export_with_password(reports)
     assert reports.notice.title.text() == "The Excel file was not saved"
     assert reports.notice.body.text() == "If the file is open in Excel, close it and try again. (Permission denied)"
 
@@ -586,3 +609,126 @@ def test_excel_from_the_sample_database_says_so(shop, tmp_path):
         assert book[name]["A2"].value == "SAMPLE DATA, not the shop's real loans"
     assert find_row(book["Counter report"], "No payments on this day.") is not None
     assert find_row(book["Entry report"], "No loans with this pawn date.") is not None
+
+
+# ------------------------------------------------------------ hidden until the boss shows them (15 Nov 2026)
+
+
+def test_reports_hides_some_figures_until_the_boss_shows_them(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    shown = visible_texts(reports)
+    # Counter report: only Total collected.
+    assert reports.total_tile.value.text().startswith("1,065,500") and not reports.total_tile.eye
+    for tile in (reports.interest_tile, reports.loan_tile):
+        assert tile.isVisible() and tile.eye.isVisible()  # its title stays, with an eye ...
+        assert s.HIDDEN_FIGURE in tile.value.text() and tile.detail.text() == "Hidden"  # ... and dots
+    assert "Interest collected" in shown and "Loan money returned" in shown
+    assert reports.payments_title.text() == "Payments today"  # the table's title stays
+    assert not reports.table.isVisible() and not reports.filters.isVisible() and not reports.payments_empty.isVisible()
+    assert reports.payments_hidden.isVisible() and reports.payments_hidden.eye.isVisible()
+    # Entry report: Money lent and the table, with its type buttons and totals row.
+    assert reports.lent_tile.value.text().startswith("3,350,000") and not reports.lent_tile.eye
+    assert reports.entry_table.isVisible() and reports.entry_filters.isVisible()
+    assert entry_rows(reports)[-1] == ["3 loans", "", "3,350,000", "", ""]
+    for tile in (reports.entry_count_tile, reports.special_tile):
+        assert tile.eye.isVisible() and s.HIDDEN_FIGURE in tile.value.text()
+    assert reports.types_tile.eye.isVisible()
+    assert [count.text() for count in reports.types_tile.counts.values()] == [s.HIDDEN_COUNT] * 3
+    # The numbers are nowhere on screen.
+    assert not any(figure in text for text in shown for figure in ("60,500", "1,005,000", "27,500", "2,284,500"))
+    assert reports.entry_filters.buttons[ItemType.NORMAL].text() == "Normal (2)"  # its type buttons stay
+    # The forfeit lists stay as they are.
+    assert "Daw Khin Mar · A-05 · Normal" in visible_texts(reports.soon_card)
+
+
+def test_an_eye_asks_for_the_password_then_every_hidden_figure_shows(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    bar = reports.scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())  # down at the Entry report
+    shop.settle()
+    where = bar.value()
+    reports.types_tile.eye.click()
+    shop.settle()
+    assert reports.ask.isVisible() and shop.window.focusWidget() is reports.ask_password_box
+    assert reports.ask_title.text() == "Show the hidden figures: the boss types the password."
+    assert reports.ask_yes_button.text() == "Show"
+    assert fully_visible(shop.window, reports.ask_password_box)  # at the top of the page, in view
+    reports.ask_yes_button.click()
+    assert reports.ask_error.text() == "Type the password to show the figures."
+    reports.ask_password_box.setText("1234")
+    reports.ask_yes_button.click()
+    assert reports.ask_error.text() == "That is not the password. Try again." and not reports.figures_shown
+    reports.ask_password_box.setText(PASSWORD)
+    QTest.keyClick(reports.ask_password_box, Qt.Key.Key_Return)
+    shop.settle()
+    shop.settle()
+    assert reports.figures_shown and not reports.ask.isVisible()
+    assert bar.value() == where  # back where it was
+    assert reports.interest_tile.value.text().startswith("60,500") and not reports.interest_tile.eye.isVisible()
+    assert reports.types_tile.text() == "Normal 2 · Small box 1 · Package 0"
+    assert [count.text() for count in reports.types_tile.counts.values()] == ["2", "1", "0"]
+    assert reports.table.isVisible() and reports.filters.isVisible() and not reports.payments_hidden.isVisible()
+    assert reports.shown_note.isVisible() and reports.shown_note.text() == s.FIGURES_SHOWN
+    assert shop.window.lock_button.isVisible()  # Lock hides them again
+
+
+def test_the_figures_hide_again_when_reports_is_left_lock_is_pressed_or_after_5_minutes(shop):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    show_figures(shop, reports)
+    shop.window.tab_bar.setCurrentIndex(0)  # left
+    reports = open_reports(shop)
+    assert not reports.figures_shown and reports.interest_tile.eye.isVisible() and not reports.table.isVisible()
+    assert not shop.window.lock_button.isVisible()
+    show_figures(shop, reports, eye=reports.payments_hidden.eye)
+    shop.window.lock_button.click()  # Lock
+    shop.settle()
+    assert not reports.figures_shown and reports.payments_hidden.isVisible() and not shop.window.lock_button.isVisible()
+    assert shop.window.reports.isVisible()  # Reports itself stays open
+    show_figures(shop, reports)
+    assert reports.hide_timer.isActive() and reports.hide_timer.interval() == 5 * 60 * 1000
+    reports.hide_timer.timeout.emit()  # 5 minutes later
+    shop.settle()
+    assert not reports.figures_shown and not reports.table.isVisible() and not reports.shown_note.isVisible()
+    assert not shop.window.lock_button.isVisible()
+
+
+def test_export_to_excel_asks_for_the_password(shop, tmp_path, monkeypatch):
+    mockup_day(shop)
+    reports = open_reports(shop)
+    asked = choose_file(monkeypatch, tmp_path / "day.xlsx")
+    reports.export_button.click()
+    assert reports.ask.isVisible() and asked == []  # not yet: the file has every figure
+    assert reports.ask_title.text() == "Export to Excel: the file has every figure, so the boss types the password."
+    reports.ask_cancel_button.click()
+    assert not reports.ask.isVisible() and asked == [] and not (tmp_path / "day.xlsx").exists()
+    reports.export_button.click()
+    reports.ask_password_box.setText("1234")
+    reports.ask_yes_button.click()
+    assert reports.ask_error.text() == "That is not the password. Try again." and asked == []
+    reports.ask_password_box.setText(PASSWORD)
+    reports.ask_yes_button.click()
+    assert len(asked) == 1 and (tmp_path / "day.xlsx").exists()
+    assert not reports.figures_shown  # it exported; the screen keeps its figures hidden
+    show_figures(shop, reports)
+    reports.export_button.click()  # while the figures show, the boss has just typed it
+    assert not reports.ask.isVisible() and len(asked) == 2
+
+
+def test_excel_entry_report_marks_late_receipts_as_on_screen(shop, tmp_path):
+    shop.repo.add_loans([
+        NewLoan(TODAY, "W-1", "Daw Su Su", "Road", 300_000, "Gold ring", late_entry_day=TODAY + timedelta(days=2)),
+        NewLoan(TODAY, "W-2", "U Mya", "Road", 500_000, "Gold chain"),
+    ], late_reason="Date changed by the boss at Night entry")
+    _, path = write(shop, tmp_path)
+    sheet = load_workbook(path)["Entry report"]
+    late, ordinary = find_row(sheet, "W-1 · Normal\nLate"), find_row(sheet, "W-2 · Normal")
+    assert late[0].alignment.wrap_text and sheet.row_dimensions[late[0].row].height == 30  # "Late" under it
+    assert not ordinary[0].alignment.wrap_text
+    rich = load_workbook(path, rich_text=True)["Entry report"].cell(late[0].row, 1).value
+    *_, block = rich
+    assert str(block) == "Late" and block.font.b and block.font.color.rgb.endswith("7A3A05")  # bold, orange
+    reports = open_reports(shop)
+    assert entry_rows(reports)[0][:2] == ["W-1 · Normal", "Late"]  # the same as on screen

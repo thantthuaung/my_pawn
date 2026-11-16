@@ -108,8 +108,10 @@ def test_the_receipt_strip_with_the_keyboard_only(shop):
 def test_the_tabs_open_with_ctrl_and_a_number_and_unlock_with_enter(shop):
     start(shop)
     press(shop, Qt.Key.Key_3, Qt.KeyboardModifier.ControlModifier)
-    assert shop.window.tab_bar.currentIndex() == 2
-    gate = shop.window.reports_gate
+    assert shop.window.tab_bar.currentIndex() == 2 and shop.window.reports.isVisible()  # open to all
+    press(shop, Qt.Key.Key_4, Qt.KeyboardModifier.ControlModifier)
+    assert shop.window.tab_bar.currentIndex() == 3
+    gate = shop.window.admin_gate
     assert focus(shop) is gate.lock_page.password_input
     type_text(shop, "wrong")
     press(shop, Qt.Key.Key_Return)
@@ -184,8 +186,14 @@ def test_reports_with_the_keyboard_only(shop):
     loan = shop.add_loan(date(2026, 9, 21), 150_000, code="B-02", name="Ma Thida")
     shop.repo.redeem(loan.id, today=TODAY, expected_total=154_500)
     start(shop)
-    unlock_with_keys(shop, Qt.Key.Key_3)
+    press(shop, Qt.Key.Key_3, Qt.KeyboardModifier.ControlModifier)  # open to all
     reports = shop.window.reports
+    tab_to(shop, reports.interest_tile.eye)  # an eye: the hidden figures
+    press(shop, Qt.Key.Key_Return)
+    assert focus(shop) is reports.ask_password_box
+    type_text(shop, PASSWORD)
+    press(shop, Qt.Key.Key_Return)
+    assert reports.figures_shown
     tab_to(shop, reports.filters.buttons[None])
     press(shop, Qt.Key.Key_Right)  # All → Redeem
     assert reports.filter is not None

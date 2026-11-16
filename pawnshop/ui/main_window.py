@@ -1,9 +1,10 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Main window (spec 6): one header row with the tabs, today's date, Lock, the Boss
-screen and Customer screen buttons and About. Night entry, Reports, Admin and History sit behind the one password
-(lock.py); a tab locks again when the user leaves it or presses Lock. Lost receipts is
-open to staff, with a count of the customers due back today."""
+screen and Customer screen buttons and About. Night entry, Admin and History sit behind the one password
+(lock.py); a tab locks again when the user leaves it or presses Lock. Reports is open to
+all, with some figures hidden until the boss shows them (Lock hides them again). Lost
+receipts is open to staff, with a count of the customers due back today."""
 from __future__ import annotations
 
 import logging
@@ -121,7 +122,9 @@ class MainWindow(QMainWindow):
         self.tab_bar.setIconSize(QSize(16, 16))
         self.tab_bar.addTab(s.TAB_COUNTER)
         lock = icons.icon("lock", TEXT_2, 16, on_color=WHITE)
-        for title in (s.TAB_NIGHT_ENTRY, s.TAB_REPORTS, s.TAB_ADMIN, s.TAB_HISTORY):
+        self.tab_bar.addTab(lock, s.TAB_NIGHT_ENTRY)
+        self.tab_bar.addTab(s.TAB_REPORTS)  # open to all; some figures wait for the password (spec 6.5)
+        for title in (s.TAB_ADMIN, s.TAB_HISTORY):
             self.tab_bar.addTab(lock, title)
         self.tab_bar.addTab(s.TAB_LOST)  # last: its count pill goes on the last tab
         self.lost_badge = self.tab_bar.badge
@@ -177,13 +180,16 @@ class MainWindow(QMainWindow):
         self.admin = AdminScreen(store)
         self.history = HistoryScreen(store)
         self.night_gate = LockGate(store, self.night_entry, s.TAB_NIGHT_ENTRY)
-        self.reports_gate = LockGate(store, self.reports, s.TAB_REPORTS)
         self.admin_gate = LockGate(store, self.admin, s.TAB_ADMIN)
         self.history_gate = LockGate(store, self.history, s.TAB_HISTORY)
-        self.gates = (self.night_gate, self.reports_gate, self.admin_gate, self.history_gate)
+        self.gates = (self.night_gate, self.admin_gate, self.history_gate)
+        self.pages.addWidget(self.night_gate)
+        self.pages.addWidget(self.reports)
         for gate in self.gates:
-            self.pages.addWidget(gate)
+            if gate is not self.night_gate:
+                self.pages.addWidget(gate)
             gate.unlocked.connect(self._show_lock_button)
+        self.reports.figures_changed.connect(self._show_lock_button)
         self.lost = LostReceiptsScreen(store)
         self.pages.addWidget(self.lost)
         layout.addWidget(self.pages, 1)
@@ -222,10 +228,12 @@ class MainWindow(QMainWindow):
         self.tab_bar.setCurrentIndex(self.pages.indexOf(page))
 
     def _tab_changed(self, index: int) -> None:
-        """A tab locks again when the user leaves it (spec 6.1)."""
+        """A tab locks again when the user leaves it (spec 6.1), and Reports hides its figures."""
         leaving = self.pages.currentWidget()
         if leaving in self.gates and leaving is not self.pages.widget(index):
             leaving.lock()
+        if leaving is self.reports and leaving is not self.pages.widget(index):
+            self.reports.hide_figures()
         self.pages.setCurrentIndex(index)
         self.strip_slot.setVisible(self.pages.currentWidget() is self.counter)
         set_prop(self.lost_badge, "chip", "tabBadgeOn" if self.pages.currentWidget() is self.lost else "tabBadge")
@@ -233,12 +241,15 @@ class MainWindow(QMainWindow):
 
     def _show_lock_button(self) -> None:
         current = self.pages.currentWidget()
-        self.lock_button.setVisible(current in self.gates and current.is_unlocked())
+        unlocked = current in self.gates and current.is_unlocked()
+        self.lock_button.setVisible(unlocked or (current is self.reports and self.reports.figures_shown))
 
     def lock(self) -> None:
         current = self.pages.currentWidget()
         if current in self.gates:
             current.lock()
+        if current is self.reports:
+            self.reports.hide_figures()
         self._show_lock_button()
 
     def open_forfeit_items(self) -> None:

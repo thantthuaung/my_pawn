@@ -1271,22 +1271,41 @@ QLabel[role="statDetail"] {
     color: #566070;
 }
 
-/* Day summary, Counter report, Entry report, Forfeits */
+/* Counter report, Entry report, Forfeits */
 QLabel[role="sectionTitle"] {
     font-size: 22px;
     font-weight: 800;
     color: #141821;
 }
 
-/* Money in − Money lent = Net for the day */
-QLabel[role="summarySign"] {
-    font-size: 30px;
-    font-weight: 700;
-    color: #566070;
+/* Hidden until the boss shows them: an eye on the tile, dots for the numbers */
+QPushButton[variant="eye"] {
+    min-width: 34px;
+    max-width: 34px;
+    min-height: 26px; /* 30px */
+    max-height: 26px;
+    padding: 0;
+    border-radius: 8px;
+    border-color: #DDE2E8;
 }
 
-QFrame#statTile[strong="true"] {
-    border: 2px solid #16233F;
+QPushButton[variant="eye"]:focus {
+    padding: 0;
+}
+
+QFrame#hiddenBox {
+    border: 1px dashed #C9D0DA;
+    border-radius: 12px;
+}
+
+QLabel[role="hiddenDots"] {
+    font-size: 22px;
+    font-weight: 800;
+    color: #9AA3B2;
+}
+
+QLabel[role="typeCount"][dots="true"] {
+    color: #9AA3B2;
 }
 
 /* The Entry report's Item types tile: Normal 2, Small box 1, Package 0 */

@@ -43,7 +43,7 @@ it is developed on a Mac.
 | **Customer screen** | no | A separate window for customers, from the header button: the names and amounts still being counted. Nothing else. |
 | **Counter** | no | Find the loan by the first line of the receipt (or by its date alone, to see every loan from that day), pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number and fills in the date; the boss changes the date (with the password) for late receipts. |
-| **Reports** | yes | One day: money in − money lent = net, the Counter report (payments), the Entry report (new loans), the loans near or past their 1-year date, Export to Excel. |
+| **Reports** | for some figures | One day: the Counter report (payments), the Entry report (new loans), the loans near or past their 1-year date, Export to Excel. Anyone can open it; the interest and some counts show only after the password. |
 | **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, large amounts, shop name, screens, change log. |
 | **History** | yes | A diary of everything that happened on a day, a table of every loan and payment, each loan's whole history, Export to Excel. Read-only. |
 | **Lost receipts** | no (some steps ask for it) | A case for each customer who lost a receipt, from the first visit to the end. Its count shows who is due back today. |
@@ -322,10 +322,10 @@ before updating, just in case.
 
 ## The password
 
-Night entry, Reports, Admin and History share **one password**. The Counter,
-Lost receipts and the Boss screen need none; in Lost receipts, recording the
-proof, redeeming without the receipt and closing as not found ask for the same
-password there and then.
+Night entry, Admin and History share **one password**. Reports opens without
+it, but shows some figures only after it. The Counter, Lost receipts and the
+Boss screen need none; in Lost receipts, recording the proof, redeeming without
+the receipt and closing as not found ask for the same password there and then.
 
 - The first time the app opens, it asks the owner to set the password (at
   least 4 letters or numbers).
@@ -565,16 +565,19 @@ marked that way becomes a closed case ("Marked lost in Admin") with its note.
 
 ## Reports and Excel
 
-Reports shows today's figures; **Change date** shows another day. From top to
-bottom:
+Reports shows today's figures; **Change date** shows another day. Anyone can
+open it. Some figures are hidden, with dots and an eye: interest collected, loan
+money returned and the payments (Counter report), and the number of new loans,
+the item types and the special rate (Entry report). An eye asks for the boss's
+password; then everything shows until you leave Reports, press **Lock**, or 5
+minutes pass. **Export to Excel** asks for the password too. From top to bottom:
 
-- **Day summary:** Money in (everything collected at the Counter) − Money lent
-  (the new loans) = Net for the day, which can be below zero.
 - **Counter report:** interest collected, loan money returned, total collected,
   and every payment, with filters and a totals row.
 - **Entry report:** the loans with that pawn date: how many, the money lent, how
   many of each item type and with the special rate, and a table sorted by item
-  number, with filters by item type and a totals row.
+  number, with filters by item type and a totals row. A receipt typed in late
+  has "Late" under its item number, on screen and in Excel.
 - **Forfeits:** the two forfeit lists.
 
 The totals only count loans in the app, not the paper book. The two forfeit lists always

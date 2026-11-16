@@ -24,7 +24,9 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
-from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -48,6 +50,11 @@ GREY = Font(color="566070")
 HEAD_FILL = PatternFill("solid", fgColor="F6F7F9")
 TOTAL_BORDER = Border(top=Side(style="medium", color="9AA3B2"))
 MAX_WIDTH = 60
+# A late receipt (spec 6.4): "Late" under its item number, bold and orange, as on screen.
+LATE_FONT = InlineFont(b=True, color="7A3A05")
+MIDDLE = Alignment(vertical="center")
+TWO_LINES = Alignment(vertical="center", wrap_text=True)
+TWO_LINE_HEIGHT = 30  # points
 
 
 def write_report(path: Path, report: DayReport, loans: Sequence[Loan], *, sample: bool, now: datetime) -> None:
@@ -115,6 +122,7 @@ class _Sheet:
         fill: PatternFill | None = None,
         border: Border | None = None,
         fit: int | None = None,
+        alignment: Alignment | None = None,
     ) -> int:
         """One row. `formats`: number format by column (0 = first). The columns are
         widened to fit it, or only the first `fit` of them (0 for none: a title)."""
@@ -127,6 +135,8 @@ class _Sheet:
                 cell.fill = fill
             if border:
                 cell.border = border
+            if alignment:
+                cell.alignment = alignment
             number_format = (formats or {}).get(column - 1) or _default_format(value)
             if number_format:
                 cell.number_format = number_format
@@ -159,6 +169,8 @@ def _default_format(value: object) -> str | None:
 def _shown_length(value: object) -> int:
     if value is None:
         return 0
+    if isinstance(value, CellRichText):  # lines one under the other: the longest
+        return max(len(line) for line in str(value).split("\n"))
     if isinstance(value, date):
         return 11
     if isinstance(value, (int, Decimal)):
@@ -255,11 +267,15 @@ def _entry_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) ->
     for entry in report.new_loans:  # by item number; the rate as it was on the pawn day
         loan = entry.loan
         rate, rate_format = _rate(entry.rate)
-        out.line(
-            [s.item_label(loan), loan.customer_name, loan.address, loan.original_amount, rate,
+        item = CellRichText(s.item_label(loan), "\n", TextBlock(LATE_FONT, s.LATE)) if entry.late else s.item_label(loan)
+        row = out.line(
+            [item, loan.customer_name, loan.address, loan.original_amount, rate,
              s.XL_YES if entry.special_rate else None, loan.description],
-            formats={4: rate_format},
+            formats={4: rate_format}, alignment=MIDDLE if entry.late else None,
         )
+        if entry.late:  # typed in late: "Late" under the item number, as on screen
+            out.sheet.cell(row=row, column=1).alignment = TWO_LINES
+            out.sheet.row_dimensions[row].height = TWO_LINE_HEIGHT
     if report.new_loans:
         out.line(
             [s.XL_LOANS_TOTAL.format(loans=s.loans_count(len(report.new_loans))), None, None, report.money_lent],

@@ -413,6 +413,9 @@ def test_reports_and_excel_show_the_type(shop, tmp_path):
     [loan] = shop.repo.add_loans([line("W-1", day=date(2026, 9, 10), amount=455_000, item_type=ItemType.SMALL_BOX)])
     shop.store.redeem(loan.id, expected_total=shop.repo.quote_redeem(loan, TODAY).total)
     reports = shop.open_tab(2)
+    reports.interest_tile.eye.click()  # the payments are hidden until the boss shows them (spec 6.5)
+    reports.ask_password_box.setText(PASSWORD)
+    reports.ask_yes_button.click()
     shop.settle()
     assert "W-1 · Small box" in visible_texts(reports.table)
     path = tmp_path / "report.xlsx"

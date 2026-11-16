@@ -106,8 +106,14 @@ def export_notices(look, monkeypatch, tmp_path):
     long_folder.mkdir(parents=True)
     reports = shop.open_tab(2)
     save_to(monkeypatch, long_folder / "reports.xlsx")
-    reports.export()
+    reports.export()  # the boss's password first
+    reports.ask_password_box.setText(PASSWORD)
+    reports.ask_yes_button.click()
     look.check("Reports, exported")
+    reports.interest_tile.eye.click()
+    reports.ask_password_box.setText(PASSWORD)
+    reports.ask_yes_button.click()
+    look.check("Reports, every figure showing")
     history = shop.open_tab(4)
     save_to(monkeypatch, long_folder / "history.xlsx")
     history.export()
@@ -180,5 +186,5 @@ def test_no_notice_is_cut_off_or_drawn_over_itself(shop, size, monkeypatch, tmp_
     export_notices(look, monkeypatch, tmp_path)
     lost_notices(look)
     night_notices(look, tmp_path, qapp)
-    assert len(look.found) == 22  # every state was looked at
+    assert len(look.found) == 23  # every state was looked at
     assert {state: found for state, found in look.found.items() if found} == {}
