@@ -67,6 +67,7 @@ ROLES = {
     "cellUp": (15, QFont.Weight.DemiBold, "#7A3A05"),
     "cellDown": (15, QFont.Weight.DemiBold, "#1B4AA8"),
     "cellNone": (15, QFont.Weight.DemiBold, "#566070"),
+    "cellDots": (15, QFont.Weight.DemiBold, "#9AA3B2"),  # a figure hidden until the boss shows it (Reports)
     "small": (14, QFont.Weight.Normal, "#566070"),
     "colHead": (13, QFont.Weight.DemiBold, "#566070"),
     "chip": (13, QFont.Weight.Bold, "#3B4453"),

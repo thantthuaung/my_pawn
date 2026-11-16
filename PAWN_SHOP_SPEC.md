@@ -583,9 +583,9 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 For a chosen date (default today). Changed 14 Nov 2026: split into a Counter report and an Entry report. From top to bottom (the note that the totals only include loans in the app, 10.6, comes first):
 - **No day summary** (removed 15 Nov 2026 from the screen, and 16 Nov 2026 from the Excel file).
 - **Open to everyone** (changed 15 Nov 2026: it was behind the password). Some details stay hidden until the boss shows them:
-  - Counter report: only **Total collected** shows. Interest collected, Loan money returned and the payments table (it shows each payment's interest), with its filter buttons, are hidden.
+  - Counter report: of the tiles, only **Total collected** shows; Interest collected and Loan money returned are hidden. The payments table shows for everyone (changed 16 Nov 2026): Type, Customer, Item code and Total for each payment, and the Redeem / Renew / Partial filter buttons with their counts. Its Interest, Rounding and Loan paid columns show dots, and so do those figures in the totals row; only the Total column's total shows. Its eye is beside the filter buttons.
   - Entry report: **Money lent** and the table of loans with that pawn date (with its type buttons and totals row) show. New loans, Item types and Special rate are hidden.
-  - A hidden part keeps its title, shows dots instead of numbers (the numbers are not on screen at all), and has an eye button. The payments table's place is a dashed box with dots, "Each payment, with its interest, is hidden." and its eye.
+  - A hidden part keeps its title (a hidden column, its heading), shows dots instead of numbers (the numbers are not on screen at all), and has an eye button.
   - Pressing any eye asks for the boss's password, in place at the top of the page; the page goes back to where it was afterwards. Then everything hidden on the page shows, with a note that says so, until Reports is left, **Lock** is pressed (it shows in the header meanwhile), or 5 minutes pass. Then it hides again by itself.
   - **Export to Excel** asks for the password too, because the file has everything (not again while the figures are showing: it was just typed for them). Exporting doesn't show the hidden figures on screen.
   - The Forfeits lists stay as they are.
@@ -787,3 +787,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 20. Changed (14 Nov 2026): History's Table draws Burmese as the Diary does, Back returns to where the loan was opened, and the Table has no Item type filter (6.8); the Counter can search by the date alone (6.2).
 21. Changed (14 Nov 2026): Night entry's date is the app's and locked; the boss changes it for late receipts, which are marked Late (6.4). The app uses Inter everywhere on the Mac too (7).
 22. Changed (15–16 Nov 2026): Reports opens without the password; some figures stay hidden until the boss shows them, and Export to Excel asks for it. No day summary, on screen or in Excel (6.5, 6.1).
+23. Changed (16 Nov 2026): Reports' payments table shows for everyone, with dots for each payment's interest, rounding and loan paid until the boss shows them (6.5).

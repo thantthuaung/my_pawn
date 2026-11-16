@@ -566,9 +566,10 @@ marked that way becomes a closed case ("Marked lost in Admin") with its note.
 ## Reports and Excel
 
 Reports shows today's figures; **Change date** shows another day. Anyone can
-open it. Some figures are hidden, with dots and an eye: interest collected, loan
-money returned and the payments (Counter report), and the number of new loans,
-the item types and the special rate (Entry report). An eye asks for the boss's
+open it. Some figures are hidden, with dots and an eye: interest collected and
+loan money returned, and each payment's interest, rounding and loan paid (Counter
+report; everyone sees the payments with their totals), and the number of new
+loans, the item types and the special rate (Entry report). An eye asks for the boss's
 password; then everything shows until you leave Reports, press **Lock**, or 5
 minutes pass. **Export to Excel** asks for the password too. From top to bottom:
 

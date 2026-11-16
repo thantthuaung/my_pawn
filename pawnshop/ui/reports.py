@@ -60,6 +60,7 @@ from pawnshop.ui.widgets import (
 # Payments table, like the mockup's grid: (width without the cell padding, stretch).
 PAYMENT_WIDTHS = [(122, 8), (132, 10), (156, 0), (92, 0), (82, 0), (102, 0), (102, 0)]
 MONEY_COLUMNS = [3, 4, 5, 6]  # right-aligned
+HIDDEN_COLUMNS = (3, 4, 5)  # Interest, Rounding and Loan paid: dots until the boss shows them
 # The Entry report's table: item number · type, customer, amount, rate, description.
 ENTRY_WIDTHS = [(172, 0), (150, 10), (110, 0), (110, 0), (180, 14)]
 ENTRY_MONEY_COLUMNS = [2]
@@ -96,6 +97,11 @@ def eye_button() -> QPushButton:
     policy.setRetainSizeWhenHidden(True)  # nothing moves when it goes
     eye.setSizePolicy(policy)
     return eye
+
+
+def _dots() -> Text:
+    """A hidden figure in a table."""
+    return Text(s.HIDDEN_CELL, "cellDots")
 
 
 def caption_row(caption: str, eye: QPushButton | None) -> QHBoxLayout:
@@ -206,21 +212,6 @@ class TypesTile(QFrame):
     def text(self) -> str:
         """Normal 2 · Small box 1 · Package 0 (its figures, shown or not)"""
         return " · ".join(f"{s.ITEM_TYPE_NAMES[t]} {self.numbers[t]:,}" for t in ItemType)
-
-
-class HiddenBox(QFrame):
-    """In a hidden table's place: dots, what is hidden, and the eye."""
-
-    def __init__(self, text: str):
-        super().__init__()
-        self.setObjectName("hiddenBox")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(20, 14, 14, 14)
-        row.setSpacing(14)
-        row.addWidget(label(s.HIDDEN_FIGURE, "hiddenDots"), 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(label(text, "secondary", wrap=True), 1, Qt.AlignmentFlag.AlignVCenter)
-        self.eye = eye_button()
-        row.addWidget(self.eye, 0, Qt.AlignmentFlag.AlignVCenter)
 
 
 class ReportsScreen(QWidget):
@@ -386,6 +377,8 @@ class ReportsScreen(QWidget):
         header.addStretch()
         self.filters = ButtonRow("segment")
         header.addWidget(self.filters)
+        self.payments_eye = eye_button()  # the Interest, Rounding and Loan paid columns
+        header.addWidget(self.payments_eye, 0, Qt.AlignmentFlag.AlignVCenter)
         card.body.addLayout(header)
         columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.PAYMENT_COLUMNS, PAYMENT_WIDTHS)]
         self.table = FastTable(columns, right=MONEY_COLUMNS)
@@ -393,8 +386,6 @@ class ReportsScreen(QWidget):
         self.payments_empty = label("", "listEmpty")
         self.payments_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card.body.addWidget(self.payments_empty)
-        self.payments_hidden = HiddenBox(s.HIDDEN_PAYMENTS)  # each payment shows its interest
-        card.body.addWidget(self.payments_hidden)
         return card
 
     def _build_entries(self) -> Card:
@@ -477,15 +468,14 @@ class ReportsScreen(QWidget):
         return [self.interest_tile, self.loan_tile, self.entry_count_tile, self.types_tile, self.special_tile]
 
     def eyes(self) -> list[QPushButton]:
-        return [tile.eye for tile in self.hideable()] + [self.payments_hidden.eye]
+        return [tile.eye for tile in self.hideable()] + [self.payments_eye]
 
     def _show_hidden(self) -> None:
         """Dots and eyes, or every figure while the boss has shown them."""
         hidden = not self.figures_shown
         for tile in self.hideable():
             tile.set_hidden(hidden)
-        self.filters.setVisible(not hidden)  # their counts too
-        self.payments_hidden.setVisible(hidden)
+        self.payments_eye.setVisible(hidden)
         self._show_payments()
         self.shown_note.setVisible(not hidden)
 
@@ -553,22 +543,29 @@ class ReportsScreen(QWidget):
             self.figures_changed.emit()
 
     def _show_payments(self) -> None:
+        """Every payment, for everyone: its type, customer, item code and total. Its interest,
+        rounding and loan paid (and theirs in the totals row) are dots until the boss shows them."""
         shown = self.report.of_type(self.filter)
-        rows = [Row(self._payment_cells(payment), data=payment) for payment in shown]
+        hidden = not self.figures_shown
+        rows = [Row(self._payment_cells(payment, hidden), data=payment) for payment in shown]
         if shown:
             sums = totals(shown)
             totals_row = [
                 s.payments_count(sums.count), "", "", calc.format_ks(sums.interest), s.signed_ks(sums.rounding),
                 calc.format_ks(sums.loan_paid), calc.format_ks(sums.total),
             ]
-            rows.append(Row([Text(text, "cellTotal") for text in totals_row], foot=True))
+            rows.append(Row(
+                [_dots() if hidden and column in HIDDEN_COLUMNS else Text(text, "cellTotal")
+                 for column, text in enumerate(totals_row)],
+                foot=True,
+            ))
         self.table.set_rows(rows)
         if self.filter is None:
             self.payments_empty.setText(s.NO_PAYMENTS)
         else:
             self.payments_empty.setText(s.NO_PAYMENTS_OF_TYPE.format(type=s.TYPE_NAMES[self.filter].lower()))
-        self.table.setVisible(bool(shown) and self.figures_shown)  # each payment's interest: hidden
-        self.payments_empty.setVisible(not shown and self.figures_shown)
+        self.table.setVisible(bool(shown))
+        self.payments_empty.setVisible(not shown)
 
     @staticmethod
     def _item_cell(entry: Entry) -> Text | Lines:
@@ -604,17 +601,21 @@ class ReportsScreen(QWidget):
         self.entries_empty.setVisible(not shown)
 
     @staticmethod
-    def _payment_cells(payment: Payment) -> list:
+    def _payment_cells(payment: Payment, hidden: bool) -> list:
+        """`hidden`: dots for the interest, rounding and loan paid (the numbers aren't in the table)."""
         t = payment.transaction
         rounding = t.rounding_diff or 0
         direction = "cellUp" if rounding > 0 else "cellDown" if rounding < 0 else "cellNone"
+        figures = [
+            Text(calc.format_ks(t.interest_collected or 0)),
+            Text(s.signed_ks(rounding), direction),
+            Text(calc.format_ks(t.principal_paid) if t.principal_paid else "–"),
+        ]
         return [
             ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type]),
             Text(payment.customer_name, "cellName"),
             Text(s.item_label(payment), "cellCode"),
-            Text(calc.format_ks(t.interest_collected or 0)),
-            Text(s.signed_ks(rounding), direction),
-            Text(calc.format_ks(t.principal_paid) if t.principal_paid else "–"),
+            *([_dots()] * len(figures) if hidden else figures),
             Text(calc.format_ks(t.total_paid or 0), "cellStrong"),
         ]
 

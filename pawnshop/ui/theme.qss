@@ -1293,17 +1293,6 @@ QPushButton[variant="eye"]:focus {
     padding: 0;
 }
 
-QFrame#hiddenBox {
-    border: 1px dashed #C9D0DA;
-    border-radius: 12px;
-}
-
-QLabel[role="hiddenDots"] {
-    font-size: 22px;
-    font-weight: 800;
-    color: #9AA3B2;
-}
-
 QLabel[role="typeCount"][dots="true"] {
     color: #9AA3B2;
 }

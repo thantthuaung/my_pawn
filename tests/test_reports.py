@@ -174,7 +174,7 @@ def test_the_page_goes_counter_entry_forfeits(shop):
     def top(widget):
         return widget.mapTo(content, widget.rect().topLeft()).y()
 
-    assert top(reports.total_tile) < top(reports.payments_hidden) < top(reports.special_tile)
+    assert top(reports.total_tile) < top(reports.table) < top(reports.special_tile)
     assert top(reports.entry_table) < top(reports.soon_card)
 
 
@@ -355,6 +355,7 @@ def test_a_loan_due_today_can_be_forfeited_tomorrow(shop):
 def test_filter_buttons_show_one_type_with_its_own_totals(shop):
     mockup_day(shop)
     reports = open_reports(shop)
+    show_figures(shop, reports)
     reports.filters.buttons[TxType.REDEEM].click()
     rows = table_rows(reports)
     assert [row[2] for row in rows[:-1]] == ["B-14 · Normal", "B-02 · Normal"]
@@ -614,9 +615,7 @@ def test_reports_hides_some_figures_until_the_boss_shows_them(shop):
         assert tile.isVisible() and tile.eye.isVisible()  # its title stays, with an eye ...
         assert s.HIDDEN_FIGURE in tile.value.text() and tile.detail.text() == "Hidden"  # ... and dots
     assert "Interest collected" in shown and "Loan money returned" in shown
-    assert reports.payments_title.text() == "Payments today"  # the table's title stays
-    assert not reports.table.isVisible() and not reports.filters.isVisible() and not reports.payments_empty.isVisible()
-    assert reports.payments_hidden.isVisible() and reports.payments_hidden.eye.isVisible()
+    assert reports.payments_eye.isVisible()  # the payments table's eye, beside its filter buttons
     # Entry report: Money lent and the table, with its type buttons and totals row.
     assert reports.lent_tile.value.text().startswith("3,350,000") and not reports.lent_tile.eye
     assert reports.entry_table.isVisible() and reports.entry_filters.isVisible()
@@ -626,7 +625,7 @@ def test_reports_hides_some_figures_until_the_boss_shows_them(shop):
     assert reports.types_tile.eye.isVisible()
     assert [count.text() for count in reports.types_tile.counts.values()] == [s.HIDDEN_COUNT] * 3
     # The numbers are nowhere on screen.
-    assert not any(figure in text for text in shown for figure in ("60,500", "1,005,000", "27,500", "2,284,500"))
+    assert not any(figure in text for text in shown for figure in ("60,500", "1,005,000", "27,500", "−130", "+200"))
     assert reports.entry_filters.buttons[ItemType.NORMAL].text() == "Normal (2)"  # its type buttons stay
     # The forfeit lists stay as they are.
     assert "Daw Khin Mar · A-05 · Normal" in visible_texts(reports.soon_card)
@@ -659,7 +658,9 @@ def test_an_eye_asks_for_the_password_then_every_hidden_figure_shows(shop):
     assert reports.interest_tile.value.text().startswith("60,500") and not reports.interest_tile.eye.isVisible()
     assert reports.types_tile.text() == "Normal 2 · Small box 1 · Package 0"
     assert [count.text() for count in reports.types_tile.counts.values()] == ["2", "1", "0"]
-    assert reports.table.isVisible() and reports.filters.isVisible() and not reports.payments_hidden.isVisible()
+    assert table_rows(reports)[0] == ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "482,500"]
+    assert table_rows(reports)[-1] == ["4 payments", "", "", "60,500", "−130", "1,005,000", "1,065,500"]
+    assert not reports.payments_eye.isVisible()
     assert reports.shown_note.isVisible() and reports.shown_note.text() == s.FIGURES_SHOWN
     assert shop.window.lock_button.isVisible()  # Lock hides them again
 
@@ -670,18 +671,20 @@ def test_the_figures_hide_again_when_reports_is_left_lock_is_pressed_or_after_5_
     show_figures(shop, reports)
     shop.window.tab_bar.setCurrentIndex(0)  # left
     reports = open_reports(shop)
-    assert not reports.figures_shown and reports.interest_tile.eye.isVisible() and not reports.table.isVisible()
+    assert not reports.figures_shown and reports.interest_tile.eye.isVisible() and table_rows(reports)[0][3] == "••••"
     assert not shop.window.lock_button.isVisible()
-    show_figures(shop, reports, eye=reports.payments_hidden.eye)
+    show_figures(shop, reports, eye=reports.payments_eye)
+    assert table_rows(reports)[0][3] == "27,500"
     shop.window.lock_button.click()  # Lock
     shop.settle()
-    assert not reports.figures_shown and reports.payments_hidden.isVisible() and not shop.window.lock_button.isVisible()
+    assert not reports.figures_shown and reports.payments_eye.isVisible() and not shop.window.lock_button.isVisible()
+    assert table_rows(reports)[0][3:6] == ["••••"] * 3
     assert shop.window.reports.isVisible()  # Reports itself stays open
     show_figures(shop, reports)
     assert reports.hide_timer.isActive() and reports.hide_timer.interval() == 5 * 60 * 1000
     reports.hide_timer.timeout.emit()  # 5 minutes later
     shop.settle()
-    assert not reports.figures_shown and not reports.table.isVisible() and not reports.shown_note.isVisible()
+    assert not reports.figures_shown and table_rows(reports)[-1][3] == "••••" and not reports.shown_note.isVisible()
     assert not shop.window.lock_button.isVisible()
 
 
@@ -722,3 +725,30 @@ def test_excel_entry_report_marks_late_receipts_as_on_screen(shop, tmp_path):
     assert str(block) == "Late" and block.font.b and block.font.color.rgb.endswith("7A3A05")  # bold, orange
     reports = open_reports(shop)
     assert entry_rows(reports)[0][:2] == ["W-1 · Normal", "Late"]  # the same as on screen
+
+
+def test_everyone_sees_each_payment_without_its_interest(shop):
+    """Changed 16 Nov 2026: the payments table shows for everyone. Interest, Rounding and Loan
+    paid are dots, in each row and in the totals row; the Total column, and its total, show."""
+    mockup_day(shop)
+    reports = open_reports(shop)
+    assert reports.payments_title.text() == "Payments today"
+    assert reports.table.isVisible() and not reports.payments_empty.isVisible()
+    headings = [heading for heading, _, _ in reports.table.columns]
+    assert headings == ["Type", "Customer", "Item code", "Interest", "Rounding", "Loan paid", "Total"]
+    assert table_rows(reports) == [
+        ["Redeem", "U Kyaw Min", "B-14 · Normal", "••••", "••••", "••••", "482,500"],
+        ["Renew", "Daw Myint Myint", "A-09 · Normal", "••••", "••••", "••••", "6,000"],
+        ["Partial payment", "U Aung Ko", "C-03 · Normal", "••••", "••••", "••••", "422,500"],
+        ["Redeem", "Ma Thida", "B-02 · Normal", "••••", "••••", "••••", "154,500"],
+        ["4 payments", "", "", "••••", "••••", "••••", "1,065,500"],
+    ]
+    # The filter buttons, with their counts, work for everyone.
+    assert reports.filters.isVisible()
+    assert [b.text() for b in reports.filters.buttons.values()] == ["All (4)", "Redeem (2)", "Renew (1)", "Partial (1)"]
+    reports.filters.buttons[TxType.REDEEM].click()
+    assert table_rows(reports)[-1] == ["2 payments", "", "", "••••", "••••", "••••", "637,000"]
+    assert reports.payments_eye.isVisible() and not reports.figures_shown
+    show_figures(shop, reports, eye=reports.payments_eye)  # the same as the tiles' eyes: everything shows
+    assert table_rows(reports)[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "637,000"]
+    assert reports.interest_tile.value.text().startswith("60,500")
