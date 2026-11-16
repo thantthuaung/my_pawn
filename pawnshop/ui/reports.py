@@ -128,10 +128,9 @@ class StatTile(QFrame):
         self._html, self._detail = "", ""
         self.hidden = False
 
-    def set(self, amount: int, detail: str, signed: bool = False) -> None:
-        """An amount in Ks; `signed`: with + or − (the net for the day)."""
-        figure = s.signed_amount(amount) if signed else calc.format_ks(amount)
-        self._show(figure, s.KS, detail)
+    def set(self, amount: int, detail: str) -> None:
+        """An amount in Ks."""
+        self._show(calc.format_ks(amount), s.KS, detail)
 
     def set_count(self, n: int, detail: str) -> None:
         self._show(f"{n:,}", "", detail)

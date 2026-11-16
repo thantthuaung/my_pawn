@@ -65,21 +65,10 @@ class DayReport:
     def new_loans_total(self) -> int:
         return sum(entry.loan.original_amount for entry in self.new_loans)
 
-    # The day summary: money in − money lent = net for the day.
-
-    @property
-    def money_in(self) -> int:
-        """Everything collected at the Counter."""
-        return self.totals.total
-
     @property
     def money_lent(self) -> int:
+        """The Entry report's Money lent: the new loans."""
         return self.new_loans_total
-
-    @property
-    def net(self) -> int:
-        """Below zero when more was lent than came in."""
-        return self.money_in - self.money_lent
 
     # The Entry report.
 

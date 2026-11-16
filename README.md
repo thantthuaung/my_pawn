@@ -591,8 +591,8 @@ its heading row.
 Amounts and dates are real numbers and dates in Excel, so they can be added up
 and sorted. No Excel file ever contains an ID card number, and every sheet ends
 with the app's credit line. If saving fails because the file is open in Excel, close it and
-export again. The file's sheets are **Counter report** and **Entry report** (each
-with the day summary at the top), **Forfeits**, and **All loans**. A file from the sample database is named
+export again. The file's sheets are **Counter report**, **Entry report**,
+**Forfeits**, and **All loans**. A file from the sample database is named
 `pawnshop_SAMPLE_report_…` and says SAMPLE DATA at the top.
 
 ### History

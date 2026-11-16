@@ -2,10 +2,10 @@
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """Excel export (spec 6.5): the day's report and the full loan list, in one file.
 
-"Counter report": the day summary, the Counter's figures, and every payment of the
-day with a totals row. "Entry report": the day summary, the new loans' figures, and
-the loans with that pawn date, by item number, with a totals row. "Forfeits": the two
-forfeit lists. Each is set up to print on one page width. "All loans": every loan,
+"Counter report": the Counter's figures, and every payment of the day with a totals
+row. "Entry report": the new loans' figures, and the loans with that pawn date, by
+item number, with a totals row. "Forfeits": the two forfeit lists. (No day summary:
+removed 16 Nov 2026, as on screen.) Each is set up to print on one page width. "All loans": every loan,
 with filters on the heading row.
 Also History's day or search (write_history), and its Table view (write_records).
 
@@ -198,22 +198,14 @@ def _months(months: Decimal | None) -> tuple[Decimal | None, str]:
 # ------------------------------------------------------------ day report
 
 
-def _report_top(out: _Sheet, report: DayReport, sample: bool, now: datetime, summary: bool = True) -> None:
-    """Each report sheet starts the same: its title and day, and the day summary, so it
-    can be printed on its own."""
+def _report_top(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> None:
+    """Each report sheet starts the same: its title and day, when it was exported, and
+    the note that only loans in the app count, so it can be printed on its own."""
     out.line([s.XL_TITLE.format(report=out.sheet.title, date=s.long_date(report.day))], font=TITLE, fit=0)
     if sample:
         out.line([s.XL_SAMPLE], font=WARNING, fit=0)
     out.line([s.XL_EXPORTED.format(when=f"{calc.format_date(now.date())} {now:%H:%M}")], font=GREY, fit=0)
     out.line([s.app_only_note(report.go_live)], font=GREY, fit=0)
-    out.gap()
-    if not summary:
-        return
-    out.line([s.DAY_SUMMARY], font=HEADING, fit=0)
-    # The notes in the third column may run on into the empty cells beside them.
-    out.line([s.MONEY_IN, report.money_in, s.MONEY_IN_DETAIL], fit=2)
-    out.line([s.MONEY_LENT, report.money_lent, s.new_loans_detail(len(report.new_loans))], fit=2)
-    out.line([s.NET_FOR_DAY, report.net, s.net_detail(report.net)], font=BOLD, formats={1: SIGNED}, fit=2)
     out.gap()
 
 
@@ -288,7 +280,7 @@ def _entry_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) ->
 
 
 def _forfeits_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) -> None:
-    _report_top(out, report, sample, now, summary=False)
+    _report_top(out, report, sample, now)
     out.line([s.FORFEIT_SOON_TITLE], font=HEADING, fit=0)
     out.line([s.FORFEIT_FROM_TODAY.format(today=calc.format_date(report.today))], font=GREY, fit=0)
     out.heading_row(s.XL_FORFEIT_SOON_COLUMNS)

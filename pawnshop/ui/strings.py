@@ -448,11 +448,6 @@ TILE_INTEREST = "Interest collected"
 TILE_LOAN = "Loan money returned"
 TILE_TOTAL = "Total collected"
 TILE_TOTAL_DETAIL = "Interest + loan money"
-DAY_SUMMARY = "Day summary"
-MONEY_IN = "Money in"
-MONEY_IN_DETAIL = "Total collected at the Counter"
-MONEY_LENT = "Money lent"
-NET_FOR_DAY = "Net for the day"
 COUNTER_REPORT = "Counter report"
 ENTRY_REPORT = "Entry report"
 FORFEITS_SECTION = "Forfeits"
@@ -544,23 +539,6 @@ def loan_detail(redeemed: int, partial: int) -> str:
 def new_loans_detail(n: int) -> str:
     """Money lent: 3 new loans"""
     return f"{n} new {'loan' if n == 1 else 'loans'}" if n else "No new loans on this day"
-
-
-def signed_amount(amount: int) -> str:
-    """+1,065,500 / −2,284,500 (a minus sign, not a hyphen) / 0"""
-    if amount > 0:
-        return f"+{calc.format_ks(amount)}"
-    if amount < 0:
-        return f"−{calc.format_ks(-amount)}"
-    return "0"
-
-
-def net_detail(net: int) -> str:
-    if net > 0:
-        return "More came in than was lent"
-    if net < 0:
-        return "More was lent than came in"
-    return "As much came in as was lent"
 
 
 def special_detail(n: int) -> str:

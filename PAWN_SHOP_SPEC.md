@@ -581,7 +581,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 ### 6.5 Reports
 
 For a chosen date (default today). Changed 14 Nov 2026: split into a Counter report and an Entry report. From top to bottom (the note that the totals only include loans in the app, 10.6, comes first):
-- **No day summary** on screen (removed 15 Nov 2026; the Excel file keeps it).
+- **No day summary** (removed 15 Nov 2026 from the screen, and 16 Nov 2026 from the Excel file).
 - **Open to everyone** (changed 15 Nov 2026: it was behind the password). Some details stay hidden until the boss shows them:
   - Counter report: only **Total collected** shows. Interest collected, Loan money returned and the payments table (it shows each payment's interest), with its filter buttons, are hidden.
   - Entry report: **Money lent** and the table of loans with that pawn date (with its type buttons and totals row) show. New loans, Item types and Special rate are hidden.
@@ -603,8 +603,8 @@ For a chosen date (default today). Changed 14 Nov 2026: split into a Counter rep
 - **Forfeits**, under that heading: the two lists "Forfeit in the next 30 days" and "Past the 1-year date", the latter with a link to Admin, as before.
 - It fits well at 1366 × 768: the page scrolls, but nothing is cut off or squashed and nothing scrolls sideways.
 - **Export to Excel**, one file:
-  - "Counter report": the day summary, the Counter's figures, and the payments with their totals.
-  - "Entry report": the day summary, the Entry report's figures, and its loans with their totals. A late receipt is marked as on screen: "Late" under its item number in the same cell, bold and orange (15 Nov 2026).
+  - "Counter report": the Counter's figures, and the payments with their totals.
+  - "Entry report": the Entry report's figures, and its loans with their totals. A late receipt is marked as on screen: "Late" under its item number in the same cell, bold and orange (15 Nov 2026).
   - "Forfeits": the two lists.
   - "All loans": every loan, as before.
 - Every Excel export (here, History's diary and table) shows the item type with the code in one cell, `W-1234 · Small box`, and ends with the credit line: "Made with Pawn Shop Counter 1.0 by Thant Thu Aung (Teddy) · © 2026 Thant Thu Aung. All rights reserved." No export ever contains an ID card number.
@@ -783,3 +783,7 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 16. Changed (7 Nov 2026): item codes sort by pawn year and then number, not as text (6.8).
 17. Changed (14 Nov 2026): Reports is a day summary, a Counter report and an Entry report, then the forfeit lists (6.5); Night entry asks before adding a very large amount (6.4, Admin → Large amounts).
 18. Changed (14 Nov 2026): the Entry report shows each loan's rate and special rate as they were on the pawn day, so a past day's report never changes later (6.5, schema 9).
+19. New (14 Nov 2026): App size: on a screen with too little room (the shop laptop at 150%), the main window is drawn smaller (6.11).
+20. Changed (14 Nov 2026): History's Table draws Burmese as the Diary does, Back returns to where the loan was opened, and the Table has no Item type filter (6.8); the Counter can search by the date alone (6.2).
+21. Changed (14 Nov 2026): Night entry's date is the app's and locked; the boss changes it for late receipts, which are marked Late (6.4). The app uses Inter everywhere on the Mac too (7).
+22. Changed (15–16 Nov 2026): Reports opens without the password; some figures stay hidden until the boss shows them, and Export to Excel asks for it. No day summary, on screen or in Excel (6.5, 6.1).

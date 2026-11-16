@@ -83,8 +83,7 @@ def test_the_days_figures(shop):
     assert (report.count(TxType.REDEEM), report.count(TxType.RENEW), report.count(TxType.PARTIAL)) == (2, 1, 1)
     assert [p.item_code for p in report.of_type(TxType.REDEEM)] == ["B-14", "B-02"]
     assert report.new_loans_total == 3_350_000 and len(report.new_loans) == 3
-    # The day summary: money in − money lent = net.
-    assert (report.money_in, report.money_lent, report.net) == (1_065_500, 3_350_000, -2_284_500)
+    assert report.money_lent == 3_350_000  # the Entry report's Money lent
     # The Entry report: by number (8, 15, 31), not by the letter.
     assert [e.loan.item_code for e in report.new_loans] == ["C-08", "B-15", "A-31"]
     assert [report.count_of_type(t) for t in ItemType] == [2, 1, 0]
@@ -155,22 +154,13 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
 
 
 def test_the_screen_has_no_day_summary(shop):
-    """Removed 15 Nov 2026. The Excel file keeps it (money in − money lent = net)."""
+    """Removed 15 Nov 2026 (and from the Excel file on 16 Nov)."""
     mockup_day(shop)
     reports = open_reports(shop)
     show_figures(shop, reports)
     shown = visible_texts(reports)
     assert "Day summary" not in shown and "Net for the day" not in shown and "Money in" not in shown
     assert not hasattr(reports, "net_tile") and not hasattr(reports, "money_in_tile")
-
-
-def test_net_above_zero_and_a_day_with_nothing(shop):
-    mockup_day(shop)
-    assert day_report(shop.repo, TODAY - timedelta(days=1), TODAY).net == 0
-    shop.add_loan(date(2026, 9, 21), 1_000_000, code="Q-1", name="U Mya")
-    loan = shop.repo.all_loans()[-1]
-    shop.repo.redeem(loan.id, today=TODAY - timedelta(days=1), expected_total=1_030_000)
-    assert day_report(shop.repo, TODAY - timedelta(days=1), TODAY).net == 1_030_000
 
 
 def test_the_page_goes_counter_entry_forfeits(shop):
@@ -514,11 +504,10 @@ def find_row(sheet, first):
     return next(row for row in sheet.iter_rows() if row[0].value == first)
 
 
-def day_summary_of(sheet):
-    """The three lines under the Day summary heading."""
-    rows = rows_of(sheet)
-    start = next(index for index, row in enumerate(rows) if row[0] == s.DAY_SUMMARY) + 1
-    return [(row[0], row[1]) for row in rows[start:start + 3]]
+def no_day_summary(sheet):
+    """Removed 16 Nov 2026, as on screen: no Day summary, Money in or Net for the day."""
+    firsts = {row[0] for row in rows_of(sheet)}
+    return not firsts & {"Day summary", "Money in", "Net for the day"}
 
 
 def test_excel_counter_report(shop, tmp_path):
@@ -527,8 +516,8 @@ def test_excel_counter_report(shop, tmp_path):
     sheet = book["Counter report"]
     assert sheet["A1"].value == "Counter report · Wednesday, 21 October 2026"
     assert sheet["A2"].value == "Exported 21 Oct 2026 21:30"
-    assert day_summary_of(sheet) == [("Money in", 1_065_500), ("Money lent", 3_350_000), ("Net for the day", -2_284_500)]
-    assert find_row(sheet, "Net for the day")[1].number_format == '+#,##0;"−"#,##0;"–"'
+    assert no_day_summary(sheet)
+    assert [row[0] for row in rows_of(sheet)][3:6] == [None, "Summary", "Interest collected"]  # the figures first
     interest = find_row(sheet, "Interest collected")
     assert interest[1].value == 60_500 and interest[1].number_format == "#,##0"
     assert find_row(sheet, "Net rounding")[1].value == -130
@@ -553,7 +542,8 @@ def test_excel_entry_report(shop, tmp_path):
     book, _ = write(shop, tmp_path)
     sheet = book["Entry report"]
     assert sheet["A1"].value == "Entry report · Wednesday, 21 October 2026"
-    assert day_summary_of(sheet) == [("Money in", 1_065_500), ("Money lent", 3_350_000), ("Net for the day", -2_284_500)]
+    assert no_day_summary(sheet) and no_day_summary(book["Forfeits"])
+    assert find_row(sheet, "Money lent")[1].value == 3_350_000  # the Entry report's own figure stays
     assert find_row(sheet, "New loans")[1].value == 3
     assert [find_row(sheet, name)[1].value for name in ("Normal", "Small box", "Package", "Special rate")] == [2, 1, 0, 1]
     rows = rows_of(sheet)
