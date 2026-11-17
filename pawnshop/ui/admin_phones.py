@@ -38,6 +38,7 @@ from pawnshop.ui.widgets import (
 )
 
 ADD_POLL_MS = 1000
+PAGE_COLUMN = 640  # the Phone page card's fields, notes and messages
 CHECK_POLL_MS = 100
 QR_SCALE = 5
 
@@ -52,6 +53,21 @@ def _qr_box(scale: int = QR_SCALE) -> QLabel:
 
 def _hint(text: str) -> QLabel:
     return label(text, "secondary", wrap=True)
+
+
+def _column(width: int) -> tuple[QHBoxLayout, QVBoxLayout]:
+    """A column of fixed width at the left of a card (as admin.py's): with a maximum
+    width instead, Qt plans wrapped text as if it were full width, and squashes the
+    boxes around it (a Check result under the name did)."""
+    holder = QWidget()
+    holder.setFixedWidth(width)
+    column = QVBoxLayout(holder)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(16)
+    line = QHBoxLayout()
+    line.addWidget(holder)
+    line.addStretch()
+    return line, column
 
 
 class PhonesSection(QWidget):
@@ -346,6 +362,7 @@ class PhonesSection(QWidget):
     def _page_card(self) -> Card:
         card = Card(s.PHONE_PAGE_TITLE, s.PHONE_PAGE_HINT)
         card.body.setSpacing(16)
+        line, column = _column(PAGE_COLUMN)
 
         self.name_input = QLineEdit()
         self.check_button = button(s.CHECK_NAME)
@@ -353,16 +370,14 @@ class PhonesSection(QWidget):
         name_row.setSpacing(8)
         name_row.addWidget(self.name_input, 1)
         name_row.addWidget(self.check_button)
-        name_holder = QWidget()
-        name_holder.setLayout(name_row)
         name_row.setContentsMargins(0, 0, 0, 0)
-        name_holder.setMaximumWidth(560)
-        name = field(s.PHONE_NAME_FIELD, name_holder)
+        name = field(s.PHONE_NAME_FIELD, QWidget())
+        name.itemAt(1).widget().setLayout(name_row)
         name.addWidget(_hint(s.PHONE_NAME_HINT))
         self.check_result = message("", "info")
         self.check_result.hide()
         name.addWidget(self.check_result)
-        card.body.addLayout(name)
+        column.addLayout(name)
 
         self.address_input = QLineEdit()
         self.address_input.setPlaceholderText("192.168.1.50")
@@ -372,20 +387,19 @@ class PhonesSection(QWidget):
         address_row.setSpacing(8)
         address_row.addWidget(self.address_input, 1)
         address_row.addWidget(self.use_address_button)
-        address_holder = QWidget()
-        address_holder.setLayout(address_row)
-        address_holder.setMaximumWidth(560)
-        address = field(s.PHONE_ADDRESS_FIELD, address_holder)
+        address = field(s.PHONE_ADDRESS_FIELD, QWidget())
+        address.itemAt(1).widget().setLayout(address_row)
         address.addWidget(_hint(s.PHONE_ADDRESS_HINT))
         self.address_note = message("", "warning")
         self.address_note.hide()
         address.addWidget(self.address_note)
-        card.body.addLayout(address)
+        column.addLayout(address)
 
         self.port_input = QLineEdit()
-        self.port_input.setMaximumWidth(160)
         tabular(self.port_input)
-        card.body.addLayout(field(s.PHONE_PORT_FIELD, self.port_input))
+        port_line, port_column = _column(160)
+        port_column.addLayout(field(s.PHONE_PORT_FIELD, self.port_input))
+        column.addLayout(port_line)
 
         self.address_switch = Switch(s.USE_ADDRESS_SWITCH)
         self.discoverable_switch = Switch(s.DISCOVERABLE_SWITCH)
@@ -396,16 +410,17 @@ class PhonesSection(QWidget):
             note = _hint(hint)
             note.setContentsMargins(Switch.TRACK_WIDTH + Switch.GAP, 0, 0, 0)
             box.addWidget(note)
-            card.body.addLayout(box)
+            column.addLayout(box)
             switch.clicked.connect(lambda _=False, switch=switch: switch.set_on(not switch.on))
 
         self.page_confirm = ConfirmPanel(s.YES_SAVE, s.GO_BACK)
-        card.body.addWidget(self.page_confirm)
+        column.addWidget(self.page_confirm)
         self.page_error = message("", "danger")
         self.page_saved = message("", "success")
         for widget in (self.page_error, self.page_saved):
             widget.hide()
-            card.body.addWidget(widget)
+            column.addWidget(widget)
+        card.body.addLayout(line)
         self.save_button = button(s.SAVE_PHONE_PAGE, "primary")
         self.save_button.setProperty("variant", "tall")
         card.body.addWidget(self.save_button, 0, Qt.AlignmentFlag.AlignLeft)

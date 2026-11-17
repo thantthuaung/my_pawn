@@ -44,7 +44,7 @@ it is developed on a Mac.
 | **Counter** | no | Find the loan by the first line of the receipt (or by its date alone, to see every loan from that day), pick the customer, collect or send it to be counted. The receipts waiting for the boss and the money to count are at the top. |
 | **Night entry** | yes | Type in the day's receipts, then save them all at once. The app gives each item its number and fills in the date; the boss changes the date (with the password) for late receipts. |
 | **Reports** | for some figures | One day: the Counter report (payments), the Entry report (new loans), the loans near or past their 1-year date, Export to Excel. Anyone can open it; the interest and some counts show only after the password. |
-| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, backup and restore, large amounts, shop name, screens, change log. |
+| **Admin** | yes | Edit a loan, forfeit items, rates, go-live date, item numbers, password, the boss's phones, backup and restore, large amounts, shop name, screens, change log. |
 | **History** | yes | A diary of everything that happened on a day, a table of every loan and payment, each loan's whole history, Export to Excel. Read-only. |
 | **Lost receipts** | no (some steps ask for it) | Find the loan of a customer who lost the receipt, and a case for the ones the shop wants to follow. Its count shows who is due back today. |
 | **Boss screen** | no | A separate window for the boss's second monitor: the receipts to write, in large text. |
@@ -334,6 +334,9 @@ Counter's Special rate switch and a payment past the 1-year date.
 - Change it in **Admin → Password**. The change log notes every change, never
   the password itself.
 - The sample database's password is **1234**.
+- **Once the boss adds a phone** (below), every place that asks for the password
+  asks his phone instead, so staff never see it typed. The password on the PC is
+  still there, behind **Type the password here instead**.
 
 ### Forgotten password
 
@@ -807,16 +810,58 @@ Where the authorship shows:
   ends with the credit line.
 - **The database** keeps the author and the year (2026) in its settings.
 
-## Boss sign-in with his phone (being tested)
+## The boss's phones
 
-The plan is in **PHONE_SIGNIN_PLAN.md**: the boss approves boss-only actions on his
-own phone, so staff never see the password typed. Stage 1 is a separate test program
-that never touches the shop's records:
+The boss approves boss-only actions on his own phone, so staff never see the
+password typed (spec 6.12; the plan, the tests with a real phone and the risks are
+in **PHONE_SIGNIN_PLAN.md**). **Until a phone is added, nothing changes:** the
+password is typed on the PC, as before.
 
-- Mac: `venv/bin/python -m phone_signin_test`
-- Windows: `venv\Scripts\python -m phone_signin_test`
+**Using it.** Once a phone is added, wherever the password was asked, the PC shows
+**Use your phone**: what is asking ("Open Admin"), a 60-second countdown, a QR code,
+**Cancel**, and the link **Type the password here instead**. On his phone the boss
+taps the shop icon (or scans the QR code) and presses **Approve**, with his
+fingerprint, face or screen lock; or **Use password**, or **Refuse**. The PC goes on
+by itself. "Refused" or "No answer in 60 seconds" offer **Ask again**.
 
-The home and shop test steps are in the plan.
+- It asks for: opening Night entry, Admin and History; Night entry's Change date;
+  Reports' eyes and Export; the Counter's Special rate, Boss allows this payment,
+  and Cancel on an Add money card; Lost receipts' Redeem without receipt and Close
+  as not found; adding and removing a phone in Admin.
+- **Type the password here instead** always works (the phone page not running, no
+  phone at hand). Five wrong passwords in a row, on the PC or the phone, then a
+  1-minute wait. Every wrong one is in the change log.
+- **Changing the password:** on the phone page, **Change the boss password**.
+  Admin → Password has the PC's form behind the link.
+- Every request is in **Admin → Change log**: approved (on which phone, and how),
+  refused, no answer, cancelled. One about a loan is in that loan's History too.
+
+**Admin → Boss's phones.**
+
+- The phones, with **Remove** (for a lost phone: the boss approves on his other
+  phone, or the password). A removed phone opens nothing any more.
+- **Add a phone:** the first with the boss password once; after that, the boss
+  approves on a phone he already has. Then a QR code the phone scans (once, 5
+  minutes).
+- **Shop certificate:** its QR code. Each phone installs it once, so it trusts the
+  laptop's page. It can vouch only for the shop's own names and the laptop's
+  address. The download runs only while its QR code shows.
+- **Phone page:** the name the phones open (with **Check**: does it lead to this
+  laptop, and does the page answer there?), the laptop's fixed address, the port,
+  **QR codes open the address (password only)** for a shop where no name works, and
+  **Ask for a discoverable passkey**. Whatever the shop's phone test finds is set
+  here: nothing to rebuild.
+
+**Setting it up at the shop** (router, laptop, each phone, with Samsung, Xiaomi and
+Pixel menus): **WINDOWS_CHECKLIST.md, part 6**.
+
+**Backups:** the phones, the certificate and the settings are in the database, so
+every backup has them. A restore keeps this computer's phones if it has any; a new
+laptop with none takes the backup's, and the phones keep working.
+
+**The test program** (Stage 1, kept for trying a phone without the shop's records):
+`venv/bin/python -m phone_signin_test` on the Mac, `venv\Scripts\python -m
+phone_signin_test` on Windows. The steps are in the plan.
 
 ## Fonts
 

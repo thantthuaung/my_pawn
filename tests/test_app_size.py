@@ -19,6 +19,8 @@ from pawnshop import db, security
 from pawnshop.repo import APP_SIZE, KEPT_ON_RESTORE, InvalidInput, Repo
 from pawnshop.ui import app_size
 from pawnshop.ui.app_size import MIN_HEIGHT, MIN_WIDTH, fit_percent, percent_for, qt_environment, saved_choice
+from pawnshop.ui.phone_service import NameCheck
+from pawnshop.ui.widgets import set_message
 from test_lost_receipts import new_case, with_loan
 from test_night_entry import type_large
 from test_phones_app import add_phone
@@ -250,7 +252,13 @@ def every_tab(shop):
     phones.cert_button.click()
     check("Admin, phones, the certificate's QR")
     phones.hide_certificate()
+    set_message(phones.check_result, *phones.check_text(NameCheck(
+        "pawnshop.lan", ("192.168.77.7",), ("192.168.77.7",), False, "timed out")))  # the longest Check result
+    check("Admin, phones, a name checked")
     phones.add_button.click()
+    phones.first_password.setText("wrong")
+    phones.first_button.click()
+    check("Admin, phones, a wrong first password")
     phones.first_password.setText(PASSWORD)
     phones.first_button.click()
     check("Admin, phones, a new phone's QR")
@@ -400,7 +408,7 @@ def test_nothing_is_cut_off_on_any_tab(shop, size):
     shop.window.resize(*size)
     shop.settle()
     found = every_tab(shop)
-    assert len(found) == 42  # every state was looked at
+    assert len(found) == 44  # every state was looked at
     assert {state: problems for state, problems in found.items() if problems} == {}
 
 

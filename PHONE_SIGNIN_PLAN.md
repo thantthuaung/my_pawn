@@ -1,9 +1,11 @@
 # Boss sign-in with his phone: the plan
 
-Status (17 Nov 2026): **Stage 1a is built** (the separate test program and its automatic
-tests). Next is the real-phone test: at home if an Android phone is at hand, otherwise
-at the shop (Stage 1b). Nothing is built into the app until that test has passed and
-you say so.
+Status (17 Nov 2026): **Stage 1a and Stage 2 are built.** The sign-in is in the app
+(spec 6.12), built so that whatever the real-phone test finds needs only a setting in
+**Admin → Boss's phones**, not new code (see "What the phone test decides" below).
+Until a phone is added, the app works exactly as before. Next: the real-phone test
+(Stage 1b, at home or at the shop), then setting it up at the shop (Stage 3,
+`WINDOWS_CHECKLIST.md` part 6).
 
 ## What it does
 
@@ -80,9 +82,14 @@ added, is typed on the PC.
     showing its QR code**.
 - **Where things live:** the authority, the laptop's certificate and the phone list
   live in the **data folder**, not the app folder, so updating or rebuilding the app
-  never breaks the phones. They are **included in the backups**, so a restored laptop
-  with the same name keeps the phones working. (Stage 2 proposal: keep them inside the
-  database itself, so every backup and restore carries them with no extra step.)
+  never breaks the phones: **inside the database itself** (built in Stage 2), so every
+  backup carries them. A restore keeps the laptop's own phones if it has any (a phone
+  removed since the backup stays removed); a new laptop with none takes the backup's,
+  and the phones keep working.
+- **The laptop's fixed address** (Stage 2): the certificate covers it too, so if no
+  name works at the shop, the page still works at `https://192.168.1.50:8443` with the
+  password on the phone (passkeys need a name; the password doesn't). The authority
+  stays limited to the shop's own names and that one address.
 - **Packages** (pinned in requirements.txt, each at least two weeks old when chosen):
   `webauthn` 3.0.1 (with `cbor2`, `pyOpenSSL`, `pyasn1`, `pyasn1-modules`),
   `cryptography` 50.0.2 (with `cffi`, `pycparser`), `segno` 1.6.6 (QR codes),
@@ -95,11 +102,28 @@ added, is typed on the PC.
 2. **Stage 1b, real phone:** the home test (below) if an Android phone is at hand, and
    the shop test (below) on the shop laptop with one of the boss's phones. Then stop and
    report.
-3. **Stage 2, on the Mac (after your OK):** into the app: "Use your phone" in every
+3. **Stage 2, on the Mac (built 17 Nov 2026):** into the app: "Use your phone" in every
    place above, Admin → Boss's phones, the phone pages, password change on the phone,
    the change log, the backups; spec, README and Windows checklist; tests and
    screenshots.
 4. **Stage 3, at the shop:** install the new app, set up both phones, final checks.
+
+## What the phone test decides (and where it is set)
+
+Every finding is a setting in **Admin → Boss's phones → Phone page** (press **Check**
+after setting a name). Set them before the phones install the certificate: a name or
+address the certificate doesn't cover yet makes a new one, and every phone installs
+it again.
+
+| The test found | Set |
+|---|---|
+| A name opens on the phone with no warning (e.g. `pawnshop.lan`, `pawnshop.local`) | **Name** → Check → Save |
+| No name works | **This laptop's fixed address** and **QR codes open the address (password only)** |
+| Adding a phone fails without it | **Ask for a discoverable passkey** |
+| Port 8443 is taken on the laptop | **Port** |
+
+The fixed address is worth setting in every case: the page then also works there,
+with the password, if the name ever stops working.
 
 ## The test program (Stage 1a)
 
@@ -243,8 +267,8 @@ on the phone, and `log.jsonl` from `%LOCALAPPDATA%\PawnShopPhoneTest`.
 
 1. **The local name may not be found on Android.** Android doesn't always find `.local`
    names, many home routers can't set a name, and Chrome's "Use secure DNS" or Android's
-   Private DNS can bypass the shop router. Fallback if no name works: the phones use the
-   laptop to look names up (a little more setup on each phone).
+   Private DNS can bypass the shop router. Fallback if no name works (built in): the
+   page at the laptop's fixed address, with the password on the phone.
 2. **Android may not create a passkey without internet** (Google Password Manager may
    want it the first time). Fallbacks: the discoverable switch; or add each phone once
    with mobile data on (approving then works offline).
@@ -275,3 +299,13 @@ on the phone, and `log.jsonl` from `%LOCALAPPDATA%\PawnShopPhoneTest`.
 - 5 wrong tries, then a 1-minute wait, on the phone and the PC link, every wrong try
   logged: yes.
 - The local name is chosen after Stage 1.
+
+**Stage 2 (17 Nov 2026):** build it into the app so that whatever the real-phone test
+finds needs only a setting:
+- The name is a setting in Admin → Boss's phones, with a Check button.
+- If no name works, the page still works at the laptop's fixed IP for "Use password";
+  the certificate covers that IP too, and the authority stays limited to the shop's
+  own names and address.
+- "Ask for a discoverable passkey" is a setting too.
+- Until a phone is added, nothing changes: the password on the PC, as now.
+- "Type the password here instead" works everywhere, always.

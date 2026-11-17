@@ -213,9 +213,12 @@ def test_the_name_check_says_where_the_name_leads(shop, monkeypatch):
         "pawnshop.lan is not found on this network. Give this laptop that name on the router, or try another one.",
         "danger",
     )
+    probed = []
+    monkeypatch.setattr(phone_service, "probe", lambda *args: probed.append(args))
     assert check("pawnshop.lan", lambda name: ["192.168.77.99"]) == (
         f"pawnshop.lan leads to 192.168.77.99, which is not this laptop ({LAPTOP_ADDRESS}).", "danger",
     )
+    assert probed == []  # another device's address is never called
     monkeypatch.setattr(phone_service, "probe", lambda *args: (_ for _ in ()).throw(ConnectionRefusedError(61, "Connection refused")))
     text, kind = check("pawnshop.lan", lambda name: [LAPTOP_ADDRESS])
     assert kind == "warning" and "did not answer (Connection refused)" in text and "Windows firewall" in text
