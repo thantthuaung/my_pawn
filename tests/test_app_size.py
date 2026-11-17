@@ -23,6 +23,7 @@ from pawnshop.ui.phone_service import NameCheck
 from pawnshop.ui.widgets import set_message
 from test_lost_receipts import new_case, with_loan
 from test_night_entry import type_large
+from test_boss_app_laptop import add_app
 from test_phones_app import add_phone
 from test_reports import mockup_day
 
@@ -272,7 +273,15 @@ def every_tab(shop):
     phones.boss_check.ok_button.click()
     check("Admin, phones, the password here instead")
     phones.boss_check.cancel()
-    shop.phones.signin.remove_phone(shop.phones.signin.phones[0].id)  # the other tabs as before
+    add_app(shop, "Boss's Galaxy S22 Ultra")  # the Boss OK app beside the web page (B1)
+    phones.refresh()
+    check("Admin, phones, the app and the web page")
+    admin.show_section("log")
+    admin.change_log.oks_switch.click()
+    check("Admin, change log, the boss's OKs only")
+    admin.change_log.oks_switch.click()
+    for phone in list(shop.phones.signin.phones):  # the other tabs as before
+        shop.phones.signin.remove_phone(phone.id)
     history = shop.open_tab(4)
     check("History, diary")
     history.show_table(True)
@@ -421,7 +430,7 @@ def test_nothing_is_cut_off_on_any_tab(shop, size):
     shop.window.resize(*size)
     shop.settle()
     found = every_tab(shop)
-    assert len(found) == 44  # every state was looked at
+    assert len(found) == 46  # every state was looked at
     assert {state: problems for state, problems in found.items() if problems} == {}
 
 

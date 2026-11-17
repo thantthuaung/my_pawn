@@ -105,6 +105,20 @@ class RepoStorage:
         with self.lock:
             self.repo.log_phone(name, details, loan_id)
 
+    def recent(self, limit: int) -> list[dict]:
+        """The boss's recent OKs from the change log, newest first (the app shows them)."""
+        with self.lock:
+            entries = self.repo.audit_entries(boss_oks_only=True, limit=limit)
+        found = []
+        for entry in entries:
+            try:
+                details = json.loads(entry.new_value or "{}")
+            except ValueError:
+                details = {}
+            found.append({"at": entry.at, "status": entry.old_value, "action": details.get("action", ""),
+                          "phone": details.get("phone", ""), "how": details.get("how", "")})
+        return found
+
     # ------------------------------------------------------------ the certificates (certs.ensure)
 
     def load_pem(self, key: str) -> str | None:

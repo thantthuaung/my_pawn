@@ -40,6 +40,8 @@ PHONE_SETTINGS, PHONES = "phone_settings", "phones"
 PHONE_PEMS = {"ca": "phone_ca", "ca_key": "phone_ca_key", "laptop": "phone_laptop", "laptop_key": "phone_laptop_key"}
 PHONE_KEYS = (PHONE_SETTINGS, PHONES, *PHONE_PEMS.values())
 PHONE_LOG = "phone"  # the change log's name for phone sign-in rows (old_value: what happened; new_value: JSON)
+# The boss's OKs: how each request ended (Admin → Change log → Boss's OKs only; the app's recent OKs).
+PHONE_OKS = ("approved", "refused", "expired", "cancelled", "check_failed")
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP, *PHONE_KEYS,
 }
@@ -2334,14 +2336,22 @@ class Repo:
             (case_id, self._stamp(), step.value, note, come_back_on, loan_id),
         )
 
-    def audit_entries(self) -> list[AuditEntry]:
-        """The change log, newest first."""
+    def audit_entries(self, boss_oks_only: bool = False, limit: int | None = None) -> list[AuditEntry]:
+        """The change log, newest first. `boss_oks_only`: only how each of the boss's
+        requests ended (PHONE_OKS)."""
+        where, params = "", []
+        if boss_oks_only:
+            where = f"WHERE a.what = ? AND a.old_value IN ({', '.join('?' * len(PHONE_OKS))})"
+            params = [PHONE_LOG, *PHONE_OKS]
         rows = self.conn.execute(
-            """
+            f"""
             SELECT a.*, l.item_code, l.item_type, l.customer_name
             FROM audit_log a LEFT JOIN loans l ON l.id = a.loan_id
+            {where}
             ORDER BY a.id DESC
-            """
+            {"LIMIT ?" if limit is not None else ""}
+            """,
+            [*params, *([limit] if limit is not None else [])],
         )
         return [
             AuditEntry(

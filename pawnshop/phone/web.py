@@ -7,6 +7,9 @@ download of the shop certificate (only while the PC shows its QR code).
 Every answer comes from Signin; this file only turns web requests into its calls. A POST
 must come from the page itself (its Origin), and only a registered phone's token (an
 HttpOnly cookie, kept per address by the browser) sees or answers requests.
+
+The Boss OK app has its own requests under /app/ (PHONE_APP_PLAN.md): its token in an
+Authorization header, never a cookie, and nothing from a web page (one with an Origin).
 """
 from __future__ import annotations
 
@@ -27,6 +30,7 @@ from pawnshop.phone.signin import NotAPhone, Signin, SigninError, Waiting
 
 COOKIE = "boss_phone"
 TEN_YEARS = 10 * 365 * 24 * 3600
+APP_API = 1  # the Boss OK app's requests, as PHONE_APP_PLAN.md describes them
 
 
 class _Server(ThreadingHTTPServer):
@@ -89,10 +93,61 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool,
                 data["wait"] = error.seconds
             self._json(403 if isinstance(error, NotAPhone) else 400, data)
 
+        # ------------------------------------------------------------ the Boss OK app
+
+        def _app(self, method: str, path: str) -> None:
+            """The app's requests: its token in a header; never a web page's (an Origin)."""
+            if not secure:
+                self._send(404, b"Not here", "text/plain")
+                return
+            if self.headers.get("Origin") is not None:
+                self._json(403, {"error": "Only the Boss OK app", "not_a_phone": True})
+                return
+            auth = self.headers.get("Authorization", "")
+            token = auth[len("Bearer "):] if auth.startswith("Bearer ") else None
+            try:
+                if method == "GET" and path == "/app/hello":
+                    self._json(200, {"app": "pawnshop", "api": APP_API, "computer": signin.computer})
+                elif method == "GET" and path == "/app/requests":
+                    phone = signin.app_phone_for(token)
+                    self._json(200, {"phone": phone.name, "requests": signin.waiting(token)})
+                elif method == "GET" and path == "/app/history":
+                    signin.app_phone_for(token)
+                    self._json(200, {"requests": signin.history(token)})
+                elif method == "POST" and path == "/app/add":
+                    body = self._body()
+                    phone, new_token = signin.add_app(body["code"], body.get("name", ""), body["key"], body["proof"])
+                    self._json(200, {"phone": phone.name, "token": new_token, "computer": signin.computer})
+                elif method == "POST" and path in ("/app/approve", "/app/password", "/app/refuse"):
+                    body = self._body()
+                    signin.app_phone_for(token)
+                    if path == "/app/approve":
+                        request = signin.approve_in_app(token, body["id"], body["signature"])
+                    elif path == "/app/password":
+                        request = signin.approve_with_password(token, body["id"], body.get("password", ""))
+                    else:
+                        request = signin.refuse(token, body["id"])
+                    self._json(200, {"status": request.status})
+                elif method == "POST" and path == "/app/change-password" and new_password_problem is not None:
+                    body = self._body()
+                    signin.app_phone_for(token)
+                    signin.change_password(token, body.get("current", ""), body.get("new", ""),
+                                           body.get("repeat", ""), new_password_problem)
+                    self._json(200, {"changed": True})
+                else:
+                    self._json(404, {"error": "Not here"})
+            except SigninError as error:
+                self._refused(error)
+            except (KeyError, ValueError, TypeError) as error:
+                self._json(400, {"error": f"Bad request: {error}"})
+
         # ------------------------------------------------------------ GET
 
         def do_GET(self) -> None:  # noqa: N802 - the http.server name
             path = self.path.split("?")[0]
+            if path.startswith("/app/"):
+                self._app("GET", path)
+                return
             if not secure:  # port 8080: only the shop certificate
                 if path == "/shop-ca.crt" and certs is not None:
                     self._send(200, certs.ca_der, "application/x-x509-ca-cert",
@@ -124,6 +179,9 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool,
         # ------------------------------------------------------------ POST
 
         def do_POST(self) -> None:  # noqa: N802 - the http.server name
+            if self.path.split("?")[0].startswith("/app/"):
+                self._app("POST", self.path.split("?")[0])
+                return
             origin = self.headers.get("Origin")
             if not secure or origin not in signin.settings.origins:
                 self._json(403, {"error": f"Open this page as {signin.settings.qr_origin}"})

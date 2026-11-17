@@ -6,7 +6,9 @@ the laptop's fixed address, the port, and the two choices from the phone test).
 
 Adding the first phone takes the boss password once, on the PC. After that, adding or
 removing a phone takes the boss's OK on his phone ("Type the password here instead"
-always works). Every change is in the change log (Signin logs it).
+always works). Every change is in the change log (Signin logs it). The one QR code adds a
+phone either way: scanned in the Boss OK app, or with the camera for the web page. Each
+phone's row says which it uses.
 """
 from __future__ import annotations
 
@@ -179,8 +181,12 @@ class PhonesSection(QWidget):
         top = QHBoxLayout()
         top.setSpacing(8)
         top.addWidget(label(phone.name, "itemTitle"))
-        top.addWidget(Chip(s.PHONE_PASSKEY if phone.has_passkey else s.PHONE_PASSWORD_ONLY,
-                           "success" if phone.has_passkey else "neutral"))
+        top.addWidget(Chip(s.PHONE_WAY_APP if phone.is_app else s.PHONE_WAY_WEB, "info" if phone.is_app else "neutral"))
+        if phone.is_app:
+            top.addWidget(Chip(s.PHONE_APP_CHECK, "success"))
+        else:
+            top.addWidget(Chip(s.PHONE_PASSKEY if phone.has_passkey else s.PHONE_PASSWORD_ONLY,
+                               "success" if phone.has_passkey else "neutral"))
         if not self.service.signin.works_here(phone):
             top.addWidget(Chip(s.PHONE_ELSEWHERE, "warning"))
         top.addStretch()
@@ -244,9 +250,10 @@ class PhonesSection(QWidget):
             self.service.signin.stop_adding()
             self._show_page_state()
             return
-        url = f"{self.service.signin.settings.qr_origin}/add/{code}"
+        url = self.service.add_url(code)
+        self.add_qr_text = url  # what the QR code holds
         self.add_qr.setPixmap(qr_pixmap(url, self.add_qr.scale))
-        self.add_url.setText(url)
+        self.add_url.setText(url.split("#")[0])  # what Chrome opens; the app reads the rest from the QR
         self.add_box.show()
         self.add_button.hide()
         self.phones_before = len(self.service.signin.phones)
@@ -260,7 +267,9 @@ class PhonesSection(QWidget):
         phones = signin.phones
         if len(phones) > self.phones_before:
             self.stop_adding()
-            set_message(self.result, s.PHONE_ADDED_RESULT.format(name=phones[-1].name), "success")
+            added = phones[-1]
+            text = s.PHONE_ADDED_IN_APP if added.is_app else s.PHONE_ADDED_RESULT
+            set_message(self.result, text.format(name=added.name), "success")
             self.refresh()
             return
         adding = next(iter(signin.adding.values()), None)
@@ -288,7 +297,7 @@ class PhonesSection(QWidget):
             self._show_add_qr(self.service.signin.new_add_code())
         elif kind == "remove":
             try:
-                phone = self.service.signin.remove_phone(phone_id)
+                phone = self.service.remove_phone(phone_id)  # the last one: the page stops too
             except StopIteration:  # removed meanwhile
                 self.refresh()
                 return

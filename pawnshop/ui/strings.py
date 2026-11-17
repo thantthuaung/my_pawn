@@ -864,17 +864,22 @@ PHONE_ELSEWHERE = "Add it again"
 REMOVE_PHONE = "Remove"
 ADD_PHONE = "Add a phone"
 ADD_PHONE_HINT = (
-    "Install the shop certificate on the phone first (below). "
-    "Then the boss's OK, and scan the QR code with the phone's camera."
+    "The boss's OK, then scan the QR code in the Boss OK app. A phone without the app: install the "
+    "shop certificate first (below), then scan the QR code with the phone's camera, for the web page."
 )
 ADD_PHONE_FIRST = "The boss password, once. After this phone, the boss approves on his phone."
 SHOW_ADD_QR = "Show the QR code"
-ADD_PHONE_QR = "Scan this with the phone. It opens in Chrome; give the phone a name there."
+ADD_PHONE_QR = "Scan this in the Boss OK app. Or with the phone's camera: the web page opens in Chrome."
 ADD_PHONE_EXPIRES = "Works once, for 5 minutes."
 HIDE_QR = "Hide the QR code"
 ACTION_ADD_PHONE = "Add a phone"
 ACTION_REMOVE_PHONE = "Remove the phone {name}"
 PHONE_ADDED_RESULT = "Added: {name}. On the phone, Chrome menu ⋮ → Add to Home screen."
+PHONE_ADDED_IN_APP = "Added: {name}, in the Boss OK app."
+# Which way each phone approves (the app, or the web page until the app passes the shop test).
+PHONE_WAY_APP = "Boss OK app"
+PHONE_WAY_WEB = "Web page"
+PHONE_APP_CHECK = "Fingerprint or PIN"
 PHONE_REMOVED_RESULT = "Removed: {name}. It opens nothing any more."
 
 
@@ -1011,8 +1016,14 @@ def phone_log_text(event: str | None, details: str | None) -> str:
         how = d.get("how", "")
         if how == "password on the PC":
             return f"{action}: the password typed on the PC"
+        if how == "the app":
+            return f"{action}: approved in the Boss OK app on {phone} (fingerprint or the phone's PIN)"
         way = "with the password" if how == "password on the phone" else "(fingerprint, face or screen lock)"
         return f"{action}: approved on {phone} {way}"
+    if event == "check_failed" and d.get("way") == "app":
+        return f"{action}: the fingerprint check failed in the Boss OK app on {phone}"
+    if event == "added" and d.get("way") == "app":
+        return f"Added {phone} (Boss OK app)"
     texts = {
         "refused": f"{action}: refused on {phone}",
         "expired": f"{action}: no answer in 60 seconds",
@@ -1071,6 +1082,9 @@ LOG_HINT = "Every change made in Admin, newest first. Entries cannot be edited o
 LOG_COLUMNS = ("When", "Loan", "What changed", "Before → after", "Reason")
 LOG_EMPTY = "No changes yet."
 LOG_SHOWING = "Showing the newest {shown} of {total} changes."
+LOG_BOSS_OKS = "Boss's OKs only"
+LOG_BOSS_OKS_HINT = "How each of the boss's OKs ended: approved, refused, no answer, cancelled."
+LOG_NO_BOSS_OKS = "No boss's OKs yet."
 SHOW_MORE = "Show more"
 LOG_ALL_NEW_LOANS = "All new loans"
 LOG_SETTINGS = "–"

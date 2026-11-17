@@ -840,14 +840,17 @@ and the time left, until it ends; the Customer screen shows nothing of it.
   Admin → Password has the PC's form behind the link.
 - Every request is in **Admin → Change log**: approved (on which phone, and how),
   refused, no answer, cancelled. One about a loan is in that loan's History too.
+  The switch **Boss's OKs only** above the change log shows just those.
 
 **Admin → Boss's phones.**
 
-- The phones, with **Remove** (for a lost phone: the boss approves on his other
-  phone, or the password). A removed phone opens nothing any more.
+- The phones, each marked **Boss OK app** or **Web page**, with **Remove** (for a
+  lost phone: the boss approves on his other phone, or the password). A removed
+  phone opens nothing any more. With the last one removed, the phone page stops.
 - **Add a phone:** the first with the boss password once; after that, the boss
-  approves on a phone he already has. Then a QR code the phone scans (once, 5
-  minutes).
+  approves on a phone he already has. Then a QR code (works once, 5 minutes): scanned
+  in the **Boss OK app**, the app is added; scanned with the phone's camera, the web
+  page opens in Chrome, as before.
 - **Shop certificate:** its QR code. Each phone installs it once, so it trusts the
   laptop's page. It can vouch only for the shop's own names and the laptop's
   address. The download runs only while its QR code shows.
@@ -873,7 +876,9 @@ phone_signin_test` on Windows. The steps are in the plan.
 The boss will approve in our own Android app instead of the web page: no certificate
 in the phone's settings, no shop name on the router (**PHONE_APP_PLAN.md**, stages
 B0–B5). Until it passes the shop test, the web page above stays. Stage B0 is a test app
-that only shows it installs, updates and opens. It needs Android 11 or newer.
+that only shows it installs, updates and opens. It needs Android 11 or newer. The
+laptop's side is ready (B1): Add a phone's QR code, the app's requests on the phone
+page (the plan lists them), and the app's recent OKs.
 
 **Building it (Mac).** The code is in `android/` (Kotlin). It needs the Android SDK in
 `~/Library/Android/sdk` and Java 17 (`brew install openjdk@17`); no Android Studio.

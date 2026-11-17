@@ -55,7 +55,7 @@ the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2)
   app's own key, installed once by USB and once by Wireless debugging (an update: the
   app keeps its data). The test app shows the phone, its Android version, whether a
   strong fingerprint is ready, and which key signed it.
-- **B1 — the laptop's side.** The app's requests on the laptop's HTTPS page: adding a
+- **B1 — the laptop's side (done 18 Nov 2026).** The app's requests on the laptop's HTTPS page: adding a
   phone (a one-time code, the phone's public key), the waiting requests, approve with a
   signature over the request's own challenge, approve with the password, refuse, change
   the password, the recent requests. Tests with a pretend app (as the pretend phone
@@ -69,7 +69,11 @@ the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2)
   the laptop over the Wi-Fi; a request buzzes with a notification. Battery steps for
   Samsung, Xiaomi and Pixel. Then an overnight battery test at home.
 - **B4 — the docs and the shop.** Spec, README, WINDOWS_CHECKLIST (adb in the zip,
-  installing from the laptop by Wireless debugging), then the shop test.
+  installing from the laptop by Wireless debugging), then the shop test. The checklist
+  must say (learned on the owner's Samsung in B0): turn **Auto Blocker** off while
+  installing (Settings → Security and privacy → Auto Blocker) and on again after; the
+  script installs for the phone's own user only, so no second, empty Boss OK appears in
+  Samsung's **Dual Apps** or Secure Folder (check there is one Boss OK icon).
 - **B5 — the web way goes.** Its pages and packages are removed, the full test run, the
   zip.
 
@@ -83,6 +87,38 @@ the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2)
 - `scripts/install_boss_app.py` installs it on a phone: by USB, or `--wireless` (pairing
   code, then connect), and opens it. It finds adb in the Android SDK (later: in the zip).
 - The app's name on the phone: **Boss OK** (package `com.thantthuaung.pawnshop.boss`).
+
+## B1: what the laptop answers the app
+
+The phone page's HTTPS server (same port as the web page) answers the app under `/app/`.
+JSON in and out. The app's token goes in a header, `Authorization: Bearer <token>`; a
+request with an `Origin` header (from a web page) is refused there, and the web page's
+cookie never works there.
+
+- **The QR code** (Admin → Add a phone, as before) is one URL for both ways:
+  `https://<the page's name or address>:<port>/add/<code>#boss-ok&k=<pin>&a=<ip>,<ip>&p=<port>`.
+  The phone's camera opens it in Chrome (the web page; the part after `#` never leaves
+  the phone). The app reads the code, `k` (the laptop key's pin), `a` (the laptop's
+  addresses) and `p` (the port).
+- **The pin:** base64url (no padding) of the SHA-256 of the laptop certificate's public
+  key (SubjectPublicKeyInfo, DER). The app accepts the server only if its certificate's
+  key has this pin; it does not check the name or address in the certificate. The
+  laptop keeps this key when its certificate is made again.
+- `GET /app/hello` → `{"app": "pawnshop", "api": 1, "computer": "…"}`: for finding the
+  laptop on the Wi-Fi (B2); no token.
+- `POST /app/add` `{code, name, key, proof}` → `{phone, token}`. `key`: the app's
+  EC P-256 public key, SubjectPublicKeyInfo DER, base64url. `proof`: its ECDSA
+  (SHA-256, DER) signature over `boss-ok:add:<code>`. The code works once, 5 minutes.
+- `GET /app/requests` → `{phone, requests: [{id, action, computer, seconds, challenge}]}`.
+- `POST /app/approve` `{id, signature}`: the signature over
+  `boss-ok:approve:<id>:` followed by the request's challenge (32 bytes, base64url in
+  the list). → `{status}`.
+- `POST /app/password` `{id, password}`, `POST /app/refuse` `{id}` → `{status}`.
+- `POST /app/change-password` `{current, new, repeat}` → `{changed: true}`.
+- `GET /app/history` → `{requests: [{at, status, action, phone, how}]}`: the last 20
+  boss's OKs from the change log, newest first.
+- Refusals: `{error, not_a_phone, wait?}` with 403 (not a registered phone, or a web
+  page) or 400.
 
 ## The signing key
 

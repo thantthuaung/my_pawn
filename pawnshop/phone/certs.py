@@ -9,11 +9,16 @@ phone. The laptop's certificate carries every one of those names and the address
 switching between them needs nothing new on the phones; it starts a few days in the
 past, in case the clocks differ, and is made again before it runs out.
 
+The laptop's key stays when its certificate is made again (renewed, a new name or
+address, a new authority): the Boss OK app trusts the laptop by that key's pin, carried
+in Admin's QR code (PHONE_APP_PLAN.md), so it keeps trusting it.
+
 Where the four PEM texts are kept is the caller's (`load` and `save`): the app keeps
 them in its database, so every backup carries them; the test program in its folder.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import ipaddress
 import os
@@ -54,6 +59,12 @@ class Certs:
         return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
 
     @property
+    def laptop_pin(self) -> str:
+        """What the Boss OK app checks: base64url SHA-256 of the laptop's public key (its
+        SubjectPublicKeyInfo), the same for every certificate made for that key."""
+        return key_pin(self.laptop.public_key())
+
+    @property
     def names(self) -> list[str]:
         """The names the authority may vouch for."""
         return [n.value for n in _constraints(self.ca) if isinstance(n, x509.DNSName)]
@@ -74,6 +85,11 @@ class Certs:
         except OSError:
             pass
         return chain, key
+
+
+def key_pin(public_key: ec.EllipticCurvePublicKey) -> str:
+    spki = public_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return base64.urlsafe_b64encode(hashlib.sha256(spki).digest()).rstrip(b"=").decode()
 
 
 def _constraints(ca: x509.Certificate) -> list:
@@ -130,10 +146,12 @@ def make_ca(names: list[str], address: str | None, now: datetime) -> tuple[x509.
 
 
 def make_laptop(
-    names: list[str], address: str | None, ca: x509.Certificate, ca_key: ec.EllipticCurvePrivateKey, now: datetime
+    names: list[str], address: str | None, ca: x509.Certificate, ca_key: ec.EllipticCurvePrivateKey, now: datetime,
+    key: ec.EllipticCurvePrivateKey | None = None,
 ) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
-    """The laptop's certificate for `names` (the first is its common name) and `address`."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    """The laptop's certificate for `names` (the first is its common name) and `address`,
+    for its key as it is (`key`), or a new one."""
+    key = key or ec.generate_private_key(ec.SECP256R1())
     alternatives: list[x509.GeneralName] = [x509.DNSName(name) for name in names]
     if address:
         alternatives.append(x509.IPAddress(ipaddress.ip_address(address)))
@@ -213,7 +231,8 @@ def ensure(
                 or laptop.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value != names[0]):
             laptop = None
     if laptop is None:
-        laptop, laptop_key = make_laptop(names, address, ca, ca_key, now)
+        kept = serialization.load_pem_private_key(laptop_key_text.encode(), password=None) if laptop_key_text else None
+        laptop, laptop_key = make_laptop(names, address, ca, ca_key, now, kept)
         save(LAPTOP_CERT, _pem(laptop).decode())
         save(LAPTOP_KEY, _key_pem(laptop_key).decode())
         laptop_key_text = _key_pem(laptop_key).decode()

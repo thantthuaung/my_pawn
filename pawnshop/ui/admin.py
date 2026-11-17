@@ -72,6 +72,7 @@ from pawnshop.ui.widgets import (
     MoneyInput,
     RichButton,
     SuffixField,
+    Switch,
     Tile,
     button,
     clear_layout,
@@ -1406,7 +1407,8 @@ class ScreensSection(QWidget):
 
 
 class LogSection(QWidget):
-    """The change log, newest first, read-only."""
+    """The change log, newest first, read-only. "Boss's OKs only": how each of the boss's
+    requests ended (spec 6.12)."""
 
     def __init__(self, store: Store):
         super().__init__()
@@ -1416,6 +1418,14 @@ class LogSection(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         card = Card(s.LOG_TITLE, s.LOG_HINT)
         card.body.setSpacing(16)
+        filters = QHBoxLayout()
+        filters.setSpacing(12)
+        self.oks_switch = Switch(s.LOG_BOSS_OKS)
+        filters.addWidget(self.oks_switch)
+        self.oks_hint = label(s.LOG_BOSS_OKS_HINT, "secondary")
+        filters.addWidget(self.oks_hint, 1)
+        card.body.addLayout(filters)
+        self.oks_switch.clicked.connect(self._toggle_oks)
         columns = [(heading, width, stretch) for heading, (width, stretch) in zip(s.LOG_COLUMNS, LOG_COLUMNS)]
         self.table = FastTable(columns)
         card.body.addWidget(self.table)
@@ -1431,10 +1441,17 @@ class LogSection(QWidget):
         layout.addWidget(card)
         self.more_button.clicked.connect(self.show_more)
 
+    def _toggle_oks(self) -> None:
+        self.oks_switch.set_on(not self.oks_switch.on)
+        self.shown = LOG_PAGE
+        self.refresh()
+
     def refresh(self) -> None:
-        entries = self.store.repo.audit_entries()
+        oks = self.oks_switch.on
+        entries = self.store.repo.audit_entries(boss_oks_only=oks)
         self.table.set_rows([Row(log_cells(entry), data=entry) for entry in entries[: self.shown]])
         self.table.setVisible(bool(entries))
+        self.empty.setText(s.LOG_NO_BOSS_OKS if oks else s.LOG_EMPTY)
         self.empty.setVisible(not entries)
         more = len(entries) > self.shown
         self.count_text.setText(s.LOG_SHOWING.format(shown=self.shown, total=f"{len(entries):,}"))

@@ -4,9 +4,9 @@
 the app's database, and the phone page's server.
 
 The phone page runs while the app is open once a phone is added, and while Admin →
-Boss's phones needs it (adding a phone, Check). The certificate download (port 8080)
-runs only while Admin shows its QR code. Until a phone is added, nothing else changes:
-the password is typed on the PC, as before.
+Boss's phones needs it (adding a phone, Check); it stops at once when the last phone is
+removed. The certificate download (port 8080) runs only while Admin shows its QR code.
+Until a phone is added, nothing else changes: the password is typed on the PC, as before.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from pathlib import Path
 from pawnshop.phone import certs as phone_certs
 from pawnshop.phone.app_storage import RepoStorage
 from pawnshop.phone.certs import Certs
-from pawnshop.phone.signin import CERT_PORT, Signin, SigninError, check_address, check_name
+from pawnshop.phone.signin import CERT_PORT, Phone, Signin, SigninError, check_address, check_name
 from pawnshop.phone.web import Server, certificate_server, phone_server
 from pawnshop.ui import strings as s
 from pawnshop.ui.qr import lan_addresses
@@ -131,6 +131,30 @@ class PhoneService:
         self.error = ""
         log.info("The phone page is running on port %s", self.server.port)
         return True
+
+    def stop(self) -> None:
+        """The phone page stops (the last phone was removed: nothing may open it now)."""
+        if self.server is not None:
+            self.server.stop()
+            self.server = None
+            log.info("The phone page stopped: no phone is added")
+
+    def remove_phone(self, phone_id: str) -> Phone:
+        """At once: its token opens nothing any more; with no phone left, the page stops too."""
+        phone = self.signin.remove_phone(phone_id)
+        if not self.has_phones():
+            self.stop()
+        return phone
+
+    def add_url(self, code: str) -> str:
+        """Admin's Add a phone QR code, for both ways: the phone's camera opens it in Chrome
+        (the web page); the Boss OK app reads, after the #, the laptop key's pin, the
+        laptop's addresses and the port (PHONE_APP_PLAN.md). The part after # never
+        leaves the phone."""
+        settings = self.signin.settings
+        addresses = list(dict.fromkeys([*([settings.address] if settings.address else []), *self.addresses()]))
+        return (f"{settings.qr_origin}/add/{code}#boss-ok&k={self.certs().laptop_pin}"
+                f"&a={','.join(addresses)}&p={settings.port}")
 
     def start_if_phones(self) -> None:
         """When the app starts: the phone page runs once a phone is added."""

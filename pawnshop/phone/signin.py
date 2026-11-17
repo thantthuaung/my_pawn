@@ -13,6 +13,10 @@ network and no Qt: the server and the PC both call these, and the tests too.
   passkey with user verification (fingerprint, face or screen lock) for that one request's
   challenge; or the password, on the phone or (the backup) on the PC: 5 wrong tries,
   then a 1-minute wait, counted together.
+- Or the Boss OK app (PHONE_APP_PLAN.md): added with the same one-time code, it brings
+  its own key (in the phone's secure chip, usable only after the fingerprint or the
+  phone's PIN) and proves it by signing the code. It approves with a signature over that
+  one request's challenge, and its token says which phone it is.
 - Everything goes to `storage.log`.
 
 Where things are kept is `storage`'s: the app's database, or the test program's folder.
@@ -33,6 +37,9 @@ from datetime import datetime
 from typing import Protocol
 
 import webauthn
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from webauthn.helpers.structs import (
     AuthenticatorAttachment,
@@ -49,6 +56,7 @@ WAIT_SECONDS = 60
 NAME_PATTERN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
 DEFAULT_PORT = 8443
 CERT_PORT = 8080
+HISTORY = 20  # the recent boss's OKs the app shows
 
 
 class SigninError(Exception):
@@ -82,6 +90,7 @@ class Storage(Protocol):
     def check_password(self, password: str) -> bool: ...
     def set_password(self, password: str, by: str = "") -> None: ...  # `by`: the phone it was changed on
     def log(self, event: str, details: dict) -> None: ...
+    def recent(self, limit: int) -> list[dict]: ...  # the boss's OKs, newest first: at, status, action, phone, how
 
 
 @dataclass
@@ -96,10 +105,16 @@ class Phone:
     user_id: str | None = None  # base64url: a different one for each phone, so a new passkey never replaces another's
     last_used: str | None = None
     origin: str | None = None  # where it was added (its cookie and passkey work only there)
+    app_key: str | None = None  # the Boss OK app's public key (SubjectPublicKeyInfo DER, base64url)
 
     @property
     def has_passkey(self) -> bool:
         return self.credential_id is not None
+
+    @property
+    def is_app(self) -> bool:
+        """Added in the Boss OK app (else: the web page)."""
+        return self.app_key is not None
 
 
 @dataclass
@@ -190,6 +205,36 @@ def check_address(address: str) -> str:
     if parsed.version != 4 or not parsed.is_private:
         raise SigninError(f"{address} is not an address on a shop network (like 192.168.1.50)")
     return str(parsed)
+
+
+def app_add_message(code: str) -> bytes:
+    """What the app signs when it is added: the one-time code (PHONE_APP_PLAN.md)."""
+    return f"boss-ok:add:{code}".encode()
+
+
+def app_approve_message(request_id: str, challenge: bytes) -> bytes:
+    """What the app signs to approve: that one request and its own challenge."""
+    return f"boss-ok:approve:{request_id}:".encode() + challenge
+
+
+def app_key(text: str) -> ec.EllipticCurvePublicKey:
+    """The app's public key: EC P-256, SubjectPublicKeyInfo DER, base64url."""
+    try:
+        key = serialization.load_der_public_key(base64url_to_bytes(text))
+    except (ValueError, TypeError) as error:
+        raise SigninError("The app's key can't be read") from error
+    if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise SigninError("The app's key must be an EC P-256 key")
+    return key
+
+
+def signed_by(key_text: str, signature: str, message: bytes) -> bool:
+    """Did the app's key sign `message` (ECDSA, SHA-256, DER)?"""
+    try:
+        app_key(key_text).verify(base64url_to_bytes(signature), message, ec.ECDSA(hashes.SHA256()))
+    except (InvalidSignature, ValueError, TypeError):
+        return False
+    return True
 
 
 class Gate:
@@ -437,6 +482,28 @@ class Signin:
         self.log("phone added", phone=phone.name, passkey=False)
         return phone, token
 
+    def add_app(self, code: str, phone_name: str, key: str, proof: str) -> tuple[Phone, str]:
+        """The Boss OK app: its own key, proved by signing the one-time code (PHONE_APP_PLAN.md)."""
+        with self.lock:
+            self._adding(code)
+            app_key(key)  # readable, and the right kind
+            if any(phone.app_key == key for phone in self.phones):
+                raise SigninError("This app is added already")
+            if not signed_by(key, proof, app_add_message(code)):
+                self.log("add a phone: refused", reason="the app's key did not sign the code")
+                raise SigninError("The app's key did not sign the code: scan the QR code again")
+            del self.adding[code]  # the code is used
+            phone, token = self._new_phone(self._phone_name(phone_name), None, app_key=key)
+        self.log("phone added", phone=phone.name, way="app")
+        return phone, token
+
+    def app_phone_for(self, token: str | None) -> Phone:
+        """A phone added in the Boss OK app (a web page's phone is not one)."""
+        phone = self.phone_for(token)
+        if not phone.is_app:
+            raise NotAPhone("This phone is not added in the Boss OK app. On the PC: Add a phone, then scan its QR code.")
+        return phone
+
     def phone_for(self, token: str | None) -> Phone:
         if token:
             digest = hashlib.sha256(token.encode()).hexdigest()
@@ -535,8 +602,14 @@ class Signin:
                 request = self.status(request_id)
                 if request.status == "waiting":
                     shown.append({"id": request.id, "action": request.action, "computer": request.computer,
-                                  "seconds": self.seconds_left(request)})
+                                  "seconds": self.seconds_left(request),
+                                  "challenge": bytes_to_base64url(request.challenge)})
             return shown
+
+    def history(self, token: str | None, limit: int = HISTORY) -> list[dict]:
+        """What a registered phone sees of the boss's recent OKs, newest first."""
+        self.phone_for(token)
+        return self.storage.recent(limit)
 
     def approve_options(self, token: str | None, request_id: str) -> str:
         """The passkey check for this one request: its own challenge, this phone's passkey only."""
@@ -579,6 +652,21 @@ class Signin:
             phone.last_used = self.now().isoformat(sep=" ", timespec="seconds")
             self._save_phones()
             self._finish(request, "approved", "passkey", phone.name)
+            return request
+
+    def approve_in_app(self, token: str | None, request_id: str, signature: str) -> Request:
+        """The Boss OK app: its own key's signature over this one request's challenge (the
+        phone asked for the fingerprint or its PIN first: the key works only after that)."""
+        phone = self.app_phone_for(token)
+        with self.lock:
+            request = self._waiting(request_id)
+            if not signed_by(phone.app_key, signature, app_approve_message(request.id, request.challenge)):
+                self.log("approve refused", action=request.action, phone=phone.name, way="app",
+                         reason="the app's signature does not match")
+                raise SigninError("The fingerprint check failed. Try again.")
+            phone.last_used = self.now().isoformat(sep=" ", timespec="seconds")
+            self._save_phones()
+            self._finish(request, "approved", "the app", phone.name)
             return request
 
     def approve_with_password(self, token: str | None, request_id: str, password: str) -> Request:

@@ -64,6 +64,16 @@ class FileStorage:
         with (self.folder / "log.jsonl").open("a", encoding="utf-8") as out:
             out.write(json.dumps(line, ensure_ascii=False) + "\n")
 
+    def recent(self, limit: int) -> list[dict]:
+        """The recent OKs from this test's log, newest first."""
+        path = self.folder / "log.jsonl"
+        lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+        ends = {"approved", "refused", "expired", "cancelled", "approve refused"}
+        found = [{"at": line["at"], "status": line["event"], "action": line.get("action", ""),
+                  "phone": line.get("phone", ""), "how": line.get("how", "")}
+                 for line in reversed(lines) if line.get("event") in ends]
+        return found[:limit]
+
     def load_pem(self, key: str) -> str | None:
         path = self.folder / f"{key}.pem"
         return path.read_text(encoding="utf-8") if path.exists() else None

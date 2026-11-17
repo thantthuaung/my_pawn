@@ -587,6 +587,17 @@ def test_at_the_address_a_phone_is_added_and_approves_with_the_password_only(sig
     assert signin.settings.qr_origin == signin.settings.origin and not signin.settings.use_address
 
 
+def test_the_test_program_keeps_the_recent_oks(signin, clock):
+    """Its own log (the app's: the change log), newest first, for registered phones only."""
+    phone = add_phone(signin)
+    approve(signin, phone, signin.ask("Open Admin").id)
+    signin.refuse(phone.token, signin.ask("Open History").id)
+    assert [(r["status"], r["action"]) for r in signin.history(phone.token)] == [
+        ("refused", "Open History"), ("approved", "Open Admin")]
+    with pytest.raises(NotAPhone):
+        signin.history(None)
+
+
 def test_the_boss_password_is_changed_on_the_phone(signin):
     phone = add_phone(signin)
     rules = lambda new, repeat: "The two new passwords are not the same" if new != repeat else None  # noqa: E731
