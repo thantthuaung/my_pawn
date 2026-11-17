@@ -807,6 +807,17 @@ Where the authorship shows:
   ends with the credit line.
 - **The database** keeps the author and the year (2026) in its settings.
 
+## Boss sign-in with his phone (being tested)
+
+The plan is in **PHONE_SIGNIN_PLAN.md**: the boss approves boss-only actions on his
+own phone, so staff never see the password typed. Stage 1 is a separate test program
+that never touches the shop's records:
+
+- Mac: `venv/bin/python -m phone_signin_test`
+- Windows: `venv\Scripts\python -m phone_signin_test`
+
+The home and shop test steps are in the plan.
+
 ## Fonts
 
 The app uses the Inter font, bundled in `pawnshop/ui/fonts/` with its licence
