@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
         self.boss_screen = boss_screen
         self.customer_screen = CustomerScreen(store)
         self.closing = False
+        self.starting = False
         self.setWindowTitle(s.APP_TITLE)
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
 
@@ -211,7 +212,9 @@ class MainWindow(QMainWindow):
         self.night_gate.locked.connect(self.night_entry.back_to_today)  # the boss's date lasts only while open
         self._show_today()
         self._show_lost_count()
+        self.starting = True  # a tab the app opens by itself asks nobody's phone
         self._open_first()
+        self.starting = False
 
     def _open_first(self) -> None:
         """Night entry's list from last time first; on first use, Admin to set the password."""
@@ -235,6 +238,9 @@ class MainWindow(QMainWindow):
         if leaving is self.reports and leaving is not self.pages.widget(index):
             self.reports.hide_figures()
         self.pages.setCurrentIndex(index)
+        opened = self.pages.currentWidget()
+        if opened in self.gates and opened is not leaving and not opened.is_unlocked() and not self.starting:
+            opened.lock_page.ask_phone()  # once the boss has a phone: asked as the tab opens (spec 6.12)
         self.strip_slot.setVisible(self.pages.currentWidget() is self.counter)
         set_prop(self.lost_badge, "chip", "tabBadgeOn" if self.pages.currentWidget() is self.lost else "tabBadge")
         self._show_lock_button()

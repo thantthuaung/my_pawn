@@ -394,6 +394,7 @@ LATE = "Late"
 LATE_NOTE = "Late items: {date} (date changed by the boss)"
 BACK_TO_TODAY = "Back to today"
 LATE_ASK_TITLE = "Change the date for late receipts. The boss's password is needed each time."
+LATE_ASK_APPROVED = "Change the date for late receipts. The boss approved it on his phone."
 LATE_DATE_FIELD = "Date on the late receipts"
 USE_DATE = "Use this date"
 LATE_NEEDS_PASSWORD = "Type the password to change the date."
@@ -947,6 +948,30 @@ ASK_AGAIN = "Ask again"
 PASSWORD_INSTEAD = "Type the password here instead"
 PASSWORD_INSTEAD_OK = "OK"
 BOSS_CHECK_PAGE_DOWN = "The phone page is not running ({error}). Type the password here instead."
+# A receipt card's one line (spec 6.12): the change log still names the phone.
+BOSS_CHECK_REFUSED_SHORT = "Refused on the phone."
+BOSS_CHECK_PAGE_DOWN_SHORT = "The phone page is not running."
+BOSS_CHECK_WAIT_SHORT = "5 wrong passwords: wait {seconds} s."
+
+
+# What the boss's phone shows is asking (and the change log says it was for).
+ACTION_OPEN = "Open {screen}"
+ACTION_NIGHT_DATE = "Change Night entry's date"
+ACTION_SHOW_FIGURES = "Show Reports' hidden figures"
+ACTION_EXPORT_REPORTS = "Export Reports to Excel"
+ACTION_SPECIAL_ON = "Turn on the special rate · {loan}"
+ACTION_SPECIAL_OFF = "Turn off the special rate · {loan}"
+ACTION_PAST_YEAR = "Allow a payment past the 1-year date · {loan}"
+ACTION_CANCEL_ADD = "Cancel the Add money · {loan} · {money} Ks"
+ACTION_REDEEM_LOST = "Redeem {case} without the receipt · {total} Ks"
+ACTION_NOT_FOUND = "Close {case} as not found"
+ACTION_CHANGE_PASSWORD = "Change the password"
+LOCKED_PHONE_HINT = "The boss approves on his phone."
+PASSWORD_ON_PHONE = (
+    "Change it on the boss's phone: open the shop page, then Change the boss password. "
+    "Nobody at the PC sees it typed."
+)
+PASSWORD_CHANGED_ON_PC_REASON = "Changed in Admin, typed on the PC"
 
 
 def countdown(seconds: int) -> str:
@@ -1697,6 +1722,7 @@ FOUND_DETAIL_NO_LOAN = "This closes {number}."
 YES_RECEIPT_FOUND = "Yes, receipt found"
 NOT_FOUND_QUESTION = "Close {number} as not found?"
 NOT_FOUND_DETAIL = "Use this when no matching loan exists. Needs the password."
+NOT_FOUND_DETAIL_PHONE = "Use this when no matching loan exists. The boss approves it on his phone."
 PASSWORD_TO_CLOSE = "Type the password to close the case."
 PROOF_CHECKED = "Proof checked on paper"
 REDEEM_NOTE = "Note (optional)"

@@ -110,6 +110,14 @@ def button(text: str, kind: str | None = None, icon: str | None = None, icon_siz
     return widget
 
 
+def password_box() -> QLineEdit:
+    """A box whose letters show as dots."""
+    box = QLineEdit()
+    box.setEchoMode(QLineEdit.EchoMode.Password)
+    box.setProperty("variant", "password")
+    return box
+
+
 def tab_after(anchor: QWidget, widgets: Sequence[QWidget]) -> None:
     """Put `widgets` in the Tab order right after `anchor`. Widgets made later
     (search results, receipt cards) would otherwise come last, after everything."""

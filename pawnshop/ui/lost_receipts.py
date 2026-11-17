@@ -51,6 +51,7 @@ from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.counter import bold
 from pawnshop.ui.date_picker import DateInput
+from pawnshop.ui.boss_check import ASK, PASSWORD, BossOk
 from pawnshop.ui.lock import password_box, password_problem
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
@@ -960,17 +961,23 @@ class LostReceiptsScreen(QWidget):
 
     def _password_field(self, card: Card) -> QLineEdit:
         box = password_box()
-        card.body.addWidget(_holder(field(s.PASSWORD, box), 320))
+        box.holder = _holder(field(s.PASSWORD, box), 320)  # hidden once the boss has a phone
+        card.body.addWidget(box.holder)
         return box
 
     def _build_not_found(self) -> Card:
         self.not_found_card = Card(s.NOT_FOUND_QUESTION, object_name="stepCard")  # the title gets the case number
         self.not_found_card.body.setSpacing(12)
-        self.not_found_card.body.addWidget(label(s.NOT_FOUND_DETAIL, "caseText", wrap=True))
+        self.not_found_detail = label(s.NOT_FOUND_DETAIL, "caseText", wrap=True)
+        self.not_found_card.body.addWidget(self.not_found_detail)
         self.not_found_password = self._password_field(self.not_found_card)
         self.not_found_error = message("", "danger")
         self.not_found_error.hide()
         self.not_found_card.body.addWidget(self.not_found_error)
+        # Once the boss has a phone (spec 6.12): asked on it, in place of the password.
+        self.not_found_ok = BossOk(self.store, self.confirm_not_found,
+                                   password_widgets=[self.not_found_password.holder])
+        self.not_found_card.body.addWidget(self.not_found_ok.panel)
         buttons, self.not_found_no, self.not_found_yes = _two_buttons(s.GO_BACK, s.CLOSE_NOT_FOUND)
         self.not_found_card.body.addLayout(buttons)
         self.not_found_no.clicked.connect(lambda: self._set_mode(IDLE))
@@ -1043,6 +1050,8 @@ class LostReceiptsScreen(QWidget):
         self.redeem_error = message("", "danger")
         self.redeem_error.hide()
         self.redeem_card.body.addWidget(self.redeem_error)
+        self.redeem_ok = BossOk(self.store, self.redeem, password_widgets=[self.redeem_password.holder])
+        self.redeem_card.body.addWidget(self.redeem_ok.panel)
         buttons, self.redeem_no, self.redeem_yes = _two_buttons(s.GO_BACK, "")
         self.redeem_card.body.addLayout(buttons)
         self.redeem_no.clicked.connect(lambda: self._set_mode(IDLE))
@@ -1188,11 +1197,15 @@ class LostReceiptsScreen(QWidget):
         for box, error in ((self.redeem_password, self.redeem_error), (self.not_found_password, self.not_found_error)):
             box.clear()
             error.hide()
+        for boss_ok in (self.redeem_ok, self.not_found_ok):
+            boss_ok.prepare()  # the password box only while no phone is added; nothing left waiting
+        self.not_found_detail.setText(s.NOT_FOUND_DETAIL_PHONE if self.not_found_ok.phones() else s.NOT_FOUND_DETAIL)
         self._fill_case()
         if mode == REDEEM:
             self._fill_redeem()
         self._show_mode()
-        focus = {EDIT: self.edit_form.name_input, REDEEM: self.proof_checked_box, NOT_FOUND: self.not_found_password,
+        not_found = self.not_found_yes if self.not_found_ok.phones() else self.not_found_password
+        focus = {EDIT: self.edit_form.name_input, REDEEM: self.proof_checked_box, NOT_FOUND: not_found,
                  RECEIPT_FOUND: self.found_yes}.get(mode)
         if focus is not None:
             focus.setFocus()
@@ -1293,12 +1306,16 @@ class LostReceiptsScreen(QWidget):
         self._close(CaseStatus.RECEIPT_FOUND)
 
     def confirm_not_found(self) -> None:
-        problem = password_problem(self.store, self.not_found_password.text(), s.PASSWORD_TO_CLOSE)
-        if problem:
-            set_message(self.not_found_error, problem, "danger")
-            self.not_found_password.clear()
-            self.not_found_password.setFocus()
+        how = self.not_found_ok.check(s.ACTION_NOT_FOUND.format(case=self.case.number), self.case.loan_id)
+        if how == ASK:
             return
+        if how == PASSWORD:
+            problem = password_problem(self.store, self.not_found_password.text(), s.PASSWORD_TO_CLOSE)
+            if problem:
+                set_message(self.not_found_error, problem, "danger")
+                self.not_found_password.clear()
+                self.not_found_password.setFocus()
+                return
         self._close(CaseStatus.NOT_FOUND)
 
     def _close(self, outcome: CaseStatus) -> None:
@@ -1316,12 +1333,18 @@ class LostReceiptsScreen(QWidget):
             # The message, and the tick above it, once the page has made room for the message.
             QTimer.singleShot(0, lambda: self.case_scroll.ensureWidgetVisible(self.redeem_error, 0, 40))
             return
-        problem = password_problem(self.store, self.redeem_password.text(), s.PASSWORD_TO_REDEEM)
-        if problem:
-            set_message(self.redeem_error, problem, "danger")
-            self.redeem_password.clear()
-            self.redeem_password.setFocus()
+        self.redeem_error.hide()
+        action = s.ACTION_REDEEM_LOST.format(case=self.case.number, total=ks(self.redeem_total))
+        how = self.redeem_ok.check(action, self.case.loan_id)
+        if how == ASK:
             return
+        if how == PASSWORD:
+            problem = password_problem(self.store, self.redeem_password.text(), s.PASSWORD_TO_REDEEM)
+            if problem:
+                set_message(self.redeem_error, problem, "danger")
+                self.redeem_password.clear()
+                self.redeem_password.setFocus()
+                return
         try:
             result = self.store.redeem_without_receipt(
                 self.case.id, expected_total=self.redeem_total, proof_checked=True,

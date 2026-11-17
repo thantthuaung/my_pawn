@@ -95,8 +95,15 @@ class Shop:
         self.settle()
         gate = self.window.pages.currentWidget()
         if hasattr(gate, "lock_page") and not gate.is_unlocked():
-            gate.lock_page.password_input.setText(password)
-            gate.lock_page.unlock_button.click()
+            page = gate.lock_page
+            if page.phone_mode():  # the boss's phone is asked: the password on the PC instead (spec 6.12)
+                panel = page.boss_ok.panel
+                panel.instead_button.click()
+                panel.password_input.setText(password)
+                panel.ok_button.click()
+            else:
+                page.password_input.setText(password)
+                page.unlock_button.click()
             self.settle()
             return gate.screen
         return gate.screen if hasattr(gate, "lock_page") else gate

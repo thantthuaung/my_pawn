@@ -407,8 +407,9 @@ def test_another_phone_needs_the_boss_ok_and_the_password_link_is_limited(shop):
     check.password_input.setText(PASSWORD)
     check.ok_button.click()
     assert not check.isVisible() and section.add_box.isVisible()
-    rows = [what for what, _ in phone_rows(shop.repo)]
-    assert rows[1:] == ["wrong_password"] * 5 + ["waiting", "expired", "approved"]
+    rows = phone_rows(shop.repo)
+    assert rows[1] == ("approved", {"action": "Open Admin", "how": "password on the PC"})  # opening Admin
+    assert [what for what, _ in rows[2:]] == ["wrong_password"] * 5 + ["waiting", "expired", "approved"]
     assert phone_rows(shop.repo)[-1][1] == {"action": "Add a phone", "how": "password on the PC"}
 
 

@@ -45,6 +45,7 @@ from pawnshop.repo import (
 )
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
+from pawnshop.ui.boss_check import ASK, OK, PASSWORD, BossOk
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.fast_table import ChipCell, FastTable, Lines, Row, Text
 from pawnshop.ui.lock import password_box, password_problem
@@ -170,6 +171,7 @@ class NightEntryScreen(QWidget):
         header.addWidget(self._build_late_note(), 0, Qt.AlignmentFlag.AlignVCenter)
         card.body.addLayout(header)
         card.body.addWidget(self._build_date_ask())
+        card.body.addWidget(self.date_ok.panel)  # once the boss has a phone: asked on it first
         # Made in Tab order: Change date, item type, special rate, name, address, amount, description.
         self.date_box = QLineEdit()  # the date, filled in by the app: nothing can be typed in it
         self.date_box.setObjectName("lockedDate")
@@ -285,12 +287,17 @@ class NightEntryScreen(QWidget):
         ask = QVBoxLayout(self.date_ask)
         ask.setContentsMargins(0, 0, 0, 0)
         ask.setSpacing(8)
-        ask.addWidget(label(s.LATE_ASK_TITLE, "fieldLabel", wrap=True))
+        self.late_title = label(s.LATE_ASK_TITLE, "fieldLabel", wrap=True)
+        ask.addWidget(self.late_title)
         row = QHBoxLayout()
         row.setSpacing(12)
         self.late_password = password_box()
         self.late_date_input = DateInput(None, today=self.store.today)
-        row.addLayout(field(s.PASSWORD, self.late_password), 1)
+        self.late_password_field = QWidget()
+        password_layout = field(s.PASSWORD, self.late_password)
+        password_layout.setContentsMargins(0, 0, 0, 0)
+        self.late_password_field.setLayout(password_layout)
+        row.addWidget(self.late_password_field, 1)
         row.addLayout(field(s.LATE_DATE_FIELD, self.late_date_input), 1)
         self.late_cancel_button = button(s.CANCEL)
         self.late_use_button = button(s.USE_DATE, "primary")
@@ -301,6 +308,10 @@ class NightEntryScreen(QWidget):
         self.late_error.hide()
         ask.addWidget(self.late_error)
         self.date_ask.hide()
+        # Once a phone is added (spec 6.12): the boss approves on it first, then the date.
+        self.date_ok = BossOk(self.store, self.ask_late_date, self._late_date_cancelled,
+                              password_widgets=[self.late_password_field])
+        self.date_approved = False
         self.late_password.returnPressed.connect(self._password_entered)
         self.late_date_input.submitted.connect(self.use_late_date)
         self.late_date_input.picked.connect(self.late_use_button.setFocus)
@@ -323,18 +334,28 @@ class NightEntryScreen(QWidget):
         self._check_date()
 
     def ask_late_date(self) -> None:
-        """Change date: the password (every time) and the date of the late receipts."""
+        """Change date: the password (every time) and the date of the late receipts. Once
+        the boss has a phone: his OK on it first, then the date."""
         self.late_password.clear()
         self.late_date_input.clear()
         self.late_error.hide()
+        how = self.date_ok.check(s.ACTION_NIGHT_DATE)
+        if how == ASK:
+            self.date_ask.hide()
+            return
+        self.date_approved = how == OK
+        self.late_password_field.setVisible(how == PASSWORD)
+        self.late_title.setText(s.LATE_ASK_APPROVED if self.date_approved else s.LATE_ASK_TITLE)
         self.date_ask.show()
-        self.late_password.setFocus()
+        (self.late_password if how == PASSWORD else self.late_date_input.edit).setFocus()
 
     def _close_date_ask(self) -> None:
         self.late_password.clear()
         self.late_date_input.clear()
         self.late_error.hide()
         self.date_ask.hide()
+        self.date_approved = False
+        self.date_ok.close()
 
     def _late_date_cancelled(self) -> None:
         self.change_date_button.setFocus()  # first: hiding what has the focus scrolls the page to the next box
@@ -355,7 +376,8 @@ class NightEntryScreen(QWidget):
         """The right password and a date the rules allow (not after today or tonight's date,
         not before the go-live date): the next lines get it, marked Late. Tonight's own date
         is just Back to today."""
-        problem = password_problem(self.store, self.late_password.text(), s.LATE_NEEDS_PASSWORD)
+        problem = None if self.date_approved else password_problem(
+            self.store, self.late_password.text(), s.LATE_NEEDS_PASSWORD)
         if problem:
             self.late_password.clear()
             self._late_problem(problem, self.late_password)

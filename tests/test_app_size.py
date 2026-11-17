@@ -19,6 +19,7 @@ from pawnshop import db, security
 from pawnshop.repo import APP_SIZE, KEPT_ON_RESTORE, InvalidInput, Repo
 from pawnshop.ui import app_size
 from pawnshop.ui.app_size import MIN_HEIGHT, MIN_WIDTH, fit_percent, percent_for, qt_environment, saved_choice
+from test_lost_receipts import new_case, with_loan
 from test_night_entry import type_large
 from test_phones_app import add_phone
 from test_reports import mockup_day
@@ -288,6 +289,104 @@ def every_tab(shop):
     lost.show_list()
     check("Lost receipts, the cases")
     return found
+
+
+def every_phone_place(shop):
+    """Once the boss has a phone (spec 6.12): "Use your phone" in every place, with what is cut off."""
+    found = {}
+
+    def check(state):
+        shop.settle()
+        shop.settle()
+        found[state] = cut_off(shop.window)
+
+    mockup_day(shop)
+    add_receipts(shop)
+    phone = add_phone(shop.phones, "Samsung Galaxy A54 5G")
+    window = shop.window
+    for index, name in ((1, "Night entry"), (3, "Admin"), (4, "History")):
+        window.tab_bar.setCurrentIndex(index)
+        check(f"{name}'s lock page")
+    panel = window.history_gate.lock_page.boss_ok.panel
+    panel.instead_button.click()
+    panel.password_input.setText("wrong")
+    panel.ok_button.click()
+    check("History's lock page, a wrong password typed instead")
+    night = shop.open_tab(1)
+    night.change_date_button.click()
+    check("Night entry, Change date")
+    night.date_ok.panel.cancel_button.click()
+    reports = shop.open_tab(2)
+    reports.interest_tile.eye.click()
+    check("Reports, an eye")
+    reports.boss_ok.panel.cancel_button.click()
+    window.tab_bar.setCurrentIndex(0)
+    c = shop.find(shop.add_loan(date(2026, 9, 12), 1_234_567, code="D-1", name="ဒေါ်နီနီဝင်း"))
+    c.special_switch.click()
+    check("Counter, the special rate")
+    c.special_ok.panel.cancel_button.click()
+    shop.find(shop.add_loan(date(2025, 9, 10), 455_000, code="K-99", name="ဒေါ်နီနီဝင်း"))
+    c.past_year.allow_button.click()
+    check("Counter, past its 1-year date")
+    c.past_year.boss_ok.panel.cancel_button.click()
+    c.next_customer()
+    shop.find(shop.add_loan(date(2026, 10, 1), 1_234_567, code="E-1", name="ဒေါ်နီနီဝင်း"))
+    c.mode_control.buttons["add_money"].click()
+    c.added_input.set_value(18_765_433)
+    c.pay_when.buttons["later"].click()
+    c.main_button.click()
+    c.confirm.yes_button.click()
+    c.next_customer()
+    QTest.mouseClick(c.strip.bar, Qt.MouseButton.LeftButton)
+    card = next(card for card in c.strip.cards if card.adds_money)
+    card.cancel_button.click()
+    check("Counter, the boss cancels an Add money")
+    shop.phones.signin.refuse(phone.token, card.cancel_ok.panel.request.id)
+    card.cancel_ok.panel.poll()
+    check("Counter, an Add money's cancel refused on the phone")
+    card.cancel_ok.panel.again_button.click()
+    card.cancel_ok.panel.instead_button.click()
+    card.cancel_ok.panel.password_input.setText("wrong")
+    card.cancel_ok.panel.ok_button.click()
+    check("Counter, an Add money's password typed instead")
+    for _ in range(4):
+        card.cancel_ok.panel.password_input.setText("wrong")
+        card.cancel_ok.panel.ok_button.click()
+    check("Counter, an Add money's password: a minute's wait")
+    card.cancel_ok.panel.cancel_button.click()
+    c.strip.collapse()
+    lost = shop.open_tab(5)
+    lost.open_case(shop.repo.open_lost_case(new_case(), today=TODAY).id)
+    lost.not_found_button.click()
+    lost.not_found_yes.click()
+    check("Lost receipts, not found")
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-19", name="ဒေါ်နီနီဝင်း")
+    lost.open_case(with_loan(shop.repo, loan).id)
+    lost.redeem_button.click()
+    lost.proof_checked_box.setChecked(True)
+    lost.redeem_yes.click()
+    check("Lost receipts, redeem without the receipt")
+    admin = shop.open_tab(3)
+    admin.show_section("password")
+    check("Admin, password, on the phone")
+    admin.password.instead_button.click()
+    check("Admin, password, typed here instead")
+    return found
+
+
+@pytest.mark.parametrize("size", [
+    (MIN_WIDTH, MIN_HEIGHT),  # the least the window has: 1366 × 768 less Windows 11's taskbar and title bar
+    (1366, 728),  # 1366 × 768 less Windows 10's taskbar
+    (1376, 697),  # the shop laptop, 1920 × 1080 at 150%, drawn at 93%
+    (1518, 853),  # 1366 × 768 at 100%, drawn at 90% (Admin)
+    (1708, 960),  # ... and at 80%
+], ids=lambda size: f"{size[0]}x{size[1]}")
+def test_use_your_phone_fits_in_every_place(shop, size):
+    shop.window.resize(*size)
+    shop.settle()
+    found = every_phone_place(shop)
+    assert len(found) == 16  # every place was looked at
+    assert {state: problems for state, problems in found.items() if problems} == {}
 
 
 @pytest.mark.parametrize("size", [

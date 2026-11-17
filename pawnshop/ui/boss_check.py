@@ -12,17 +12,18 @@ The approval is acted on once only (Signin.use), for this one action.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QHideEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from pawnshop.phone.signin import Request, SigninError
+from pawnshop.phone.signin import Request, SigninError, Waiting
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
-from pawnshop.ui.lock import password_box
 from pawnshop.ui.qr import qr_pixmap
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import ACCENT, button, label, message, set_message, tabular
+from pawnshop.ui.widgets import ACCENT, button, label, message, password_box, set_message, set_prop, tabular
 
 POLL_MS = 250
 
@@ -30,8 +31,13 @@ POLL_MS = 250
 class BossCheck(QFrame):
     approved = Signal()  # once, for the action asked
     cancelled = Signal()
+    resized = Signal()  # a line was shown or hidden: a place short of room lays itself out again
 
-    def __init__(self, store: Store, qr_scale: int = 3):
+    def __init__(self, store: Store, qr_scale: int = 3, narrow: bool = False, compact: bool = False):
+        """`narrow`: "Type the password here instead" on a line of its own (the lock page's card).
+        `compact`: one line and one row, as a receipt card's password ask (a short window has
+        room for no more): no QR code or hint (the boss taps the shop icon on his phone), what
+        went wrong in place of "Use your phone", and the password box in the row."""
         super().__init__()
         self.store = store
         self.setObjectName("bossCheck")
@@ -65,6 +71,14 @@ class BossCheck(QFrame):
         self.hint = label(s.BOSS_CHECK_HINT, "secondary", wrap=True)
         middle.addWidget(self.hint, 1, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(middle)
+        self.compact = compact
+        if compact:
+            for widget in (self.qr, self.hint, self.what):
+                widget.hide()
+            badge.hide()
+            self.title.setProperty("role", "cancelNote")
+            layout.setContentsMargins(10, 10, 10, 12)
+            layout.setSpacing(8)
         self.state = message("", "info")
         self.state.hide()
         layout.addWidget(self.state)
@@ -74,11 +88,16 @@ class BossCheck(QFrame):
         self.cancel_button = button(s.CANCEL)
         self.again_button = button(s.ASK_AGAIN, "primary")
         self.instead_button = button(s.PASSWORD_INSTEAD, "link")
+        if compact:  # the link beside it on a receipt card, at the narrowest window
+            self.cancel_button.setProperty("variant", "tight")
+            buttons.setSpacing(8)
+            # Ask again on the first line, where the countdown was: the row has no room for it.
+            self.again_button = button(s.ASK_AGAIN, "link")
+            self.again_button.setProperty("variant", "compact")
+            top.addWidget(self.again_button, 0, Qt.AlignmentFlag.AlignVCenter)
         buttons.addWidget(self.cancel_button)
-        buttons.addWidget(self.again_button)
-        buttons.addStretch()
-        buttons.addWidget(self.instead_button)
-        layout.addLayout(buttons)
+        if not compact:
+            buttons.addWidget(self.again_button)
 
         self.password_row = QWidget()
         row = QHBoxLayout(self.password_row)
@@ -89,7 +108,16 @@ class BossCheck(QFrame):
         self.ok_button = button(s.PASSWORD_INSTEAD_OK, "primary")
         row.addWidget(self.password_input, 1)
         row.addWidget(self.ok_button)
-        layout.addWidget(self.password_row)
+        if compact:
+            buttons.addWidget(self.password_row, 1)
+        buttons.addStretch()
+        layout.addLayout(buttons)
+        if narrow:
+            layout.addWidget(self.instead_button, 0, Qt.AlignmentFlag.AlignLeft)
+        else:
+            buttons.addWidget(self.instead_button)
+        if not compact:
+            layout.addWidget(self.password_row)
         self.error = message("", "danger")
         self.error.hide()
         layout.addWidget(self.error)
@@ -102,8 +130,23 @@ class BossCheck(QFrame):
         self.instead_button.clicked.connect(self.show_password)
         self.ok_button.clicked.connect(self.with_password)
         self.password_input.returnPressed.connect(self.with_password)
-        self.password_input.textEdited.connect(self.error.hide)
+        self.password_input.textEdited.connect(lambda _: self._say_error(""))
         self.hide()
+
+    def _say_state(self, text: str, kind: str = "warning") -> None:
+        """How the request ended, or the page being down ("" for nothing)."""
+        if self.compact:
+            self.title.setText(text or s.USE_YOUR_PHONE)
+            set_prop(self.title, "error", bool(text))
+        else:
+            set_message(self.state, text, kind)
+
+    def _say_error(self, text: str) -> None:
+        """What was wrong with the password typed instead ("" for nothing)."""
+        if self.compact:
+            self._say_state(text)
+        else:
+            set_message(self.error, text, "danger")
 
     @property
     def phones(self):
@@ -117,21 +160,33 @@ class BossCheck(QFrame):
         self.request = service.signin.ask(action, loan_id)
         self.what.setText(action)
         url = f"{service.signin.settings.qr_origin}/r/{self.request.id}"
-        self.qr.setPixmap(qr_pixmap(url, self.qr_scale))
+        if not self.compact:
+            self.qr.setPixmap(qr_pixmap(url, self.qr_scale))
         self.qr.setToolTip(url)
         if service.error:
-            set_message(self.state, s.BOSS_CHECK_PAGE_DOWN.format(error=service.error), "warning")
+            self._say_state(s.BOSS_CHECK_PAGE_DOWN_SHORT if self.compact else
+                            s.BOSS_CHECK_PAGE_DOWN.format(error=service.error))
         else:
-            self.state.hide()
+            self._say_state("")
         self.password_row.hide()
         self.password_input.clear()
-        self.error.hide()
+        self._say_error("")
         self.again_button.hide()
         self.instead_button.show()
         self.show()
         self.poll()
         self.timer.start()
         self.cancel_button.setFocus()
+        self.resized.emit()
+        QTimer.singleShot(0, self, self._scroll_into_view)  # once the page has made room for it
+
+    def _scroll_into_view(self) -> None:
+        """On a short screen the panel can open below the edge: scroll to it."""
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None and self.isVisible():
+            area.ensureWidgetVisible(self, 0, 16)
 
     def _status(self) -> Request:
         """The request as it is now (after a restore the phones are read again: it is gone, cancelled)."""
@@ -154,14 +209,16 @@ class BossCheck(QFrame):
         if request.status == "approved":
             self._done()
             return
+        refused = s.BOSS_CHECK_REFUSED_SHORT if self.compact else s.BOSS_CHECK_REFUSED.format(phone=request.by)
         text = {
-            "refused": s.BOSS_CHECK_REFUSED.format(phone=request.by),
+            "refused": refused,
             "expired": s.BOSS_CHECK_EXPIRED,
             "cancelled": s.BOSS_CHECK_CANCELLED,
         }.get(request.status, request.status)
-        set_message(self.state, text, "danger" if request.status == "refused" else "warning")
+        self._say_state(text, "danger" if request.status == "refused" else "warning")
         self.again_button.show()
         self.again_button.setFocus()
+        self.resized.emit()
 
     def _done(self) -> None:
         """Approved: acted on once only."""
@@ -176,11 +233,13 @@ class BossCheck(QFrame):
         self.instead_button.hide()
         self.password_row.show()
         self.password_input.setFocus()
+        self.resized.emit()
+        QTimer.singleShot(0, self, self._scroll_into_view)
 
     def with_password(self) -> None:
         password = self.password_input.text()
         if not password:
-            set_message(self.error, s.TYPE_PASSWORD, "danger")
+            self._say_error(s.TYPE_PASSWORD)
             return
         signin = self.phones.signin
         if self.request is None or self._status().status != "waiting":
@@ -188,9 +247,11 @@ class BossCheck(QFrame):
         try:
             signin.approve_on_pc(self.request.id, password)
         except SigninError as error:
-            set_message(self.error, str(error), "danger")
+            short = self.compact and isinstance(error, Waiting)
+            self._say_error(s.BOSS_CHECK_WAIT_SHORT.format(seconds=error.seconds) if short else str(error))
             self.password_input.clear()
             self.password_input.setFocus()
+            self.resized.emit()
             return
         self._done()
 
@@ -210,3 +271,57 @@ class BossCheck(QFrame):
         super().hideEvent(event)
         if not event.spontaneous() and self.request is not None:
             self._cancel_request()
+
+
+ASK, OK, PASSWORD = "ask", "ok", "password"
+
+
+class BossOk:
+    """For a place that asks for the boss password in place (spec 6.1, 6.12). Its step calls
+    `check()` where it checked the password:
+
+    - PASSWORD: no phone is added: the password, as before (its boxes are shown).
+    - ASK: the boss's phone is asked (the panel shows where the boxes were): wait.
+    - OK: he approved: the step goes on, once (`go` is called again on approval).
+    """
+
+    def __init__(self, store: Store, go: Callable[[], None], cancelled: Callable[[], None] | None = None,
+                 password_widgets: Sequence[QWidget] = (), narrow: bool = False, compact: bool = False):
+        self.store = store
+        self.go = go
+        self.password_widgets = list(password_widgets)
+        self.panel = BossCheck(store, narrow=narrow, compact=compact)
+        self._ok = False
+        self.panel.approved.connect(self._approved)
+        if cancelled is not None:
+            self.panel.cancelled.connect(cancelled)
+
+    def phones(self) -> bool:
+        return self.store.has_phones()
+
+    def prepare(self) -> None:
+        """The place opens its step: the password boxes only while no phone is added."""
+        self.panel.hide()
+        for widget in self.password_widgets:
+            widget.setVisible(not self.phones())
+
+    def check(self, action: str, loan_id: int | None = None) -> str:
+        if self._ok:
+            self._ok = False
+            return OK
+        self.prepare()
+        if not self.phones():
+            return PASSWORD
+        self.panel.ask(action, loan_id)
+        return ASK
+
+    def _approved(self) -> None:
+        self._ok = True
+        try:
+            self.go()
+        finally:
+            self._ok = False  # for that one step only
+
+    def close(self) -> None:
+        """The place closed its step: a waiting request is cancelled."""
+        self.panel.hide()

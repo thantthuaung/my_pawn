@@ -899,6 +899,11 @@ QPushButton#mainButton {
     font-size: 17px;
 }
 
+/* "Use your phone" on a receipt card: Cancel with "Type the password here instead" beside it */
+QPushButton[variant="tight"] {
+    padding: 2px 12px;
+}
+
 QPushButton[variant="compact"] {
     min-height: 28px; /* 34px */
     max-height: 28px;

@@ -55,6 +55,7 @@ from pawnshop.repo import (
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
+from pawnshop.ui.boss_check import ASK, OK, PASSWORD, BossOk
 from pawnshop.ui.lock import password_box, password_problem
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
@@ -121,7 +122,8 @@ def bold(text: str) -> str:
 
 class PastYearBox(QWidget):
     """At the top of a loan past its 1-year date (spec 6.2): a red warning, and the boss's
-    password in place, which allows this one payment. Allowed, it turns orange."""
+    password in place, which allows this one payment. Allowed, it turns orange. Once the
+    boss has a phone (spec 6.12), his phone is asked instead."""
 
     allowed = Signal()
 
@@ -140,8 +142,11 @@ class PastYearBox(QWidget):
         ask = QVBoxLayout(self.ask)
         ask.setContentsMargins(0, 0, 0, 0)
         ask.setSpacing(8)
-        ask.addWidget(label(s.PAST_YEAR_ASK, "fieldLabel", wrap=True))
-        row = QHBoxLayout()
+        self.ask_label = label(s.PAST_YEAR_ASK, "fieldLabel", wrap=True)
+        ask.addWidget(self.ask_label)
+        self.password_row = QWidget()
+        row = QHBoxLayout(self.password_row)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         self.password = password_box()
         row.addWidget(self.password, 1)
@@ -149,11 +154,15 @@ class PastYearBox(QWidget):
         self.yes_button = button(s.ALLOW, "primary")
         row.addWidget(self.cancel_button)
         row.addWidget(self.yes_button)
-        ask.addLayout(row)
+        ask.addWidget(self.password_row)
         self.error = message("", "danger")
         self.error.hide()
         ask.addWidget(self.error)
         layout.addWidget(self.ask)
+        self.loan: Loan | None = None
+        self.boss_ok = BossOk(store, self.ask_password, self.close_ask,
+                              password_widgets=[self.ask_label, self.password_row])
+        layout.addWidget(self.boss_ok.panel)
         self.allow_button.clicked.connect(self.ask_password)
         self.cancel_button.clicked.connect(self.close_ask)
         self.yes_button.clicked.connect(self.check)
@@ -163,26 +172,37 @@ class PastYearBox(QWidget):
         self.hide()
 
     def show_for(self, loan: Loan, allowed: bool) -> None:
+        if self.loan is None or loan.id != self.loan.id:
+            self.boss_ok.close()  # another loan: not for it
+        self.loan = loan
         since = fd(loan.forfeitable_from)
         if allowed:
             self.notice.set(s.PAST_YEAR_ALLOWED.format(date=since), "warning")
             self.close_ask()
         else:
             self.notice.set(s.PAST_YEAR_WARNING.format(date=since), "danger")
-        self.allow_button.setVisible(not allowed and not self.ask.isVisibleTo(self))
+        self.allow_button.setVisible(not allowed and not self.ask.isVisibleTo(self)
+                                     and not self.boss_ok.panel.isVisibleTo(self))
         self.show()
 
     def ask_password(self) -> None:
         self.allow_button.hide()
         self.password.clear()
         self.error.hide()
-        self.ask.show()
-        self.password.setFocus()
+        loan = self.loan
+        how = self.boss_ok.check(s.ACTION_PAST_YEAR.format(loan=s.loan_label(loan.item_code, loan.customer_name)),
+                                 loan.id)
+        if how == OK:
+            self.allowed.emit()
+        elif how == PASSWORD:
+            self.ask.show()
+            self.password.setFocus()
 
     def close_ask(self) -> None:
         self.password.clear()
         self.error.hide()
         self.ask.hide()
+        self.boss_ok.close()
         self.allow_button.show()
 
     def check(self) -> None:
@@ -339,6 +359,11 @@ class JobCard(QFrame):
         ask.addLayout(row)
         layout.addWidget(self.cancel_ask)
         self.cancel_ask.hide()
+        # Once the boss has a phone (spec 6.12): asked on it (no QR: a card has little room).
+        self.cancel_ok = BossOk(self.store, self._cancel, lambda: self._keep(), password_widgets=[self.cancel_ask],
+                                compact=True)
+        self.cancel_ok.panel.resized.connect(self.on_resize)
+        layout.addWidget(self.cancel_ok.panel)
         self.cancel_button.clicked.connect(self._ask_cancel)
         self.cancel_no.clicked.connect(lambda: self._keep())  # not clicked's own True/False as `focus`
         self.cancel_yes.clicked.connect(self._cancel)
@@ -403,12 +428,16 @@ class JobCard(QFrame):
             self.write_box.hide()
         self.cancel_password.clear()
         self._say(s.CANCEL_ADD_ASK)
+        if self.cancel_ok.phones():
+            self._cancel()  # his phone is asked
+            return
         self.cancel_ask.show()
         self.cancel_password.setFocus()
         self.on_resize()
 
     def _keep(self, focus: bool = True) -> None:
         self.cancel_ask.hide()
+        self.cancel_ok.close()
         self.cancel_password.clear()
         if focus:  # back from the cancel's question (not Given back's, which shows its own)
             self.given_back_button.show()
@@ -419,12 +448,21 @@ class JobCard(QFrame):
         self.on_resize()
 
     def _cancel(self) -> None:
-        problem = password_problem(self.store, self.cancel_password.text(), s.CANCEL_ADD_NEEDS_PASSWORD)
-        if problem:
-            self._say(problem, problem=True)
-            self.cancel_password.clear()
-            self.cancel_password.setFocus()
+        job = self.job
+        action = s.ACTION_CANCEL_ADD.format(loan=s.loan_label(job.item_code, job.customer_name),
+                                           money=ks(job.money_given))
+        how = self.cancel_ok.check(action, job.loan_id)
+        if how == ASK:
+            self.on_resize()
             return
+        if how == PASSWORD:
+            self.cancel_ask.show()
+            problem = password_problem(self.store, self.cancel_password.text(), s.CANCEL_ADD_NEEDS_PASSWORD)
+            if problem:
+                self._say(problem, problem=True)
+                self.cancel_password.clear()
+                self.cancel_password.setFocus()
+                return
         try:
             cancelled = self.store.cancel_add_money(self.job.id, s.CANCEL_ADD_REASON)
         except RepoError as error:
@@ -1327,7 +1365,9 @@ class CounterScreen(QWidget):
         ask.setSpacing(8)
         self.special_ask_title = label("", "fieldLabel")
         ask.addWidget(self.special_ask_title)
-        row = QHBoxLayout()
+        self.special_row = QWidget()
+        row = QHBoxLayout(self.special_row)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         self.special_password = password_box()
         row.addWidget(self.special_password, 1)
@@ -1335,10 +1375,14 @@ class CounterScreen(QWidget):
         self.special_yes_button = button("", "primary")
         row.addWidget(self.special_cancel_button)
         row.addWidget(self.special_yes_button)
-        ask.addLayout(row)
+        ask.addWidget(self.special_row)
         self.special_error = message("", "danger")
         self.special_error.hide()
         ask.addWidget(self.special_error)
+        # Once the boss has a phone (spec 6.12): asked on it, in place of the password.
+        self.special_ok = BossOk(self.store, self._ask_special, self._special_cancelled,
+                                 password_widgets=[self.special_ask_title, self.special_row])
+        ask.addWidget(self.special_ok.panel)
         self.special_ask.hide()
         self.special_switch.clicked.connect(self._ask_special)
         self.special_cancel_button.clicked.connect(self._special_cancelled)
@@ -1350,16 +1394,25 @@ class CounterScreen(QWidget):
     def _close_special_ask(self) -> None:
         self.special_password.clear()
         self.special_error.hide()
+        self.special_ok.close()
         self.special_ask.hide()
 
     def _ask_special(self) -> None:
-        on = not self.loan.special_rate
+        loan = self.loan
+        on = not loan.special_rate
         self.special_ask_title.setText(s.SPECIAL_ASK_ON if on else s.SPECIAL_ASK_OFF)
         self.special_yes_button.setText(s.SPECIAL_TURN_ON if on else s.SPECIAL_TURN_OFF)
         self.special_password.clear()
         self.special_error.hide()
+        action = (s.ACTION_SPECIAL_ON if on else s.ACTION_SPECIAL_OFF).format(
+            loan=s.loan_label(loan.item_code, loan.customer_name))
+        how = self.special_ok.check(action, loan.id)
+        if how == OK:  # approved on the boss's phone
+            self._set_special()
+            return
         self.special_ask.show()
-        self.special_password.setFocus()
+        if how == PASSWORD:
+            self.special_password.setFocus()
 
     def _special_cancelled(self) -> None:
         self.special_switch.setFocus()  # first: hiding what has the focus scrolls the page to the next box
@@ -1372,6 +1425,10 @@ class CounterScreen(QWidget):
             self.special_password.clear()
             self.special_password.setFocus()
             return
+        self._set_special()
+
+    def _set_special(self) -> None:
+        """The boss said yes (the password, or his phone): the switch goes over."""
         self.special_switch.setFocus()  # first: hiding what has the focus scrolls the page to the next box
         try:
             self.store.set_special_rate(self.loan.id, not self.loan.special_rate, s.SPECIAL_REASON_COUNTER)

@@ -4,7 +4,9 @@
 
 LockGate holds a screen behind a LockPage. The main window locks the gate again
 when the user leaves its tab or presses Lock. Before the owner has set the
-password (first use), the lock page asks for a new one instead.
+password (first use), the lock page asks for a new one instead. Once the boss has
+added a phone (spec 6.12), it asks his phone ("Use your phone"), with the password
+behind "Type the password here instead".
 The look follows the locked state in design/mockup/*.html.
 """
 from __future__ import annotations
@@ -15,7 +17,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QSizePolicy,
     QSpacerItem,
     QStackedWidget,
@@ -26,19 +27,13 @@ from PySide6.QtWidgets import (
 from pawnshop import security
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
+from pawnshop.ui.boss_check import ASK, PASSWORD, BossOk
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import ACCENT, Notice, button, field, label, message, set_message
+from pawnshop.ui.widgets import ACCENT, Notice, button, field, label, message, password_box, set_message
 
 
 CARD_WIDTH = 420
 NOTE_WIDTH = 560  # the most a note above the card grows to, then it wraps
-
-
-def password_box() -> QLineEdit:
-    box = QLineEdit()
-    box.setEchoMode(QLineEdit.EchoMode.Password)
-    box.setProperty("variant", "password")
-    return box
 
 
 def new_password_problem(new: str, again: str) -> str | None:
@@ -121,6 +116,13 @@ class LockPage(QWidget):
         self.unlock_button = button(s.UNLOCK, "primary")
         self.unlock_button.setProperty("variant", "tall")
         layout.addWidget(self.unlock_button)
+        # Once a phone is added: his phone, asked when the tab is opened (or with this button).
+        self.phone_button = button(s.USE_YOUR_PHONE, "primary", icon="lock")
+        self.phone_button.setProperty("variant", "tall")
+        layout.addWidget(self.phone_button)
+        self.boss_ok = BossOk(store, self.submit, self._phone_cancelled,
+                              password_widgets=[self.password_field, self.unlock_button], narrow=True)
+        layout.addWidget(self.boss_ok.panel)
         row = QHBoxLayout()
         row.addStretch()
         row.addWidget(card)
@@ -131,6 +133,7 @@ class LockPage(QWidget):
         self.password_input.returnPressed.connect(self.submit)
         self.repeat_input.returnPressed.connect(self.submit)
         self.unlock_button.clicked.connect(self.submit)
+        self.phone_button.clicked.connect(self.submit)
         for box in (self.password_input, self.repeat_input):
             box.textEdited.connect(self.error.hide)
         self.reset()
@@ -138,17 +141,28 @@ class LockPage(QWidget):
     def first_use(self) -> bool:
         return self.store.repo.password() is None
 
+    def phone_mode(self) -> bool:
+        """The boss's phone is asked (a phone is added, and the password is set)."""
+        return not self.first_use() and self.store.has_phones()
+
     def reset(self) -> None:
-        """Empty boxes, in the right mode: unlock, or set the password on first use."""
-        first = self.first_use()
+        """Empty boxes, in the right mode: unlock, set the password on first use, or his phone."""
+        first, phone = self.first_use(), self.phone_mode()
         self.title.setText(s.SET_PASSWORD_TITLE if first else s.LOCKED_TITLE.format(screen=self.screen_name))
-        self.hint.setText(s.SET_PASSWORD_HINT if first else s.LOCKED_HINT)
+        self.hint.setText(s.SET_PASSWORD_HINT if first else s.LOCKED_PHONE_HINT if phone else s.LOCKED_HINT)
         self.password_layout.itemAt(0).widget().setText(s.NEW_PASSWORD if first else s.PASSWORD)
         self.repeat_field.setVisible(first)
         self.unlock_button.setText(s.SET_PASSWORD if first else s.UNLOCK)
         self.password_input.clear()
         self.repeat_input.clear()
         self.error.hide()
+        self.boss_ok.prepare()  # the password box, or (with a phone) not
+        self.phone_button.setVisible(phone)
+
+    def ask_phone(self) -> None:
+        """The tab was opened: once a phone is added, his phone is asked straight away."""
+        if self.phone_mode() and not self.boss_ok.panel.isVisible():
+            self.submit()
 
     def submit(self) -> None:
         password = self.password_input.text()
@@ -159,12 +173,21 @@ class LockPage(QWidget):
                 return
             self.store.repo.set_password(*security.hash_password(password), s.PASSWORD_SET_REASON)
         else:
-            problem = password_problem(self.store, password)
-            if problem:
-                self._problem(problem)
+            how = self.boss_ok.check(s.ACTION_OPEN.format(screen=self.screen_name))
+            if how == ASK:
+                self.phone_button.hide()
                 return
+            if how == PASSWORD:
+                problem = password_problem(self.store, password)
+                if problem:
+                    self._problem(problem)
+                    return
         self.reset()
         self.accepted.emit()
+
+    def _phone_cancelled(self) -> None:
+        self.phone_button.show()
+        self.phone_button.setFocus()
 
     def _problem(self, text: str) -> None:
         set_message(self.error, text, "danger")
@@ -175,8 +198,8 @@ class LockPage(QWidget):
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         if not event.spontaneous():
-            self.reset()  # the mode changes once the password is set on another tab
-            self.password_input.setFocus()
+            self.reset()  # the mode changes once the password is set, or a phone added, on another tab
+            (self.phone_button if self.phone_mode() else self.password_input).setFocus()
 
 
 class LockGate(QStackedWidget):

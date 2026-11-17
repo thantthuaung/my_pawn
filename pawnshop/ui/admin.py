@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from pawnshop import backup, calc, security
+from pawnshop.phone.signin import SigninError, Waiting
 from pawnshop.repo import (
     ADD_MONEY_CANCELLED,
     APP_SIZE_FIT,
@@ -1060,6 +1061,10 @@ class ShopSection(QWidget):
 
 
 class PasswordSection(QWidget):
+    """Change the password. Once the boss has a phone (spec 6.12), he changes it on the phone
+    page; the form here is behind "Type the password here instead", and its wrong tries
+    are limited and logged as on the phone."""
+
     def __init__(self, store: Store):
         super().__init__()
         self.store = store
@@ -1067,7 +1072,12 @@ class PasswordSection(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         card = Card(s.PASSWORD_TITLE, s.PASSWORD_HINT)
         card.body.setSpacing(16)
+        self.phone_note = label(s.PASSWORD_ON_PHONE, "secondary", wrap=True)
+        card.body.addWidget(self.phone_note)
+        self.instead_button = button(s.PASSWORD_INSTEAD, "link")
+        card.body.addWidget(self.instead_button, 0, Qt.AlignmentFlag.AlignLeft)
         line, inside = _column(420)
+        self.form = line.itemAt(0).widget()
         inside.setSpacing(14)
         self.current_input, self.new_input, self.repeat_input = password_box(), password_box(), password_box()
         for caption, box in ((s.CURRENT_PASSWORD, self.current_input), (s.NEW_PASSWORD, self.new_input),
@@ -1087,6 +1097,7 @@ class PasswordSection(QWidget):
         card.body.addWidget(label(s.FORGOTTEN_PASSWORD, "secondary", wrap=True))
         layout.addWidget(card)
         self.change_button.clicked.connect(self.change)
+        self.instead_button.clicked.connect(self._show_form)
 
     def _edited(self) -> None:
         _messages(self.error, self.saved)
@@ -1095,11 +1106,33 @@ class PasswordSection(QWidget):
         for box in (self.current_input, self.new_input, self.repeat_input):
             box.clear()
         _messages(self.error, self.saved)
+        phone = self.store.has_phones()
+        self.phone_note.setVisible(phone)
+        self.instead_button.setVisible(phone)
+        self.form.setVisible(not phone)
+        self.change_button.setVisible(not phone)
+
+    def _show_form(self) -> None:
+        """The backup, for when no phone works: typed on the PC."""
+        self.instead_button.hide()
+        self.form.show()
+        self.change_button.show()
+        self.current_input.setFocus()
 
     def change(self) -> None:
-        stored = self.store.repo.password()
-        if stored is None or not security.check_password(self.current_input.text(), *stored):
-            set_message(self.error, s.CURRENT_PASSWORD_WRONG, "danger")
+        phones = self.store.has_phones()
+        if phones:  # 5 wrong tries, then a minute; every wrong try in the change log
+            try:
+                self.store.phones.signin.check_password(self.current_input.text(), "PC", s.ACTION_CHANGE_PASSWORD)
+                right = True
+            except SigninError as error:
+                problem, right = (str(error) if isinstance(error, Waiting) else s.CURRENT_PASSWORD_WRONG), False
+        else:
+            stored = self.store.repo.password()
+            right = stored is not None and security.check_password(self.current_input.text(), *stored)
+            problem = s.CURRENT_PASSWORD_WRONG
+        if not right:
+            set_message(self.error, problem, "danger")
             self.current_input.selectAll()
             self.current_input.setFocus()
             return
@@ -1108,7 +1141,8 @@ class PasswordSection(QWidget):
             set_message(self.error, problem, "danger")
             self.new_input.setFocus()
             return
-        self.store.repo.set_password(*security.hash_password(self.new_input.text()), s.PASSWORD_CHANGED_REASON)
+        reason = s.PASSWORD_CHANGED_ON_PC_REASON if phones else s.PASSWORD_CHANGED_REASON
+        self.store.repo.set_password(*security.hash_password(self.new_input.text()), reason)
         self.refresh()
         set_message(self.saved, s.PASSWORD_CHANGED, "success")
 

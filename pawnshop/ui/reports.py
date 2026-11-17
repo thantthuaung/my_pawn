@@ -37,6 +37,7 @@ from pawnshop.reports import PAYMENT_TYPES, DayReport, day_report, totals
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import CalendarPopup
 from pawnshop.ui.fast_table import ChipCell, FastTable, Lines, Row, Text
+from pawnshop.ui.boss_check import OK, PASSWORD, BossOk
 from pawnshop.ui.lock import password_box, password_problem
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
@@ -325,7 +326,9 @@ class ReportsScreen(QWidget):
         self.ask.body.setSpacing(10)
         self.ask_title = label("", "fieldLabel", wrap=True)
         self.ask.body.addWidget(self.ask_title)
-        row = QHBoxLayout()
+        self.ask_row = QWidget()
+        row = QHBoxLayout(self.ask_row)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         self.ask_password_box = password_box()
         row.addWidget(self.ask_password_box, 1)
@@ -333,10 +336,14 @@ class ReportsScreen(QWidget):
         self.ask_yes_button = button("", "primary")
         row.addWidget(self.ask_cancel_button)
         row.addWidget(self.ask_yes_button)
-        self.ask.body.addLayout(row)
+        self.ask.body.addWidget(self.ask_row)
         self.ask_error = message("", "danger")
         self.ask_error.hide()
         self.ask.body.addWidget(self.ask_error)
+        # Once the boss has a phone (spec 6.12): asked on it, here, in place of the password.
+        self.boss_ok = BossOk(self.store, lambda: self.ask_password(self.asking), self._ask_cancelled,
+                              password_widgets=[self.ask_title, self.ask_row])
+        self.ask.body.addWidget(self.boss_ok.panel)
         self.ask.hide()
         self.ask_cancel_button.clicked.connect(self._ask_cancelled)
         self.ask_yes_button.clicked.connect(self._password_entered)
@@ -507,11 +514,16 @@ class ReportsScreen(QWidget):
         self.ask_yes_button.setText(s.SHOW if showing else s.EXPORT_EXCEL)
         self.ask_password_box.clear()
         self.ask_error.hide()
+        how = self.boss_ok.check(s.ACTION_SHOW_FIGURES if showing else s.ACTION_EXPORT_REPORTS)
+        if how == OK:  # approved on the boss's phone
+            self._go_on(purpose)
+            return
         if not self.ask.isVisible():
             self._scrolled_to = self.scroll.verticalScrollBar().value()
         self.ask.show()
         self.scroll.verticalScrollBar().setValue(0)
-        self.ask_password_box.setFocus()
+        if how == PASSWORD:
+            self.ask_password_box.setFocus()
 
     def _close_ask(self) -> None:
         if self.ask.isVisible():
@@ -519,6 +531,7 @@ class ReportsScreen(QWidget):
         self.asking = None
         self.ask_password_box.clear()
         self.ask_error.hide()
+        self.boss_ok.close()
         self.ask.hide()
 
     def _back_to_where_it_was(self) -> None:
@@ -537,6 +550,10 @@ class ReportsScreen(QWidget):
             self.ask_password_box.clear()
             self.ask_password_box.setFocus()
             return
+        self._go_on(purpose)
+
+    def _go_on(self, purpose: str) -> None:
+        """The boss said yes (the password, or his phone): show the figures, or export."""
         self._close_ask()
         if purpose == SHOWING:
             self.show_figures()
