@@ -14,6 +14,7 @@ import http.cookies
 import json
 import re
 import ssl
+import sys
 import tempfile
 import threading
 from collections.abc import Callable
@@ -30,7 +31,9 @@ TEN_YEARS = 10 * 365 * 24 * 3600
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Reopening the port at once after the app closes. Not on Windows: there the same
+    # setting lets a second program take a port already in use.
+    allow_reuse_address = sys.platform != "win32"
 
 
 def _handler(signin: Signin, certs: Certs | None, secure: bool,

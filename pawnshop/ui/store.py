@@ -31,6 +31,7 @@ from pawnshop.repo import (
     TxType,
     WriteJob,
 )
+from pawnshop.ui.phone_service import PhoneService
 
 
 class Store(QObject):
@@ -44,11 +45,16 @@ class Store(QObject):
     shop_name_changed = Signal()  # Admin set the shop name (the empty Customer screen shows it)
     screens_changed = Signal()  # Admin picked which screen shows the Boss and Customer screens
 
-    def __init__(self, repo: Repo, today: Callable[[], date] = date.today, db_path: Path | None = None):
-        """`db_path`: the database file, for backups (None: no automatic backups)."""
+    def __init__(
+        self, repo: Repo, today: Callable[[], date] = date.today, db_path: Path | None = None,
+        phones: PhoneService | None = None,
+    ):
+        """`db_path`: the database file, for backups (None: no automatic backups).
+        `phones`: the boss's phones (spec 6.12); None: the password on the PC only."""
         super().__init__()
         self.repo = repo
         self.db_path = db_path
+        self.phones = phones
         self.night_lines: Callable[[], list[NewLoan]] = list  # tonight's unsaved list (Night entry sets this)
         self._today = today
         self._last_day = today()
@@ -58,6 +64,11 @@ class Store(QObject):
 
     def today(self) -> date:
         return self._today()
+
+    def has_phones(self) -> bool:
+        """The boss has added a phone: his OK is asked on it (spec 6.12). Until then, the
+        password is typed on the PC, as before."""
+        return self.phones is not None and self.phones.has_phones()
 
     def set_clock(self, today: Callable[[], date]) -> None:
         """For tests."""
@@ -303,6 +314,8 @@ class Store(QObject):
         before = backup.before_restore_copy(self.repo.conn, self.db_path, self.repo.now())
         backup.restore(self.repo.conn, source)
         self.repo.after_restore(kept, source.name, reason, series)
+        if self.phones is not None:
+            self.phones.reload()  # a new laptop takes the backup's phones (Repo.after_restore)
         self.restored.emit()
         self.item_numbers_changed.emit()
         self.loans_changed.emit()

@@ -76,7 +76,7 @@ class Storage(Protocol):
     def save_phones(self, phones: list[dict]) -> None: ...
     def has_password(self) -> bool: ...
     def check_password(self, password: str) -> bool: ...
-    def set_password(self, password: str) -> None: ...
+    def set_password(self, password: str, by: str = "") -> None: ...  # `by`: the phone it was changed on
     def log(self, event: str, details: dict) -> None: ...
 
 
@@ -91,6 +91,7 @@ class Phone:
     sign_count: int = 0
     user_id: str | None = None  # base64url: a different one for each phone, so a new passkey never replaces another's
     last_used: str | None = None
+    origin: str | None = None  # where it was added (its cookie and passkey work only there)
 
     @property
     def has_passkey(self) -> bool:
@@ -108,6 +109,7 @@ class Request:
     status: str = "waiting"  # approved, refused, expired, cancelled
     how: str = ""  # passkey / password on the phone / password on the PC
     by: str = ""  # which phone
+    used: bool = False  # the PC has acted on its approval (once only)
 
 
 @dataclass
@@ -321,10 +323,21 @@ class Signin:
         """The password once, then a one-time code for the QR (5 minutes)."""
         with self.lock:
             self._password_ok(password, "PC", "add a phone")
+            return self.new_add_code()
+
+    def new_add_code(self) -> str:
+        """A one-time code for the QR (5 minutes), once the boss has said yes: the
+        password (start_adding), or his phone's approval of an "Add a phone" request."""
+        with self.lock:
             code = secrets.token_urlsafe(16)
             self.adding = {code: _Adding(code, self.clock())}  # only the newest QR works
         self.log("add a phone: QR shown")
         return code
+
+    def stop_adding(self) -> None:
+        """The QR was hidden: its code opens nothing any more."""
+        with self.lock:
+            self.adding = {}
 
     def _adding(self, code: str) -> _Adding:
         adding = self.adding.get(code)
@@ -368,11 +381,11 @@ class Signin:
             adding.challenge = options.challenge
             return webauthn.options_to_json(options)
 
-    def _new_phone(self, name: str, **passkey: object) -> tuple[Phone, str]:
+    def _new_phone(self, name: str, origin: str, **passkey: object) -> tuple[Phone, str]:
         token = secrets.token_urlsafe(32)
         phone = Phone(
             id=secrets.token_hex(4), name=name, added=self.now().isoformat(sep=" ", timespec="seconds"),
-            token_hash=hashlib.sha256(token.encode()).hexdigest(), **passkey,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(), origin=origin, **passkey,
         )
         self.phones.append(phone)
         self._save_phones()
@@ -400,6 +413,7 @@ class Signin:
             del self.adding[code]  # the code is used
             phone, token = self._new_phone(
                 adding.name,
+                self.settings.origin,
                 credential_id=bytes_to_base64url(verified.credential_id),
                 public_key=bytes_to_base64url(verified.credential_public_key),
                 sign_count=verified.sign_count,
@@ -415,7 +429,7 @@ class Signin:
                 raise SigninError("At the shop's name, the phone is added with its passkey")
             self._adding(code)
             del self.adding[code]
-            phone, token = self._new_phone(self._phone_name(phone_name))
+            phone, token = self._new_phone(self._phone_name(phone_name), origin)
         self.log("phone added", phone=phone.name, passkey=False)
         return phone, token
 
@@ -435,6 +449,10 @@ class Signin:
             self._save_phones()
         self.log("phone removed", phone=phone.name)
         return phone
+
+    def works_here(self, phone: Phone) -> bool:
+        """Added where the page is served now (a name changed since: added again)."""
+        return phone.origin is None or phone.origin in self.settings.origins
 
     # ------------------------------------------------------------ requests
 
@@ -479,6 +497,21 @@ class Signin:
             request = self.status(request_id)
             if request.status == "waiting":
                 self._finish(request, "cancelled")
+
+    def cancel_all(self) -> None:
+        """The app is closing: what still waits is cancelled (and logged)."""
+        with self.lock:
+            for request_id in list(self.requests):
+                self.cancel(request_id)
+
+    def use(self, request_id: str) -> bool:
+        """The PC acts on an approval once only: True the first time it is approved."""
+        with self.lock:
+            request = self.status(request_id)
+            if request.status != "approved" or request.used:
+                return False
+            request.used = True
+            return True
 
     def waiting(self, token: str | None) -> list[dict]:
         """What a registered phone sees: the requests still waiting."""
@@ -572,5 +605,5 @@ class Signin:
             problem = new_password_problem(new, repeat)
             if problem:
                 raise SigninError(problem)
-            self.storage.set_password(new)
+            self.storage.set_password(new, by=phone.name)
         self.log("password changed", phone=phone.name)

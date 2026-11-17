@@ -28,7 +28,9 @@ from pawnshop.ui import app_size, screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.intro import Intro
+from pawnshop.ui.lock import new_password_problem
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
+from pawnshop.ui.phone_service import PhoneService
 from pawnshop.ui.store import Store
 
 # Found from the package, not this file, so they are also found in the
@@ -193,7 +195,9 @@ class Startup(QObject):
         """Build the main window beneath the intro (the database is up to date: quick to open)."""
         self.conn = db.connect(self.db_path)
         repo = Repo(self.conn)
-        store = Store(repo, db_path=self.db_path)
+        phones = PhoneService(self.db_path, lambda: repo.now(), new_password_problem=new_password_problem)
+        store = Store(repo, db_path=self.db_path, phones=phones)
+        phones.start_if_phones()  # the boss's phones (spec 6.12): their page runs once one is added
         self.boss = boss = BossScreen(store)
         self.window = window = MainWindow(
             store, boss, lambda: show_boss_screen(boss),

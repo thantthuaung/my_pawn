@@ -34,8 +34,14 @@ ADD_MONEY_CANCELLED = "add_money_cancelled"  # the boss cancelled an Add money b
 LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
 DEFAULT_LARGE_AMOUNT = 20_000_000
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
+# The boss's phones (spec 6.12): kept in the database, so every backup carries them. JSON
+# (the settings, the phones) and PEM texts (the shop certificate authority, the laptop's).
+PHONE_SETTINGS, PHONES = "phone_settings", "phones"
+PHONE_PEMS = {"ca": "phone_ca", "ca_key": "phone_ca_key", "laptop": "phone_laptop", "laptop_key": "phone_laptop_key"}
+PHONE_KEYS = (PHONE_SETTINGS, PHONES, *PHONE_PEMS.values())
+PHONE_LOG = "phone"  # the change log's name for phone sign-in rows (old_value: what happened; new_value: JSON)
 _PROTECTED_SETTINGS = {
-    "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP,
+    "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP, *PHONE_KEYS,
 }
 BOSS_SCREEN_ON, CUSTOMER_SCREEN_ON = "boss_screen_on", "customer_screen_on"  # which screen shows them
 CUSTOMER_SCREEN_OPEN = "customer_screen_open"  # "1" while it is open, so it opens again on start
@@ -591,6 +597,14 @@ def clean_text(value: str) -> str:
     return unicodedata.normalize("NFC", value).strip()
 
 
+def _has_phones(saved: str | None) -> bool:
+    """The saved phone list (PHONES) has a phone in it."""
+    try:
+        return bool(saved and json.loads(saved))
+    except ValueError:
+        return False
+
+
 def _decimal_text(value: Decimal) -> str:
     """Decimal('2.50') -> '2.5'. Decimal('3') -> '3'."""
     return f"{value.normalize():f}"
@@ -987,16 +1001,24 @@ class Repo:
     # ------------------------------------------------------------ restore
 
     def settings_kept_on_restore(self) -> dict[str, str | None]:
-        return {key: self.get_setting(key) for key in KEPT_ON_RESTORE}
+        """This computer's settings, and its phone sign-in (after_restore decides about those)."""
+        return {key: self.get_setting(key) for key in (*KEPT_ON_RESTORE, *PHONE_KEYS)}
 
     def after_restore(
         self, kept: dict[str, str | None], source: str, reason: str, series: Iterable[ItemSeries] = ()
     ) -> None:
         """Put back this computer's settings (settings_kept_on_restore) and log the restore.
         `series`: the item numbers from before it. They never go backwards, because the
-        items numbered since the backup still have their numbers on them (spec 3.11)."""
+        items numbered since the backup still have their numbers on them (spec 3.11).
+
+        The boss's phones (spec 6.12): this computer's stay if it has any phone, so a phone
+        removed since the backup stays removed. On a computer with none (a new laptop), the
+        backup's phones, certificates and settings come with it, if it has any."""
+        take_backups_phones = self.has_phones() and not _has_phones(kept.get(PHONES))
         with transaction(self.conn):
             for key, value in kept.items():
+                if key in PHONE_KEYS and take_backups_phones:
+                    continue
                 if value is None:
                     self.conn.execute("DELETE FROM settings WHERE key = ?", (key,))
                 else:
@@ -1008,6 +1030,31 @@ class Repo:
                     (old.year, old.letter, max(old.next_number, now.next_number if now else 1)),
                 )
             self._audit(None, "restore", None, source, reason)
+
+    # ------------------------------------------------------------ the boss's phones
+
+    def phone_value(self, key: str) -> str | None:
+        """Phone sign-in's settings, phones or certificates (PHONE_KEYS), as saved."""
+        if key not in PHONE_KEYS:
+            raise InvalidInput(f"{key} is not a phone sign-in setting")
+        return self.get_setting(key)
+
+    def put_phone_value(self, key: str, value: str) -> None:
+        """Saved without a change-log row of its own: phone sign-in logs what happened (log_phone)."""
+        if key not in PHONE_KEYS:
+            raise InvalidInput(f"{key} is not a phone sign-in setting")
+        with transaction(self.conn):
+            self._put_setting(key, value)
+
+    def has_phones(self) -> bool:
+        """Has the boss added a phone? Until then the password is typed on the PC, as before."""
+        return _has_phones(self.get_setting(PHONES))
+
+    def log_phone(self, event: str, details: dict, loan_id: int | None = None) -> None:
+        """One change-log row of the boss's phone sign-in: what happened (approved, refused,
+        expired, cancelled, wrong_password, added, removed, …) and its details."""
+        with transaction(self.conn):
+            self._audit(loan_id, PHONE_LOG, event, json.dumps(details, ensure_ascii=False), None)
 
     # ------------------------------------------------------------ go-live
 

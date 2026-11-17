@@ -46,13 +46,13 @@ class FileStorage:
         stored = self._read("password.json", None)
         return stored is not None and security.check_password(password, stored["hash"], stored["salt"])
 
-    def set_password(self, password: str) -> None:
-        """The test's own password (not the shop's)."""
+    def set_password(self, password: str, by: str = "") -> None:
+        """The test's own password (not the shop's). `by`: the phone it was changed on."""
         if len(password) < 4:
             raise SigninError("Use at least 4 characters")
         digest, salt = security.hash_password(password)
         self._write("password.json", {"hash": digest, "salt": salt})
-        self.log("test password set", {})
+        self.log("test password set", {"phone": by})
 
     def log(self, event: str, details: dict) -> None:
         from datetime import datetime

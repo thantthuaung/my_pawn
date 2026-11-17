@@ -36,6 +36,7 @@ from pawnshop.repo import (
     APP_SIZE_FIT,
     LATE_ENTRY,
     PAST_FORFEIT_PAYMENT,
+    PHONE_LOG,
     AuditEntry,
     ItemCodeInUse,
     ItemNumberNotGiven,
@@ -52,6 +53,7 @@ from pawnshop.repo import (
 from pawnshop.ui import app_size, icons
 from pawnshop.ui import screens
 from pawnshop.ui import strings as s
+from pawnshop.ui.admin_phones import PhonesSection
 from pawnshop.ui.counter import loan_chips
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.fast_table import FastTable, Row, Text
@@ -175,12 +177,15 @@ def log_cells(entry: AuditEntry) -> list[Text]:
         change = s.PAST_YEAR_LOG.format(date=s.change_value("pawn_date", entry.old_value))
     elif entry.what == ADD_MONEY_CANCELLED:
         change = s.add_cancel_text(entry.old_value, entry.new_value)
+    elif entry.what == PHONE_LOG:
+        change = s.phone_log_text(entry.old_value, entry.new_value)
     else:
         change = f"{log_value(entry.what, entry.old_value)} → {log_value(entry.what, entry.new_value)}"
+    what = s.PHONE_LOG_WHAT.get(entry.old_value, entry.what) if entry.what == PHONE_LOG else entry.what
     return [
         Text(s.log_time(entry.at), "cellSoft"),
         Text(loan, "cellName"),
-        Text(s.LOG_WHAT.get(entry.what, entry.what)),
+        Text(s.LOG_WHAT.get(what, what)),
         Text(change),
         Text(entry.reason or "–", "cellSoft"),
     ]
@@ -1437,6 +1442,8 @@ class AdminScreen(QWidget):
         self.menu_group = QButtonGroup(self)
         self.menu_group.setExclusive(True)
         for key, (title, detail) in s.ADMIN_SECTIONS.items():
+            if key == "phones" and store.phones is None:
+                continue  # no phone sign-in here (some tests): the password on the PC only
             item = MenuButton(title, detail)
             item.clicked.connect(lambda _=False, key=key: self.show_section(key))
             self.menu_group.addButton(item)
@@ -1455,11 +1462,13 @@ class AdminScreen(QWidget):
         self.shop = ShopSection(store)
         self.screens = ScreensSection(store)
         self.change_log = LogSection(store)
-        self.sections: dict[str, QWidget] = {
+        self.phones = PhonesSection(store) if store.phones is not None else None
+        sections = {
             "edit": self.edit, "forfeit": self.forfeit, "rates": self.rates, "golive": self.go_live,
-            "numbers": self.numbers, "password": self.password, "backup": self.backup, "large": self.large,
-            "shop": self.shop, "screens": self.screens, "log": self.change_log,
+            "numbers": self.numbers, "password": self.password, "phones": self.phones, "backup": self.backup,
+            "large": self.large, "shop": self.shop, "screens": self.screens, "log": self.change_log,
         }
+        self.sections: dict[str, QWidget] = {key: section for key, section in sections.items() if section is not None}
         # Only the chosen section is shown; hidden ones take no room, so the page
         # is only as tall as the section on screen.
         sections = QVBoxLayout()

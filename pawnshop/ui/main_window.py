@@ -339,6 +339,8 @@ class MainWindow(QMainWindow):
         self.closing = True
         self.boss_screen.close()
         self.customer_screen.close()
+        if self.store.phones is not None:
+            self.store.phones.close()  # what waits for the boss's phone is cancelled (logged); the page stops
         super().closeEvent(event)
 
     def close_anyway(self, unsaved: int) -> bool:

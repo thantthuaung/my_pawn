@@ -20,11 +20,24 @@ from pawnshop import db, security
 from pawnshop.repo import CaseStep, NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.fast_table import FastTable
+from pawnshop.ui.lock import new_password_problem
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
+from pawnshop.ui.phone_service import PhoneService
 from pawnshop.ui.store import Store
 
 TODAY = date(2026, 10, 21)
 PASSWORD = "gold-1234"
+LAPTOP_ADDRESS = "192.168.77.7"  # the test laptop's address on the shop network
+
+
+class PhoneClock:
+    """Seconds, for phone sign-in: moved by the tests."""
+
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
 
 
 class Shop:
@@ -40,7 +53,15 @@ class Shop:
         if password and self.repo.password() is None:
             self.repo.set_password(*security.hash_password(PASSWORD), "Set for the test")
         self.today = TODAY
-        self.store = Store(self.repo, today=lambda: self.today, db_path=self.db_path)
+        # The boss's phones (spec 6.12): their pages only on this computer, on free ports;
+        # a clock the tests move (a request lasts 60 seconds of it).
+        self.phone_clock = PhoneClock()
+        self.phones = PhoneService(
+            self.db_path, lambda: self.repo.now(), host="127.0.0.1", port=0, cert_port=0, clock=self.phone_clock,
+            new_password_problem=new_password_problem, addresses=lambda: [LAPTOP_ADDRESS],
+            resolve=lambda name: [LAPTOP_ADDRESS],
+        )
+        self.store = Store(self.repo, today=lambda: self.today, db_path=self.db_path, phones=self.phones)
         self.boss = BossScreen(self.store)
         self.draft_path = tmp_path / "pawnshop_night_draft.json"
         self.window = MainWindow(
@@ -63,6 +84,7 @@ class Shop:
             self.repo.cancel_count_job(job.id)
         self.window.close()
         self.boss.close()
+        self.phones.close()
         self.conn.close()
 
     def open_tab(self, index, password=PASSWORD):

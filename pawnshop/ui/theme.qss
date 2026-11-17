@@ -525,6 +525,32 @@ QLabel[role="confirmDetail"] {
     color: #3B4453;
 }
 
+/* "Use your phone" (spec 6.12): the boss's OK, asked on his phone */
+QFrame#bossCheck {
+    background: #FFFFFF;
+    border: 2px solid #16233F;
+    border-radius: 10px;
+}
+
+QLabel[role="bossCheckClock"] {
+    font-size: 17px;
+    font-weight: 700;
+    color: #16233F;
+}
+
+QFrame#phoneRow {
+    background: #F7F8FA;
+    border: 1px solid #E3E6EB;
+    border-radius: 10px;
+}
+
+QLabel[role="qrBox"] {
+    background: #FFFFFF;
+    border: 1px solid #E3E6EB;
+    border-radius: 8px;
+    padding: 6px;
+}
+
 /* After saving */
 
 QLabel[role="resultTitle"] {

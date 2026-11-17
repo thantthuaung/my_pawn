@@ -162,6 +162,22 @@ def make_laptop(
     return cert, key
 
 
+def covers(ca: x509.Certificate, names: list[str], address: str | None) -> bool:
+    """May the authority vouch for all of `names` and `address`?"""
+    allowed = _constraints(ca)
+    dns = {n.value for n in allowed if isinstance(n, x509.DNSName)}
+    ips = {n.value for n in allowed if isinstance(n, x509.IPAddress)}
+    return {name.lower() for name in names} <= dns and (not address or _network(address) in ips)
+
+
+def needs_new_authority(ca_text: str | None, names: list[str], address: str | None) -> bool:
+    """Would these names and address make a new authority (each phone installs it again)?
+    Not when there is none yet."""
+    if not ca_text:
+        return False
+    return not covers(x509.load_pem_x509_certificate(ca_text.encode()), names, address)
+
+
 def ensure(
     load: Callable[[str], str | None],
     save: Callable[[str, str], None],
@@ -177,12 +193,8 @@ def ensure(
     address = address or None
     ca_text, ca_key_text = load(CA_CERT), load(CA_KEY)
     ca = x509.load_pem_x509_certificate(ca_text.encode()) if ca_text and ca_key_text else None
-    if ca is not None:
-        allowed = _constraints(ca)
-        dns = {n.value for n in allowed if isinstance(n, x509.DNSName)}
-        ips = {n.value for n in allowed if isinstance(n, x509.IPAddress)}
-        if not set(names) <= dns or (address and _network(address) not in ips) or ca.not_valid_after_utc - now < RENEW_BEFORE:
-            ca = None
+    if ca is not None and (not covers(ca, names, address) or ca.not_valid_after_utc - now < RENEW_BEFORE):
+        ca = None
     if ca is None:
         ca, ca_key = make_ca(names, address, now)
         save(CA_CERT, _pem(ca).decode())

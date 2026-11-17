@@ -19,7 +19,7 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    CaseStatus, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction, TxType,
+    PHONE_LOG, CaseStatus, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction, TxType,
 )
 
 # ------------------------------------------------------------ main window
@@ -698,6 +698,7 @@ ADMIN_SECTIONS = {
     "golive": ("Go-live date", "When the app started"),
     "numbers": ("Item numbers", "Yearly letters, next number"),
     "password": ("Password", "Change it"),
+    "phones": ("Boss's phones", "Approve on the phone"),
     "backup": ("Backup", "Save or restore records"),
     "large": ("Large amounts", "Night entry asks"),
     "shop": ("Shop name", "Shown in About"),
@@ -847,6 +848,159 @@ FORGOTTEN_PASSWORD = (
     "Forgotten password: on the shop PC, run scripts/reset_password.py from the "
     "project folder (see the README)."
 )
+
+# ------------------------------------------------------------ the boss's phones (spec 6.12)
+
+PHONES_TITLE = "Boss's phones"
+PHONES_HINT = (
+    "The boss approves on his phone, so staff never see the password typed. "
+    "Until a phone is added, the password is typed on the PC, as now."
+)
+PHONES_EMPTY = "No phone yet. The password is typed on the PC, as now."
+PHONE_PASSKEY = "Fingerprint or face"
+PHONE_PASSWORD_ONLY = "Password only"
+PHONE_ELSEWHERE = "Add it again"
+REMOVE_PHONE = "Remove"
+ADD_PHONE = "Add a phone"
+ADD_PHONE_HINT = (
+    "Install the shop certificate on the phone first (below). "
+    "Then the boss's OK, and scan the QR code with the phone's camera."
+)
+ADD_PHONE_FIRST = "The boss password, once. After this phone, the boss approves on his phone."
+SHOW_ADD_QR = "Show the QR code"
+ADD_PHONE_QR = "Scan this with the phone. It opens in Chrome; give the phone a name there."
+ADD_PHONE_EXPIRES = "Works once, for 5 minutes."
+HIDE_QR = "Hide the QR code"
+ACTION_ADD_PHONE = "Add a phone"
+ACTION_REMOVE_PHONE = "Remove the phone {name}"
+PHONE_ADDED_RESULT = "Added: {name}. On the phone, Chrome menu ⋮ → Add to Home screen."
+PHONE_REMOVED_RESULT = "Removed: {name}. It opens nothing any more."
+
+
+def phone_detail(added: str, last_used: str | None, origin: str | None) -> str:
+    """Added 17 Nov 2026 · last used 18 Nov 2026 · 9:15 AM · at https://pawnshop.lan:8443"""
+    used = f"last used {log_time(last_used)}" if last_used else "not used yet"
+    where = f" · at {origin}" if origin else ""
+    return f"Added {calc.format_date(datetime.fromisoformat(added).date())} · {used}{where}"
+
+
+PHONE_PAGE_TITLE = "Phone page"
+PHONE_PAGE_HINT = "Where the phones open the boss's page, on the shop Wi-Fi. Set these after the phone test at the shop."
+PHONE_NAME_FIELD = "Name (for fingerprint or face)"
+PHONE_NAME_HINT = "Passkeys need a name, like pawnshop.lan; the router gives it to this laptop."
+CHECK_NAME = "Check"
+CHECKING_NAME = "Checking {name}…"
+CHECK_NOT_FOUND = "{name} is not found on this network. Give this laptop that name on the router, or try another one."
+CHECK_ELSEWHERE = "{name} leads to {found}, which is not this laptop ({mine})."
+CHECK_NO_ANSWER = (
+    "{name} leads to this laptop ({ip}), but the phone page did not answer ({error}). "
+    "Allow the app through the Windows firewall for private networks."
+)
+CHECK_OK = "{name} leads to this laptop ({ip}), and the phone page answers there. Now open {url} on the phone."
+PHONE_ADDRESS_FIELD = "This laptop's fixed address"
+PHONE_ADDRESS_HINT = (
+    "Set the router to always give this laptop this address. The page works there too, "
+    "with the password only (passkeys need a name)."
+)
+USE_THIS_ADDRESS = "Use {ip}"
+ADDRESS_NOT_HERE = "This laptop is not at {address} now (it is at {mine})."
+ADDRESS_NO_NETWORK = "This laptop is on no network now."
+PHONE_PORT_FIELD = "Port"
+PORT_NOT_NUMBER = "Type a port from 1024 to 65535, e.g. 8443."
+USE_ADDRESS_SWITCH = "QR codes open the address (password only)"
+USE_ADDRESS_HINT = "If no name works at the shop: phones are added at the address and approve with the password."
+DISCOVERABLE_SWITCH = "Ask for a discoverable passkey"
+DISCOVERABLE_HINT = "Only if adding a phone fails without it (the phone test shows)."
+SAVE_PHONE_PAGE = "Save"
+PHONE_PAGE_SAVED = "Saved."
+PHONE_PAGE_NEW_CA = "Saved. A new shop certificate was made: install it on each phone again."
+NEW_NAME_QUESTION = "Change the name to {name}?"
+NEW_NAME_DETAIL = "Fingerprint and face belong to a name: each phone added at {old} must be added again."
+NEW_CA_QUESTION = "Save, with a new shop certificate?"
+NEW_CA_DETAIL = "It is new to the shop certificate: each phone must install the new one."
+YES_SAVE = "Yes, save"
+PAGE_RUNNING = "The phone page is running: {origins}"
+PAGE_NOT_RUNNING = "The phone page starts with the first phone."
+PAGE_FAILED = "The phone page could not start ({error}). The password still works on the PC."
+
+CERT_TITLE = "Shop certificate"
+CERT_HINT = (
+    "Each phone installs it once, so it trusts this laptop's page. "
+    "It can only vouch for the shop's own names and this laptop's address."
+)
+SHOW_CERT_QR = "Show its QR code"
+HIDE_CERT_QR = "Hide it"
+CERT_QR_TEXT = (
+    "Scan with the phone's camera and download it. Then install it: Settings → search "
+    "“CA certificate”. The download works only while this shows."
+)
+CERT_OPENS = "Or type {url} in Chrome."
+CERT_FINGERPRINT = "Fingerprint (the phone shows the same): {fingerprint}"
+CERT_FAILED = "The download could not start ({error})."
+
+USE_YOUR_PHONE = "Use your phone"
+BOSS_CHECK_HINT = "Open the shop page on the boss's phone (its icon), or scan this, and approve."
+BOSS_CHECK_REFUSED = "Refused on {phone}."
+BOSS_CHECK_EXPIRED = "No answer in 60 seconds."
+BOSS_CHECK_CANCELLED = "Asked somewhere else instead."
+ASK_AGAIN = "Ask again"
+PASSWORD_INSTEAD = "Type the password here instead"
+PASSWORD_INSTEAD_OK = "OK"
+BOSS_CHECK_PAGE_DOWN = "The phone page is not running ({error}). Type the password here instead."
+
+
+def countdown(seconds: int) -> str:
+    """0:54"""
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def password_changed_on_phone(phone: str) -> str:
+    return f"Changed on the boss's phone ({phone})"
+
+
+PHONE_LOG_WHAT = {
+    "approved": "Boss's OK", "refused": "Boss's OK", "expired": "Boss's OK", "cancelled": "Boss's OK",
+    "check_failed": "Boss's OK", "wrong_password": "Wrong password", "waiting": "Wrong password",
+    "added": "Boss's phones", "removed": "Boss's phones", "add_failed": "Boss's phones",
+    "name": "Phone page", "address": "Phone page", "options": "Phone page",
+}
+
+
+def _where(where: str) -> str:
+    return "the PC" if where == "PC" else where.replace("phone ", "the phone ", 1) if where else "–"
+
+
+def phone_log_text(event: str | None, details: str | None) -> str:
+    """A phone sign-in row of the change log, as people read it."""
+    try:
+        d = json.loads(details or "{}")
+    except ValueError:
+        d = {}
+    action, phone = d.get("action", ""), d.get("phone", "")
+    if event == "approved":
+        how = d.get("how", "")
+        if how == "password on the PC":
+            return f"{action}: the password typed on the PC"
+        way = "with the password" if how == "password on the phone" else "(fingerprint, face or screen lock)"
+        return f"{action}: approved on {phone} {way}"
+    texts = {
+        "refused": f"{action}: refused on {phone}",
+        "expired": f"{action}: no answer in 60 seconds",
+        "cancelled": f"{action}: cancelled",
+        "check_failed": f"{action}: the passkey check failed on {phone}",
+        "wrong_password": f"Wrong password on {_where(d.get('where', ''))}" + (f" ({d['action']})" if action else ""),
+        "waiting": f"5 wrong passwords: wait {d.get('seconds', 60)} s ({_where(d.get('where', ''))})",
+        "added": f"Added {phone} ({PHONE_PASSKEY.lower() if d.get('passkey') else PHONE_PASSWORD_ONLY.lower()})",
+        "add_failed": f"A phone was not added: {d.get('reason', '')}",
+        "removed": f"Removed {phone}",
+        "name": f"Name {d.get('old') or '–'} → {d.get('new') or '–'}" + (" (new shop certificate)" if d.get("new_certificate") else ""),
+        "address": f"Laptop's address {d.get('old') or '–'} → {d.get('new') or '–'}",
+        "options": (
+            f"Port {d.get('port')} · QR codes open the {'address' if d.get('use_address') else 'name'}"
+            f" · discoverable passkey {ON if d.get('discoverable') else OFF}"
+        ),
+    }
+    return texts.get(event, f"{event}: {details}")
 
 BACKUP_TITLE = "Backup"
 BACKUP_HINT = "All the shop's records are in one file. Back up to a USB drive regularly."
@@ -1011,6 +1165,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return past_year_text(old)
     if what == "add_money_cancelled":
         return f"{name}: {add_cancel_text(old, new)}"
+    if what == PHONE_LOG:
+        return f"{PHONE_LOG_WHAT.get(old, name)}: {phone_log_text(old, new)}"
     return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
 
 

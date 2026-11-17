@@ -480,6 +480,8 @@ Migration 6 starts it with 2024 Z, 2025 B and 2026 W. A number already on a loan
 
 `rate_low` (3), `rate_high` (2.5), `rate_threshold` (2000000), `password_hash`, `password_salt`, `backup_folder`, `partial_resets_forfeit` (1), `schema_version`, `go_live_date`, `shop_name` (About's "Licensed to" and the empty Customer screen, set in Admin), `boss_screen_on` and `customer_screen_on` (which screen shows them), `customer_screen_open` (1 while it is open), `app_size` (`fit`, `100`, `90` or `80`; fit when not set, 6.11), `large_amount` (Night entry's check, 20000000 when not set), and the authorship record `author` ("Thant Thu Aung (Teddy)") and `created_year` (2026), which nothing in the app can change. The four screen settings are about this computer: they are not in the change log, and a restore keeps them.
 
+The boss's phones (6.12, 17 Nov 2026) are kept here too, so every backup carries them: `phone_settings` (JSON: the name, the names the certificate carries, the laptop's fixed address, the port, and the two choices), `phones` (JSON: each phone's name, when it was added and last used, where it was added, a hash of its token, and its passkey's id, public key and count), and the shop certificate authority and the laptop's certificate with their keys (`phone_ca`, `phone_ca_key`, `phone_laptop`, `phone_laptop_key`, PEM). Admin's plain settings can't change them. What happens is in the change log as `what = phone` rows (old_value: approved, refused, expired, cancelled, check_failed, wrong_password, waiting, added, add_failed, removed, name, address, options; new_value: its details as JSON; loan_id: the loan a request was about).
+
 **Indexes for History's table (migration 5):** each column the table sorts by has an index in exactly its sort order: the column, then the status (loans) or type (payments) and the date, which also break ties, so a page is read straight from an index and a date or status filter is tested in the index. The date indexes hold the status or type, and the name index the codes, status, date (and a payment's loan), so the counts and the search read one index alone. Migration 6 adds the item type: `(item_type, status, date)` and `(date, status, item_type, name, code)` indexes (the same for payments, with the snapshot's type and the loan), and the name indexes hold the type too. The counts and a search read one index alone: the dates' with dates, the names' for a search without dates, or else the item type's. Migration 7 adds a partial index for the Special rate filter: the date, status, item type, name, code and the flag, holding only the special loans, so its count and search read just those. Migration 8 adds the item codes' sort order (6.8) as an index on an expression: the pawn year and number, or the code itself if it is not in the new form, then the status or type and the date. The plain code indexes stay, for finding a code.
 
 Wrap every money action in a single database transaction. For example, a renewal updates the loan, inserts the transaction and inserts the write job all together, or not at all.
@@ -494,6 +496,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 - Store it hashed (`hashlib.pbkdf2_hmac` with a random salt), never in plain text.
 - A tab locks again when the user leaves it or presses **Lock**.
 - The password can be changed in Admin. Log the change, but never the password itself.
+- **Once the boss has added a phone** (6.12), every place that asks for the password asks his phone instead ("Use your phone"), so staff never see it typed. The password on the PC stays behind "Type the password here instead". Until a phone is added, nothing changes.
 
 ### 6.2 Counter (main screen)
 
@@ -664,6 +667,7 @@ A left menu with these sections:
   - Both are logged in the change log.
 - **Rates:** the two rates and the threshold, plus a note: "New rates apply to new loans only." Shows the rounding rule as text. Logs changes.
 - **Password:** change it.
+- **Boss's phones** (6.12): the phones, Add a phone, Remove, the shop certificate's QR code, and the phone page's settings (the name with Check, the laptop's fixed address, the port, "QR codes open the address", "Ask for a discoverable passkey").
 - **Large amounts:** the amount above which Night entry asks before adding a line (6.4). 20,000,000 Ks at first. Logged.
 - **Shop name:** the shop this copy is licensed to, shown in About and on the empty Customer screen (6.10). Logged.
 - **Screens:** which screen shows the Boss screen and which shows the Customer screen (6.10). The choices are "A normal window" and each screen other than the main one, which stays with the Counter. Picking the screen the other window is on swaps them. An open window moves at once. This computer remembers it (not in the change log; a restore keeps it).
@@ -747,6 +751,45 @@ Added 14 Nov 2026. The shop laptop is 13 inch, 1920 × 1080 at 150% scale, so Wi
 - **How:** Qt reads its scale factors when the app object is made. The app makes it, reads the choice and measures the main screen, and makes it again with the new factor only when the size changes. When the main screen's own factor allows it (above 1, as at 150%), only that screen's factor changes (`QT_SCREEN_SCALE_FACTORS`). Otherwise (90% or 80% on a screen at 100%, or the Mac), the whole app is scaled (`QT_SCALE_FACTOR`) and every other screen gets the opposite factor, so it keeps its size. If either variable is already set on the computer, the app leaves the size to it.
 - **Tested** at 1280 × 720 (1920 × 1080 at 150%) and at 1366 × 768 at 100%: nothing is cut off on any tab, and the Counter's search, customer cards, Total to collect and Collect fit without scrolling. A test opens every tab and its main states and fails on anything cut off: outside its window, clipped where no scrolling reaches it, or text that doesn't fit its button, label or box.
 - **Notices** (the coloured boxes with an icon, a bold line and a line under it) grow to fit their text, with the two lines one under the other. A test shows every notice in the app in its own place, with its longest text (a long export path, the unreadable Night entry file), at 1366 × 768 and on the laptop at 93%, and fails on any that is cut off or drawn over itself (14 Nov 2026). History's Table keeps at least two rows when a notice is above it.
+
+### 6.12 The boss's phones
+
+Added 17 Nov 2026 (the plan, the phone tests and the risks are in `PHONE_SIGNIN_PLAN.md`). Staff must never see the boss password being typed. **Until a phone is added, nothing changes:** the password is typed on the PC, as before (6.1).
+
+**"Use your phone"** — once a phone is added, wherever a boss-only action needs the password the PC shows instead: what is asking ("Open Admin", "Allow a payment past the 1-year date · W-12 · U Mya"), a 60-second countdown, a QR code to the request, **Cancel**, and the link **Type the password here instead**. Nothing to type on the PC.
+- **Where:** opening Night entry, Admin and History (the tab then stays open until it is left or Lock is pressed, as now); Night entry's Change date; Reports' eye and Export; the Counter's Special rate switch, the boss's OK for a payment past the 1-year date, and Cancel on an Add money card; Lost receipts' Redeem without receipt and Close as not found; Admin's Add a phone (after the first) and Remove. The password is changed on the phone page; Admin's form is behind the link.
+- **On the phone:** the phone does not light up by itself (a web page can't, without the internet). The boss taps the shop icon on his home screen, or scans the QR code on the PC. The waiting request is there, with **Approve** (his fingerprint, face or screen lock), **Use password** and **Refuse**. An open page shows new requests by itself.
+- **How it ends:** approved, and the action goes ahead (once only); or "Refused on Samsung A54.", "No answer in 60 seconds." or "Asked somewhere else instead.", each with **Ask again**. Leaving the place (another tab, Lock) cancels it.
+- **Type the password here instead** always works: the phone page not running, no phone at hand, the 60 seconds over (it asks again by itself). Every use is logged, and every wrong try. Five wrong passwords in a row, then a 1-minute wait, counted together with the phone page.
+
+**The rules**
+- A request is single-use, lasts 60 seconds, and unlocks only its one action.
+- Approving needs **both** a registered phone's own token **and** that phone's own passkey, with user verification (fingerprint, face or screen lock), for that one request's challenge. Passkeys may sync between the boss's phones through Google; the token decides which phone it is. Or the password, on the phone page or on the PC.
+- Only registered phones see anything: anyone else who scans the QR sees "This phone is not added". Removing a phone ends its token at once.
+
+**The phone page** — HTTPS on the shop Wi-Fi, no internet, served by the app while it is open: always once a phone is added, and while Admin adds a phone or checks a name. Port 8443 (a setting).
+- At the shop's **name** (e.g. pawnshop.lan): passkeys and the password. At the laptop's **fixed address** (e.g. 192.168.1.50): the password only, because passkeys need a name.
+- A phone's token is an HttpOnly, Secure cookie, kept by the browser for the name or address where the phone was added. Every POST must come from the page itself (its Origin).
+- **Change the boss password** is on the page: the current one, then the new one twice, with the app's own rules (6.1).
+
+**The shop certificate** — the app makes a small certificate authority and the laptop's certificate. Each phone installs the authority once.
+- It may only vouch for the shop's own names (pawnshop.lan, pawnshop.home, pawnshop.local, the laptop's own `.local` name, and any name chosen in Admin) and the laptop's fixed address (X.509 name constraints). Even if its key were copied, it could not fake any other website on the boss's phone.
+- The laptop's certificate carries all of them, starts 3 days back (the clocks may differ), lasts 397 days, and is made again 30 days before it ends or when what it must carry changes. The phones don't notice.
+- A name or address the authority does not cover makes a new authority, and each phone must install it again (Admin asks first while there are phones). So the name and the address are set before the phones install it.
+- The download (plain HTTP, port 8080) runs only while Admin shows its QR code.
+
+**Admin → Boss's phones**
+- Whether the phone page is running, at which addresses (or why it could not start: "The password still works on the PC").
+- The phones: name, a chip (Fingerprint or face / Password only, and "Add it again" for one added at a name no longer used), when it was added and last used, and where. **Remove**, with the boss's OK.
+- **Add a phone:** the first with the boss password once on the PC; after that with his OK on a phone. Then a QR code that works once, for 5 minutes. The phone opens it in Chrome, gets a name, and makes its passkey (at the address: no passkey). The QR goes when the phone is added, when hidden, after 5 minutes, or when the section is left.
+- **Shop certificate:** its QR code (the plain-HTTP download at the laptop's address), the address to type, and its SHA-256 fingerprint to compare on the phone.
+- **Phone page:** the name, with **Check** (does the name lead to this laptop, here, and does the page answer there with the shop's certificate?), the laptop's fixed address (with "Use 192.168.1.50", this laptop's address now, and a warning when it is not at the one typed), the port, **QR codes open the address (password only)** for a shop where no name works, and **Ask for a discoverable passkey**, if adding a phone fails without one. Whatever the phone test finds is a setting here, not new code. A new name means each phone is added again (passkeys belong to a name): asked first while there are phones.
+
+**Backups and restore:** everything is in the database (section 5), so every backup carries it. A restore keeps this computer's phones if it has any, so a phone removed since the backup stays removed. A laptop with none (a new laptop) takes the backup's phones, certificate and settings, so the phones keep working.
+
+**The change log:** every request's end (approved, by which phone and how; refused; expired; cancelled; the app closing cancels what still waits), each failed passkey check, every wrong password and wait, each phone added or removed, and each change of the phone page's settings. Asking alone is not a row. A request about a loan is in that loan's History too. A password changed on the phone is logged as a password change, "Changed on the boss's phone (Samsung A54)".
+
+**Windows:** the app must be allowed through the firewall on private networks, and the shop Wi-Fi must be a private network. The router, laptop and phone steps are in `WINDOWS_CHECKLIST.md`.
 
 ## 7. Design
 
@@ -832,3 +875,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 23. Changed (16 Nov 2026): Reports' payments table shows for everyone, with dots for each payment's interest, rounding and loan paid until the boss shows them (6.5).
 24. Changed (16 Nov 2026): Lost receipts opens on "Find a loan without the receipt", with a What item is it? box and every match; a case is started only when the shop wants to follow the customer, can be edited, and is redeemed with "Proof checked on paper" ticked: the shop checks the proof on paper, and the Proof section is gone (cases from before keep theirs, read-only) (3.10, 6.7, schema 10). The Counter waits for the boss's password before taking money for an item past its 1-year date, and the database refuses such a payment without that OK (6.2, schema 11, 17 Nov 2026).
 25. New (17 Nov 2026): Add money on the same item, with the interest now or later; the boss writes the new line and gives the money, and can cancel it with the password until then; a cancelled one's receipt number is never given again that day (3.14, 6.2, 6.3, schema 12 and 13). Reports show the money given out and the Net cash (6.5). A copy of the records is saved before any upgrade (8).
+26. New (17 Nov 2026): the boss approves on his phone, so staff never see the password typed; the password on the PC stays behind "Type the password here instead". Nothing changes until a phone is added (6.12, 6.1, Admin → Boss's phones). The name the phones open, the laptop's fixed address and the discoverable-passkey choice are settings, so the shop's phone test needs no new code.

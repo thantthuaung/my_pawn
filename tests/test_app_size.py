@@ -20,6 +20,7 @@ from pawnshop.repo import APP_SIZE, KEPT_ON_RESTORE, InvalidInput, Repo
 from pawnshop.ui import app_size
 from pawnshop.ui.app_size import MIN_HEIGHT, MIN_WIDTH, fit_percent, percent_for, qt_environment, saved_choice
 from test_night_entry import type_large
+from test_phones_app import add_phone
 from test_reports import mockup_day
 
 # ------------------------------------------------------------ how large
@@ -243,6 +244,26 @@ def every_tab(shop):
     for key in admin.sections:
         admin.show_section(key)
         check(f"Admin, {key}")
+    admin.show_section("phones")  # Boss's phones, busy (spec 6.12)
+    phones = admin.phones
+    phones.cert_button.click()
+    check("Admin, phones, the certificate's QR")
+    phones.hide_certificate()
+    phones.add_button.click()
+    phones.first_password.setText(PASSWORD)
+    phones.first_button.click()
+    check("Admin, phones, a new phone's QR")
+    phones.stop_adding()
+    add_phone(shop.phones, "Samsung Galaxy A54 5G")
+    phones.refresh()
+    phones.phone_rows[0].remove_button.click()
+    check("Admin, phones, use your phone")
+    phones.boss_check.instead_button.click()
+    phones.boss_check.password_input.setText("wrong")
+    phones.boss_check.ok_button.click()
+    check("Admin, phones, the password here instead")
+    phones.boss_check.cancel()
+    shop.phones.signin.remove_phone(shop.phones.signin.phones[0].id)  # the other tabs as before
     history = shop.open_tab(4)
     check("History, diary")
     history.show_table(True)
@@ -280,7 +301,7 @@ def test_nothing_is_cut_off_on_any_tab(shop, size):
     shop.window.resize(*size)
     shop.settle()
     found = every_tab(shop)
-    assert len(found) == 37  # every state was looked at
+    assert len(found) == 42  # every state was looked at
     assert {state: problems for state, problems in found.items() if problems} == {}
 
 
