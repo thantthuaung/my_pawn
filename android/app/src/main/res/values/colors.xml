@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shop app's colours (pawnshop/ui/theme.qss): its navy, the Boss screen's amber. -->
+<resources>
+    <color name="navy">#16233F</color>
+    <color name="amber">#F5B759</color>
+    <color name="page">#F3F4F6</color>
+    <color name="card">#FFFFFF</color>
+    <color name="text">#1F2937</color>
+    <color name="secondary">#566070</color>
+    <color name="on_navy">#C7CFDC</color>
+    <color name="good">#0B6B3A</color>
+    <color name="bad">#B42318</color>
+</resources>

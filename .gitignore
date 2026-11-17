@@ -29,3 +29,15 @@ dist/
 
 # Screenshots made while developing
 screenshots/
+
+# The boss's phone app (android/): what Gradle and Kotlin keep by themselves, and the
+# built app (dist/, above). Signing keys never go in the project (PHONE_APP_PLAN.md).
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.p12
+*.jks
+*.keystore

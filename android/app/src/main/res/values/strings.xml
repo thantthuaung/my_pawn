@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every word the app shows is here, so it can be put in Burmese later (as strings.py). -->
+<resources>
+    <string name="app_name">Boss OK</string>
+
+    <!-- Stage B0: the test screen -->
+    <string name="b0_subtitle">Test app, stage B0. It does nothing yet: it shows that it installs, updates and opens on this phone.</string>
+    <string name="b0_version">Version</string>
+    <string name="b0_first_install">%1$s (first install)</string>
+    <string name="b0_updated_from">%1$s (updated from %2$s, kept its data)</string>
+    <string name="b0_first_opened">First opened</string>
+    <string name="b0_phone">Phone</string>
+    <string name="b0_android">Android</string>
+    <string name="b0_android_value">%1$s (API %2$d)</string>
+    <string name="b0_fingerprint">Fingerprint for the app</string>
+    <string name="b0_fingerprint_ready">Ready</string>
+    <string name="b0_fingerprint_none">No fingerprint set up yet: Settings → Security and privacy → Biometrics → Fingerprints</string>
+    <string name="b0_fingerprint_no_sensor">No strong fingerprint sensor: the phone\'s PIN will be used instead</string>
+    <string name="b0_fingerprint_update">Needs a security update first: Settings → Software update</string>
+    <string name="b0_screen_lock">Screen lock</string>
+    <string name="b0_screen_lock_set">Set</string>
+    <string name="b0_screen_lock_none">Not set: the app will need one (Settings → Lock screen and AOD → Screen lock type)</string>
+    <string name="b0_secure_chip">Secure chip for the app\'s key</string>
+    <string name="b0_strongbox">Yes (StrongBox)</string>
+    <string name="b0_no_strongbox">The phone\'s secure area (no separate chip)</string>
+    <string name="b0_signed_by">Signed by (SHA-256)</string>
+    <string name="b0_unknown">Not known</string>
+</resources>

@@ -26,13 +26,16 @@ guard.install(paths.real_data_folder())
 
 PROJECT = Path(__file__).resolve().parent.parent
 TOOLS_FOLDERS = {".git", "venv", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
+# The phone app's build (thousands of files): Gradle's, not the tests'.
+TOOLS_PATHS = {str(PROJECT / "android" / name) for name in (".gradle", ".kotlin", "build", "app/build")}
 
 
 def files_under(folder: Path) -> set[str]:
     """Every file under `folder`, but for what tools and the Mac keep there by themselves."""
     found = set()
     for here, folders, names in os.walk(folder):
-        folders[:] = [name for name in folders if name not in TOOLS_FOLDERS]
+        folders[:] = [name for name in folders
+                      if name not in TOOLS_FOLDERS and os.path.join(here, name) not in TOOLS_PATHS]
         found.update(os.path.join(here, name) for name in names if name != ".DS_Store")
     return found
 

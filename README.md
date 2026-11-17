@@ -868,6 +868,55 @@ laptop with none takes the backup's, and the phones keep working.
 `venv/bin/python -m phone_signin_test` on the Mac, `venv\Scripts\python -m
 phone_signin_test` on Windows. The steps are in the plan.
 
+### The boss's phone app, "Boss OK" (being built)
+
+The boss will approve in our own Android app instead of the web page: no certificate
+in the phone's settings, no shop name on the router (**PHONE_APP_PLAN.md**, stages
+B0–B5). Until it passes the shop test, the web page above stays. Stage B0 is a test app
+that only shows it installs, updates and opens. It needs Android 11 or newer.
+
+**Building it (Mac).** The code is in `android/` (Kotlin). It needs the Android SDK in
+`~/Library/Android/sdk` and Java 17 (`brew install openjdk@17`); no Android Studio.
+
+    venv/bin/python scripts/build_boss_app.py
+
+It runs the app's own tests, builds it, checks it is signed with Boss OK's key, and
+puts it in `dist/boss-ok-<version>.apk`.
+
+**Putting it on a phone.** First turn on the phone's Developer options (Samsung:
+Settings → About phone → Software information → tap **Build number** 7 times →
+your PIN). If USB debugging is greyed out on a Samsung, turn off Settings → Security
+and privacy → **Auto Blocker** while installing.
+
+- **By USB cable:** Settings → Developer options → **USB debugging** on. Plug the phone
+  in, then run `venv/bin/python scripts/install_boss_app.py`. On the phone: "Allow
+  USB debugging?" → tick **Always allow from this computer** → **Allow**.
+- **By Wi-Fi (no cable):** the phone on the same Wi-Fi. Settings → Developer options →
+  **Wireless debugging** on → Allow. Tap the words **Wireless debugging** → **Pair
+  device with pairing code**. Run `venv/bin/python scripts/install_boss_app.py
+  --wireless` and type the address and code the phone shows.
+- If Google Play Protect asks, choose **Install anyway** (or "Don't send").
+- Installing a newer version over it keeps the app's data. Afterwards, turn USB
+  debugging and Wireless debugging off again (the app stays).
+
+**The signing key.** Android only installs an update signed by the same key as the
+app already on the phone, so the key is kept carefully and never in the project:
+
+- **The key:** `~/PawnShopKeys/boss-ok-signing-key.p12` on the Mac, with `README.txt`
+  beside it (its SHA-256, to check a copy).
+- **Its password:** made by the computer, in the Mac's **Keychain** as
+  `boss-ok-signing-key` (Keychain Access → search "boss-ok" → double-click → **Show
+  password**). The build reads it from there.
+- **Second copies:** the key file on a USB stick and in Google Drive (it is useless
+  without the password). The password on paper at home, **not** with the USB stick
+  and not in the same Google account as the Drive copy.
+- **On a new Mac:** copy the key into `~/PawnShopKeys/`, then put the password back
+  in the Keychain: `security add-generic-password -a pawnshop -s boss-ok-signing-key -w`
+  (it asks for the password).
+- **If both were lost:** each phone uninstalls Boss OK, installs one signed by a new
+  key (`scripts/build_boss_app.py --new-key`), and is added again in Admin. No records
+  are lost.
+
 ## Fonts
 
 The app uses the Inter font, bundled in `pawnshop/ui/fonts/` with its licence

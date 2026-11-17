@@ -76,6 +76,10 @@ def test_every_source_file_starts_with_the_copyright():
         assert path.read_text(encoding="utf-8").splitlines()[:2] == [f"# {line}" for line in HEADER], path
     theme = (ROOT / "pawnshop" / "ui" / "theme.qss").read_text(encoding="utf-8")
     assert theme.startswith(f"/* {HEADER[0]}\n   {HEADER[1]} */")
+    kotlin = list(ROOT.joinpath("android", "app", "src").rglob("*.kt"))  # the boss's phone app
+    assert kotlin
+    for path in kotlin:
+        assert path.read_text(encoding="utf-8").splitlines()[:2] == [f"// {line}" for line in HEADER], path
 
 
 def test_the_licence_is_proprietary():

@@ -31,6 +31,15 @@ def test_it_leaves_out_what_tools_keep_there_by_themselves(tmp_path):
     assert files_under(tmp_path) == set()
 
 
+def test_it_leaves_out_the_phone_apps_build():
+    """Gradle's thousands of files (android/.gradle, android/app/build) are the build's, not the tests'."""
+    watched = files_under(PROJECT / "android")
+    for name in (".gradle", ".kotlin", "build", "app/build"):
+        folder = str(PROJECT / "android" / name) + os.sep
+        assert not any(path.startswith(folder) for path in watched), name
+    assert str(PROJECT / "android" / "app" / "build.gradle.kts") in watched  # its own files are watched
+
+
 def run_tests_in_a_copy(tmp_path, test_source):
     """A small project of its own with the real conftest.py: its folder is what is watched."""
     project = tmp_path / "project"

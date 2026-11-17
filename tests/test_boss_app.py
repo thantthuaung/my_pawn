@@ -1,0 +1,141 @@
+# Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+# Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
+"""The boss's phone app, stage B0 (PHONE_APP_PLAN.md): the install script reads adb's
+answers and says what went wrong in plain words; the SDK, adb and the newest app are
+found; and the app's project keeps its rules: exact versions, Gradle's download checked,
+the package name never changing, and never a signing key or its password in the project.
+(The app's own Kotlin tests run when scripts/build_boss_app.py builds it.)"""
+import os
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+PROJECT = Path(__file__).resolve().parent.parent
+ANDROID = PROJECT / "android"
+sys.path.insert(0, str(PROJECT / "scripts"))
+import boss_app  # noqa: E402
+
+
+# ============================================================== installing
+
+
+def test_adb_devices_are_read_with_their_state_and_model():
+    text = """List of devices attached
+R5CT123ABC             device usb:1-1 product:dm3qxxx model:SM_S918B device:dm3q transport_id:1
+192.168.1.23:41234     unauthorized transport_id:2
+emulator-5554          offline transport_id:3
+
+"""
+    devices = boss_app.parse_devices(text)
+    assert devices == [
+        boss_app.Device("R5CT123ABC", "device", "SM S918B"),
+        boss_app.Device("192.168.1.23:41234", "unauthorized", ""),
+        boss_app.Device("emulator-5554", "offline", ""),
+    ]
+    assert [device.wireless for device in devices] == [False, True, False]
+    assert boss_app.parse_devices("* daemon started successfully\nList of devices attached\n\n") == []
+
+
+def test_the_wireless_address_is_the_paired_phones():
+    text = """List of discovered mdns services
+adb-R5CT123ABC-xYz12\t_adb-tls-pairing._tcp\t192.168.1.23:37145
+adb-R5CT123ABC-xYz12\t_adb-tls-connect._tcp\t192.168.1.23:41234
+adb-OTHER-abc\t_adb-tls-connect._tcp\t192.168.1.40:39999
+"""
+    assert boss_app.parse_mdns(text, "192.168.1.23") == "192.168.1.23:41234"  # not the pairing one
+    assert boss_app.parse_mdns(text, "192.168.1.99") is None
+
+
+@pytest.mark.parametrize("typed, address", [
+    ("192.168.1.23:37145", "192.168.1.23:37145"),
+    (" 10.0.0.5:5555 ", "10.0.0.5:5555"),
+    ("192.168.1.23", None),
+    ("192.168.1.300:5555", None),
+    ("192.168.1.23:70000", None),
+    ("pawnshop.lan:8443", None),
+])
+def test_an_address_typed_from_the_phones_screen_is_checked(typed, address):
+    assert boss_app.check_address(typed) == address
+
+
+def test_the_newest_app_is_the_one_installed(tmp_path):
+    for name in ("boss-ok-0.0.9.apk", "boss-ok-0.0.10.apk", "boss-ok-0.0.2.apk", "notes.txt"):
+        (tmp_path / name).write_text("x")
+    assert boss_app.newest_apk(tmp_path) == tmp_path / "boss-ok-0.0.10.apk"  # 10 after 9, not as text
+    assert boss_app.newest_apk(tmp_path / "missing") is None
+
+
+def test_the_sdk_and_adb_are_found_where_android_puts_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(boss_app, "PROJECT", tmp_path / "project")
+    home = tmp_path / "home"
+    sdk = home / "Library" / "Android" / "sdk"
+    (sdk / "platform-tools").mkdir(parents=True)
+    (sdk / "platform-tools" / boss_app.ADB_EXE).write_text("")
+    assert boss_app.android_sdk({}, home) == sdk  # the Mac
+    assert boss_app.adb_path({}, home) == sdk / "platform-tools" / boss_app.ADB_EXE
+    other = tmp_path / "other"
+    other.mkdir()
+    assert boss_app.android_sdk({"ANDROID_HOME": str(other)}, home) == other  # ANDROID_HOME first
+    windows = tmp_path / "local" / "Android" / "Sdk"
+    windows.mkdir(parents=True)
+    assert boss_app.android_sdk({"LOCALAPPDATA": str(tmp_path / "local")}, tmp_path / "nobody") == windows
+    assert boss_app.android_sdk({}, tmp_path / "nobody") is None
+    bundled = tmp_path / "project" / "tools" / "platform-tools"  # the shop's zip: its own adb first
+    bundled.mkdir(parents=True)
+    (bundled / boss_app.ADB_EXE).write_text("")
+    assert boss_app.adb_path({}, home) == bundled / boss_app.ADB_EXE
+
+
+def test_a_failed_install_is_said_in_plain_words():
+    assert boss_app.install_problem("Performing Streamed Install\nSuccess") is None
+    assert "another key" in boss_app.install_problem(
+        "adb: failed to install boss-ok-0.0.2.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: "
+        "Existing package com.thantthuaung.pawnshop.boss signatures do not match newer version; ignoring!]")
+    assert "newer" in boss_app.install_problem("Failure [INSTALL_FAILED_VERSION_DOWNGRADE]")
+    assert "Install via USB" in boss_app.install_problem("Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled]")
+    assert boss_app.install_problem("") == "adb could not install it: no answer"
+
+
+# ============================================================== the app's project
+
+
+def project_files():
+    skip = {".git", "venv", ".venv", "__pycache__", ".pytest_cache"}
+    skip_paths = {str(ANDROID / name) for name in (".gradle", ".kotlin", "build", "app/build")}
+    for here, folders, names in os.walk(PROJECT):
+        folders[:] = [name for name in folders if name not in skip and os.path.join(here, name) not in skip_paths]
+        yield from (Path(here, name) for name in names)
+
+
+def test_the_signing_key_and_its_password_are_never_in_the_project():
+    keys = [path for path in project_files() if path.suffix.lower() in {".p12", ".jks", ".keystore", ".pfx"}]
+    assert keys == []
+    assert not boss_app.KEY_FILE.is_relative_to(PROJECT) and boss_app.KEY_FILE.parent == Path.home() / "PawnShopKeys"
+    ignored = (PROJECT / ".gitignore").read_text(encoding="utf-8").split()
+    assert {"*.p12", "*.jks", "*.keystore", "*.apk"} <= set(ignored)
+    gradle = (ANDROID / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    # The build gets the key's place and password from scripts/build_boss_app.py, never from a file.
+    assert 'System.getenv("BOSS_KEY_FILE")' in gradle and 'System.getenv("BOSS_KEY_PASSWORD")' in gradle
+    assert not re.search(r'(store|key)Password\s*=\s*"', gradle)
+    assert not (ANDROID / "keystore.properties").exists() and not (ANDROID / "local.properties").exists()
+
+
+def test_the_apps_project_pins_exact_versions_and_checks_gradles_download():
+    wrapper = (ANDROID / "gradle" / "wrapper" / "gradle-wrapper.properties").read_text(encoding="utf-8")
+    assert "distributions/gradle-9.8.2-bin.zip" in wrapper
+    assert re.search(r"^distributionSha256Sum=[0-9a-f]{64}$", wrapper, re.MULTILINE)
+    assert 'id("com.android.application") version "9.5.0"' in (ANDROID / "build.gradle.kts").read_text(encoding="utf-8")
+    for name in ("settings.gradle.kts", "build.gradle.kts", "app/build.gradle.kts"):
+        text = (ANDROID / name).read_text(encoding="utf-8")
+        for version in re.findall(r'"[\w.-]+:[\w.-]+:([^"]+)"', text) + re.findall(r'version "([^"]+)"', text):
+            assert re.fullmatch(r"\d+(\.\d+)+", version), f"{name}: {version} is not an exact version"
+
+
+def test_the_apps_package_name_never_changes():
+    """A phone takes another package name for another app: it would lose its setup."""
+    gradle = (ANDROID / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    assert 'namespace = "com.thantthuaung.pawnshop.boss"' in gradle
+    assert 'applicationId = "com.thantthuaung.pawnshop.boss"' in gradle
+    assert boss_app.PACKAGE == "com.thantthuaung.pawnshop.boss"
