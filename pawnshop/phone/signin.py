@@ -59,6 +59,10 @@ class NotAPhone(SigninError):
     """The browser has no token of a registered phone (or it was removed)."""
 
 
+class WrongPassword(SigninError):
+    """Not the boss password (logged; the 5th in a row raises Waiting instead)."""
+
+
 class Waiting(SigninError):
     """Too many wrong passwords: wait."""
 
@@ -309,7 +313,7 @@ class Signin:
             self.log("wrong password", where=where, action=action)
             if self.gate.left():  # that was the 5th wrong try in a row
                 raise Waiting(self.gate.left())
-            raise SigninError("That is not the password. Try again.")
+            raise WrongPassword("That is not the password. Try again.")
 
     def check_password(self, password: str, where: str, action: str = "") -> None:
         """The password typed for something that is not a phone request (e.g. Add a phone):
@@ -512,6 +516,15 @@ class Signin:
                 return False
             request.used = True
             return True
+
+    def asking(self) -> Request | None:
+        """What the PC is asking the boss now, if anything (the Boss screen shows it). One at
+        a time: a new request cancels the one before."""
+        with self.lock:
+            for request in [r for r in self.requests.values() if r.status == "waiting"]:
+                if self.status(request.id).status == "waiting":
+                    return request
+        return None
 
     def waiting(self, token: str | None) -> list[dict]:
         """What a registered phone sees: the requests still waiting."""

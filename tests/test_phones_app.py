@@ -11,6 +11,7 @@ from datetime import date
 
 import pytest
 from helpers import LAPTOP_ADDRESS, PASSWORD
+from PySide6.QtWidgets import QLabel
 from test_phone_signin import SoftPhone, call
 
 from pawnshop import history
@@ -387,6 +388,37 @@ def test_removing_a_phone_needs_the_boss_ok_and_ends_its_token_at_once(shop):
     assert [what for what, _ in phone_rows(shop.repo)][-2:] == ["approved", "removed"]
 
 
+def test_lost_phones_are_removed_with_the_password_typed_on_the_pc(shop):
+    """Every phone lost: Admin opens, and each phone is removed, behind "Type the password
+    here instead" (logged). Then the password is typed on the PC again, as before any phone."""
+    service = shop.phones
+    add_phone(service, "Samsung A54")
+    add_phone(service, "Redmi Note 13")
+    section = phones_section(shop)  # Admin opened with the password on the PC (helpers.Shop.open_tab)
+    for name in ("Samsung A54", "Redmi Note 13"):
+        section.phone_rows[0].remove_button.click()  # the list is in the order they were added
+        check = section.boss_check
+        assert check.isVisible() and check.what.text() == f"Remove the phone {name}"
+        check.instead_button.click()
+        assert check.password_row.isVisible()
+        check.password_input.setText(PASSWORD)
+        check.ok_button.click()
+        assert not check.isVisible() and section.result.text() == s.PHONE_REMOVED_RESULT.format(name=name)
+    assert not service.has_phones() and section.empty.isVisible()
+    assert phone_rows(shop.repo)[-4:] == [
+        ("approved", {"action": "Remove the phone Samsung A54", "how": "password on the PC"}),
+        ("removed", {"phone": "Samsung A54"}),
+        ("approved", {"action": "Remove the phone Redmi Note 13", "how": "password on the PC"}),
+        ("removed", {"phone": "Redmi Note 13"}),
+    ]
+    window = shop.window
+    window.lock()
+    window.tab_bar.setCurrentIndex(4)
+    shop.settle()
+    page = window.history_gate.lock_page
+    assert page.password_input.isVisible() and not page.phone_button.isVisible() and not page.boss_ok.panel.isVisible()
+
+
 def test_another_phone_needs_the_boss_ok_and_the_password_link_is_limited(shop):
     service = shop.phones
     add_phone(service)
@@ -457,7 +489,12 @@ def test_use_your_phone_counts_down_and_says_how_it_ended(shop, check):
     check.ask("Open History")
     assert check.isVisible() and check.title.text() == "Use your phone" and check.what.text() == "Open History"
     assert check.clock.text() == "1:00" and not check.again_button.isVisible()
-    assert check.qr.toolTip() == f"{signin.settings.qr_origin}/r/{check.request.id}"
+    # No QR code (the boss opens the shop page on his phone; QR codes are only in Admin):
+    # no picture bigger than the lock icon.
+    pictures = [w for w in check.findChildren(QLabel) if not w.pixmap().isNull()]
+    assert [w.pixmap().deviceIndependentSize().width() for w in pictures] == [20]
+    assert check.hint.text() == "Open the shop page on the boss's phone (its icon) and approve."
+    assert check.stop_button.text() == "Stop asking"
     shop.phone_clock.t += 15
     check.poll()
     assert check.clock.text() == "0:45"
@@ -477,7 +514,7 @@ def test_use_your_phone_counts_down_and_says_how_it_ended(shop, check):
     assert check.approvals == [1] and not check.isVisible()  # acted on once only
     assert not signin.use(request.id)
     check.ask("Open History")
-    check.cancel_button.click()
+    check.stop_button.click()
     check.ask("Open History")
     check.hide()  # left: the tab changed, or Lock
     assert [what for what, _ in phone_rows(shop.repo)][-5:] == ["refused", "expired", "approved", "cancelled", "cancelled"]

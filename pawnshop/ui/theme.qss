@@ -899,11 +899,6 @@ QPushButton#mainButton {
     font-size: 17px;
 }
 
-/* "Use your phone" on a receipt card: Cancel with "Type the password here instead" beside it */
-QPushButton[variant="tight"] {
-    padding: 2px 12px;
-}
-
 QPushButton[variant="compact"] {
     min-height: 28px; /* 34px */
     max-height: 28px;
@@ -1716,6 +1711,36 @@ QLabel[role="bossPill"] {
 QLabel[role="bossPill"][done="true"] {
     background: #7FD1A3;
     color: #0B2A1A;
+}
+
+/* "Waiting for your OK on your phone" (spec 6.12): above the receipts, while the PC asks */
+QFrame#bossAsk {
+    background: #16233F;
+    border: 4px solid #F5B759;
+    border-radius: 22px;
+}
+
+QLabel#bossAskIcon {
+    background: #F5B759;
+    border-radius: 16px;
+}
+
+QLabel[role="bossAskTitle"] {
+    color: #FFFFFF;
+    font-size: 34px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
+}
+
+QLabel[role="bossAskWhat"] {
+    color: #C7CFDC;
+    font-size: 24px;
+    font-weight: 500;
+}
+
+QLabel[role="bossAskClock"] {
+    color: #F5B759;
+    font-size: 40px;
+    font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
 QFrame#bossEmpty {

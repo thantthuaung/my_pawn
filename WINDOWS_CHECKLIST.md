@@ -258,8 +258,12 @@ Menus differ between makes and Android versions. If a menu below isn't there,
 ### Check
 
 - [ ] Press **Lock**, then open **Admin**: the PC shows **Use your phone** with "Open
-  Admin" and a 60-second countdown. Tap the shop icon on the phone → **Approve**
-  → fingerprint: Admin opens. Do the same for Night entry and History.
+  Admin" and a 60-second countdown (no QR code). The **Boss screen** shows "Waiting
+  for your OK on your phone", "Open Admin" and the time left; the **Customer
+  screen** shows nothing of it. Tap the shop icon on the phone → **Approve** →
+  fingerprint: Admin opens, and the Boss screen's banner goes. Do the same for Night
+  entry and History.
+- [ ] **Stop asking** on the PC: the panel and the Boss screen's banner go.
 - [ ] The places inside: Night entry → **Change date**; Reports → an **eye** and
   **Export to Excel**; Counter → **Special rate**, **Boss allows this payment** (B-1),
   **🔒 Cancel** on an Add money card; Lost receipts → **Redeem without receipt** and
@@ -268,6 +272,8 @@ Menus differ between makes and Android versions. If a menu below isn't there,
   seconds: "No answer in 60 seconds."
 - [ ] **Type the password here instead** on the PC: it works. Five wrong passwords:
   "Wait 60 seconds". Then, on the phone, **Use password**.
+- [ ] **Every phone lost:** Admin → Boss's phones → **Remove** → **Type the password
+  here instead** → the password: removed. (Add the phone again afterwards.)
 - [ ] On the phone page, **Change the boss password**. Then open Admin on the PC with
   **Type the password here instead** and the new password.
 - [ ] Restart the **router**, then the **laptop**: it still works (Boss's phones still

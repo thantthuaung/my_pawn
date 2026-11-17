@@ -3,10 +3,12 @@
 """"Use your phone" (spec 6.12): the boss's OK for one action, asked on his phone.
 
 Shown only once a phone is added (until then each place asks for the password on the
-PC, as before). The PC shows what is asking, a 60-second countdown, a QR code to the
-request, Cancel, and the link "Type the password here instead", which always works: the
-phone page down, no phone at hand, the 60 seconds over. Everything is logged (Signin):
-approved (on which phone, how), refused, expired, cancelled, every wrong password.
+PC, as before). The PC shows what is asking, a 60-second countdown, Stop asking, and the
+link "Type the password here instead", which always works: the phone page down, no phone
+at hand, the 60 seconds over. No QR code: the boss opens the shop page on his phone (QR
+codes are only in Admin, to set a phone up). The Boss screen shows the request too.
+Everything is logged (Signin): approved (on which phone, how), refused, expired,
+cancelled, every wrong password.
 
 The approval is acted on once only (Signin.use), for this one action.
 """
@@ -18,10 +20,9 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from pawnshop.phone.signin import Request, SigninError, Waiting
+from pawnshop.phone.signin import Request, SigninError, Waiting, WrongPassword
 from pawnshop.ui import icons
 from pawnshop.ui import strings as s
-from pawnshop.ui.qr import qr_pixmap
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import ACCENT, button, label, message, password_box, set_message, set_prop, tabular
 
@@ -33,11 +34,11 @@ class BossCheck(QFrame):
     cancelled = Signal()
     resized = Signal()  # a line was shown or hidden: a place short of room lays itself out again
 
-    def __init__(self, store: Store, qr_scale: int = 3, narrow: bool = False, compact: bool = False):
+    def __init__(self, store: Store, narrow: bool = False, compact: bool = False):
         """`narrow`: "Type the password here instead" on a line of its own (the lock page's card).
         `compact`: one line and one row, as a receipt card's password ask (a short window has
-        room for no more): no QR code or hint (the boss taps the shop icon on his phone), what
-        went wrong in place of "Use your phone", and the password box in the row."""
+        room for no more): no hint, what went wrong in place of "Use your phone", and the
+        password box in the row."""
         super().__init__()
         self.store = store
         self.setObjectName("bossCheck")
@@ -63,17 +64,11 @@ class BossCheck(QFrame):
         top.addWidget(self.clock, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(top)
 
-        middle = QHBoxLayout()
-        middle.setSpacing(12)
-        self.qr = QLabel()
-        self.qr_scale = qr_scale
-        middle.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignTop)
         self.hint = label(s.BOSS_CHECK_HINT, "secondary", wrap=True)
-        middle.addWidget(self.hint, 1, Qt.AlignmentFlag.AlignTop)
-        layout.addLayout(middle)
+        layout.addWidget(self.hint)
         self.compact = compact
         if compact:
-            for widget in (self.qr, self.hint, self.what):
+            for widget in (self.hint, self.what):
                 widget.hide()
             badge.hide()
             self.title.setProperty("role", "cancelNote")
@@ -85,18 +80,20 @@ class BossCheck(QFrame):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.cancel_button = button(s.CANCEL)
+        # Not "Cancel": on an Add money card that is the boss's own Cancel, just above it.
+        self.stop_button = button(s.STOP_ASKING)
         self.again_button = button(s.ASK_AGAIN, "primary")
         self.instead_button = button(s.PASSWORD_INSTEAD, "link")
-        if compact:  # the link beside it on a receipt card, at the narrowest window
-            self.cancel_button.setProperty("variant", "tight")
+        if compact:  # a receipt card at the narrowest window: the row has room for the link only
             buttons.setSpacing(8)
-            # Ask again on the first line, where the countdown was: the row has no room for it.
+            # Ask again and Stop asking on the first line, beside the countdown, as links.
             self.again_button = button(s.ASK_AGAIN, "link")
-            self.again_button.setProperty("variant", "compact")
-            top.addWidget(self.again_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        buttons.addWidget(self.cancel_button)
-        if not compact:
+            self.stop_button = button(s.STOP_ASKING, "link")
+            for widget in (self.again_button, self.stop_button):
+                widget.setProperty("variant", "compact")
+                top.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
+        else:
+            buttons.addWidget(self.stop_button)
             buttons.addWidget(self.again_button)
 
         self.password_row = QWidget()
@@ -108,13 +105,14 @@ class BossCheck(QFrame):
         self.ok_button = button(s.PASSWORD_INSTEAD_OK, "primary")
         row.addWidget(self.password_input, 1)
         row.addWidget(self.ok_button)
-        if compact:
+        if compact:  # the row: the link, under "Use your phone"; then the password box in its place
+            buttons.addWidget(self.instead_button)
             buttons.addWidget(self.password_row, 1)
         buttons.addStretch()
         layout.addLayout(buttons)
         if narrow:
             layout.addWidget(self.instead_button, 0, Qt.AlignmentFlag.AlignLeft)
-        else:
+        elif not compact:
             buttons.addWidget(self.instead_button)
         if not compact:
             layout.addWidget(self.password_row)
@@ -125,7 +123,7 @@ class BossCheck(QFrame):
         self.timer = QTimer(self)
         self.timer.setInterval(POLL_MS)
         self.timer.timeout.connect(self.poll)
-        self.cancel_button.clicked.connect(self.cancel)
+        self.stop_button.clicked.connect(self.cancel)
         self.again_button.clicked.connect(lambda: self.ask(self.action, self.loan_id))
         self.instead_button.clicked.connect(self.show_password)
         self.ok_button.clicked.connect(self.with_password)
@@ -159,10 +157,6 @@ class BossCheck(QFrame):
         service.start()
         self.request = service.signin.ask(action, loan_id)
         self.what.setText(action)
-        url = f"{service.signin.settings.qr_origin}/r/{self.request.id}"
-        if not self.compact:
-            self.qr.setPixmap(qr_pixmap(url, self.qr_scale))
-        self.qr.setToolTip(url)
         if service.error:
             self._say_state(s.BOSS_CHECK_PAGE_DOWN_SHORT if self.compact else
                             s.BOSS_CHECK_PAGE_DOWN.format(error=service.error))
@@ -176,7 +170,7 @@ class BossCheck(QFrame):
         self.show()
         self.poll()
         self.timer.start()
-        self.cancel_button.setFocus()
+        self.stop_button.setFocus()
         self.resized.emit()
         QTimer.singleShot(0, self, self._scroll_into_view)  # once the page has made room for it
 
@@ -203,18 +197,20 @@ class BossCheck(QFrame):
         request = self._status()
         if request.status == "waiting":
             self.clock.setText(s.countdown(signin.seconds_left(request)))
+            self.clock.show()
             return
         self.timer.stop()
-        self.clock.setText("")
+        self.clock.hide()  # its room goes to what happened
         if request.status == "approved":
             self._done()
             return
-        refused = s.BOSS_CHECK_REFUSED_SHORT if self.compact else s.BOSS_CHECK_REFUSED.format(phone=request.by)
-        text = {
-            "refused": refused,
-            "expired": s.BOSS_CHECK_EXPIRED,
-            "cancelled": s.BOSS_CHECK_CANCELLED,
-        }.get(request.status, request.status)
+        if self.compact:
+            texts = {"refused": s.BOSS_CHECK_REFUSED_SHORT, "expired": s.BOSS_CHECK_EXPIRED_SHORT,
+                     "cancelled": s.BOSS_CHECK_CANCELLED_SHORT}
+        else:
+            texts = {"refused": s.BOSS_CHECK_REFUSED.format(phone=request.by), "expired": s.BOSS_CHECK_EXPIRED,
+                     "cancelled": s.BOSS_CHECK_CANCELLED}
+        text = texts.get(request.status, request.status)
         self._say_state(text, "danger" if request.status == "refused" else "warning")
         self.again_button.show()
         self.again_button.setFocus()
@@ -247,8 +243,12 @@ class BossCheck(QFrame):
         try:
             signin.approve_on_pc(self.request.id, password)
         except SigninError as error:
-            short = self.compact and isinstance(error, Waiting)
-            self._say_error(s.BOSS_CHECK_WAIT_SHORT.format(seconds=error.seconds) if short else str(error))
+            text = str(error)
+            if self.compact and isinstance(error, Waiting):
+                text = s.BOSS_CHECK_WAIT_SHORT.format(seconds=error.seconds)
+            elif self.compact and isinstance(error, WrongPassword):
+                text = s.BOSS_CHECK_WRONG_SHORT
+            self._say_error(text)
             self.password_input.clear()
             self.password_input.setFocus()
             self.resized.emit()

@@ -818,11 +818,13 @@ in **PHONE_SIGNIN_PLAN.md**). **Until a phone is added, nothing changes:** the
 password is typed on the PC, as before.
 
 **Using it.** Once a phone is added, wherever the password was asked, the PC shows
-**Use your phone**: what is asking ("Open Admin"), a 60-second countdown, a QR code,
-**Cancel**, and the link **Type the password here instead**. On his phone the boss
-taps the shop icon (or scans the QR code) and presses **Approve**, with his
-fingerprint, face or screen lock; or **Use password**, or **Refuse**. The PC goes on
-by itself. "Refused" or "No answer in 60 seconds" offer **Ask again**.
+**Use your phone**: what is asking ("Open Admin"), a 60-second countdown,
+**Stop asking**, and the link **Type the password here instead** (no QR code: QR codes
+are only in Admin, to set a phone up). On his phone the boss taps the shop icon and
+presses **Approve**, with his fingerprint, face or screen lock; or **Use password**, or
+**Refuse**. The PC goes on by itself. "Refused" or "No answer in 60 seconds" offer
+**Ask again**. The Boss screen shows "Waiting for your OK on your phone", what is asked
+and the time left, until it ends; the Customer screen shows nothing of it.
 
 - It asks for: opening Night entry, Admin and History; Night entry's Change date;
   Reports' eyes and Export; the Counter's Special rate, Boss allows this payment,
@@ -831,6 +833,9 @@ by itself. "Refused" or "No answer in 60 seconds" offer **Ask again**.
 - **Type the password here instead** always works (the phone page not running, no
   phone at hand). Five wrong passwords in a row, on the PC or the phone, then a
   1-minute wait. Every wrong one is in the change log.
+- **Every phone lost:** open Admin with the link, then Boss's phones → **Remove** on
+  each phone, the link, and the password. With none left, the password is typed on
+  the PC again, as before.
 - **Changing the password:** on the phone page, **Change the boss password**.
   Admin → Password has the PC's form behind the link.
 - Every request is in **Admin → Change log**: approved (on which phone, and how),

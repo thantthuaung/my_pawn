@@ -5,10 +5,12 @@ asked for the password asks his phone ("Use your phone"), with the password on t
 behind "Type the password here instead". Until then, nothing changes (the other tests
 check each place with the password, as before)."""
 import json
+import time
 from datetime import date, timedelta
 
 import pytest
 from helpers import PASSWORD, TODAY, Shop
+from PySide6.QtWidgets import QLabel
 from test_lost_receipts import new_case, open_lost, with_loan
 from test_phone_signin import call
 from test_phones_app import add_phone, approve, ca_context, phone_rows
@@ -17,6 +19,8 @@ from test_reports import choose_file, mockup_day, open_reports
 from pawnshop import night_draft, security
 from pawnshop.repo import CaseStatus, NewLoan
 from pawnshop.ui import strings as s
+from pawnshop.ui.boss_screen import BossAsk
+from pawnshop.ui.customer_screen import CustomerScreen
 
 
 def boss_approves(shop, phone, panel):
@@ -83,7 +87,7 @@ def test_a_locked_tab_asks_the_phone_as_it_opens(shop, phone):
     assert page.phone_button.isVisible() and not page.boss_ok.panel.isVisible()
     page.phone_button.click()
     assert page.boss_ok.panel.isVisible() and not page.phone_button.isVisible()
-    page.boss_ok.panel.cancel_button.click()  # Cancel: the button again
+    page.boss_ok.panel.stop_button.click()  # Stop asking: the button again
     assert page.phone_button.isVisible() and not page.boss_ok.panel.isVisible()
     assert admin is window.admin
 
@@ -106,6 +110,57 @@ def test_the_lock_pages_password_link_is_limited_and_logged(shop, phone):
     ]
 
 
+def boss_banner(shop):
+    """The Boss screen's "Waiting for your OK on your phone": (what is asked, time left), or None."""
+    boss = shop.boss
+    boss.show_ask()
+    ask = boss.ask
+    if not ask.isVisible():
+        return None
+    assert ask.title.text() == "Waiting for your OK on your phone"
+    return ask.what.text(), ask.clock.text()
+
+
+def test_the_boss_screen_shows_the_waiting_request_but_the_customer_screen_does_not(shop, phone):
+    customer = CustomerScreen(shop.store)
+    customer.show()
+    window = shop.window
+    assert shop.boss.isVisible() and boss_banner(shop) is None
+    window.tab_bar.setCurrentIndex(4)  # History: the boss's phone is asked
+    shop.settle()
+    panel = window.history_gate.lock_page.boss_ok.panel
+    start = time.perf_counter()
+    while not shop.boss.ask.isVisible():  # the Boss screen's own timer, not the main window
+        shop.qapp.processEvents()
+        assert time.perf_counter() - start < 1, "the Boss screen did not show the request within a second"
+    assert boss_banner(shop) == ("Open History", "1:00 left")
+    shop.phone_clock.t += 15
+    assert boss_banner(shop) == ("Open History", "0:45 left")
+    assert not customer.findChildren(BossAsk)
+    shown = " ".join(w.text() for w in customer.findChildren(QLabel))
+    assert "OK" not in shown and "History" not in shown and "left" not in shown
+    boss_approves(shop, phone, panel)  # approved: gone
+    assert boss_banner(shop) is None
+
+    window.tab_bar.setCurrentIndex(0)
+    window.tab_bar.setCurrentIndex(3)
+    shop.settle()
+    page = window.admin_gate.lock_page
+    panel = page.boss_ok.panel
+    assert boss_banner(shop) == ("Open Admin", "1:00 left")
+    shop.phones.signin.refuse(phone.token, panel.request.id)  # refused: gone
+    assert boss_banner(shop) is None
+    panel.again_button.click()
+    assert boss_banner(shop) == ("Open Admin", "1:00 left")
+    panel.stop_button.click()  # stopped: gone
+    assert boss_banner(shop) is None
+    page.phone_button.click()
+    assert boss_banner(shop) == ("Open Admin", "1:00 left")
+    shop.phone_clock.t += 60  # ran out: gone
+    assert boss_banner(shop) is None
+    customer.close()
+
+
 # ============================================================== the places inside
 
 
@@ -121,7 +176,7 @@ def test_night_entrys_change_date_asks_the_phone_then_the_date(shop, phone):
     assert night.late and night.day == date(2026, 10, 17)
     night.change_date_button.click()  # every time: the approval was for that one change
     assert panel.isVisible() and not night.date_ask.isVisible()
-    panel.cancel_button.click()
+    panel.stop_button.click()
     assert not panel.isVisible() and not night.date_ask.isVisible() and night.day == date(2026, 10, 17)
 
 
@@ -186,7 +241,9 @@ def test_an_add_money_is_cancelled_on_the_phone(shop, phone):
     [card] = c.strip.cards
     card.cancel_button.click()
     panel = card.cancel_ok.panel
-    assert panel.isVisible() and not card.cancel_ask.isVisible() and not panel.qr.isVisible()  # compact: no QR
+    assert panel.isVisible() and not card.cancel_ask.isVisible()
+    # Not a second "Cancel" just below the boss's own Cancel of the Add money: they mean opposite things.
+    assert panel.stop_button.text() == "Stop asking" and card.cancel_button.text().strip() == "Cancel"
     assert panel.what.text() == "Cancel the Add money · B-1 · U Mya · 500,000 Ks"
     boss_approves(shop, phone, panel)
     assert shop.repo.open_write_jobs() == []

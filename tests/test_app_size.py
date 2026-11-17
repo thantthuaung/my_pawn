@@ -323,20 +323,20 @@ def every_phone_place(shop):
     night = shop.open_tab(1)
     night.change_date_button.click()
     check("Night entry, Change date")
-    night.date_ok.panel.cancel_button.click()
+    night.date_ok.panel.stop_button.click()
     reports = shop.open_tab(2)
     reports.interest_tile.eye.click()
     check("Reports, an eye")
-    reports.boss_ok.panel.cancel_button.click()
+    reports.boss_ok.panel.stop_button.click()
     window.tab_bar.setCurrentIndex(0)
     c = shop.find(shop.add_loan(date(2026, 9, 12), 1_234_567, code="D-1", name="ဒေါ်နီနီဝင်း"))
     c.special_switch.click()
     check("Counter, the special rate")
-    c.special_ok.panel.cancel_button.click()
+    c.special_ok.panel.stop_button.click()
     shop.find(shop.add_loan(date(2025, 9, 10), 455_000, code="K-99", name="ဒေါ်နီနီဝင်း"))
     c.past_year.allow_button.click()
     check("Counter, past its 1-year date")
-    c.past_year.boss_ok.panel.cancel_button.click()
+    c.past_year.boss_ok.panel.stop_button.click()
     c.next_customer()
     shop.find(shop.add_loan(date(2026, 10, 1), 1_234_567, code="E-1", name="ဒေါ်နီနီဝင်း"))
     c.mode_control.buttons["add_money"].click()
@@ -352,7 +352,20 @@ def every_phone_place(shop):
     shop.phones.signin.refuse(phone.token, card.cancel_ok.panel.request.id)
     card.cancel_ok.panel.poll()
     check("Counter, an Add money's cancel refused on the phone")
-    card.cancel_ok.panel.again_button.click()
+    panel = card.cancel_ok.panel
+    panel.again_button.click()
+    shop.phone_clock.t += 60
+    panel.poll()
+    check("Counter, an Add money's cancel: no answer in 60 seconds")
+    panel.again_button.click()
+    other = shop.phones.signin.ask("Open History")  # asked somewhere else: this one is cancelled
+    panel.poll()
+    check("Counter, an Add money's cancel: asked somewhere else")
+    shop.phones.signin.cancel(other.id)
+    shop.phones.error = "Address already in use"  # as if the phone page could not start
+    panel.again_button.click()
+    check("Counter, an Add money's cancel: the phone page not running")
+    shop.phones.error = ""
     card.cancel_ok.panel.instead_button.click()
     card.cancel_ok.panel.password_input.setText("wrong")
     card.cancel_ok.panel.ok_button.click()
@@ -361,7 +374,7 @@ def every_phone_place(shop):
         card.cancel_ok.panel.password_input.setText("wrong")
         card.cancel_ok.panel.ok_button.click()
     check("Counter, an Add money's password: a minute's wait")
-    card.cancel_ok.panel.cancel_button.click()
+    card.cancel_ok.panel.stop_button.click()
     c.strip.collapse()
     lost = shop.open_tab(5)
     lost.open_case(shop.repo.open_lost_case(new_case(), today=TODAY).id)
@@ -393,7 +406,7 @@ def test_use_your_phone_fits_in_every_place(shop, size):
     shop.window.resize(*size)
     shop.settle()
     found = every_phone_place(shop)
-    assert len(found) == 16  # every place was looked at
+    assert len(found) == 19  # every place was looked at
     assert {state: problems for state, problems in found.items() if problems} == {}
 
 

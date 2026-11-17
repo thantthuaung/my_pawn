@@ -5,13 +5,17 @@
 The boss reads it from a distance and writes on the receipts; they never
 need to touch the computer. It updates through Store.jobs_changed.
 The look follows design/mockup/boss_screen.html.
+
+While the PC asks for the boss's OK on his phone (spec 6.12), a banner says so, with what
+is asked and the time left (no QR code). It goes when the request is approved, refused,
+stopped or runs out. The Customer screen shows nothing of it.
 """
 from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QHideEvent, QKeySequence, QResizeEvent, QShortcut, QShowEvent
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from pawnshop import calc
@@ -22,6 +26,34 @@ from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import Batches, Chip, clear_layout, label, scroll_area, set_prop, tabular
 
 TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial", TxType.ADD_MONEY: "add"}
+ASK_POLL_MS = 250
+
+
+class BossAsk(QFrame):
+    """"Waiting for your OK on your phone": what the PC asks, and the time left."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("bossAsk")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(28, 22, 32, 22)
+        layout.setSpacing(22)
+        icon = QLabel()
+        icon.setObjectName("bossAskIcon")
+        icon.setFixedSize(64, 64)
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setPixmap(icons.pixmap("phone", "#1F1300", 36))
+        layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        texts = QVBoxLayout()
+        texts.setSpacing(4)
+        self.title = label(s.BOSS_ASK_TITLE, "bossAskTitle", wrap=True)
+        texts.addWidget(self.title)
+        self.what = label("", "bossAskWhat", wrap=True)
+        texts.addWidget(self.what)
+        layout.addLayout(texts, 1)
+        self.clock = tabular(label("", "bossAskClock"))
+        layout.addWidget(self.clock, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.hide()
 
 
 class BossCard(QFrame):
@@ -115,6 +147,11 @@ class BossScreen(QWidget):
         self.pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(self.pill)
         layout.addLayout(header)
+        self.ask = BossAsk()
+        layout.addWidget(self.ask)
+        self.ask_timer = QTimer(self)
+        self.ask_timer.setInterval(ASK_POLL_MS)
+        self.ask_timer.timeout.connect(self.show_ask)
 
         self.empty = QFrame()
         self.empty.setObjectName("bossEmpty")
@@ -195,6 +232,27 @@ class BossScreen(QWidget):
             self.grid.setRowStretch(index, 0)
         columns = max(self._columns, 1)
         self.grid.setRowStretch((len(self.cards) + columns - 1) // columns, 1)
+
+    def show_ask(self) -> None:
+        """The boss's OK asked on his phone, while it waits (spec 6.12)."""
+        phones = self.store.phones
+        request = phones.signin.asking() if phones is not None else None
+        if request is None:
+            self.ask.hide()
+            return
+        self.ask.what.setText(request.action)
+        self.ask.clock.setText(s.BOSS_ASK_LEFT.format(time=s.countdown(phones.signin.seconds_left(request))))
+        self.ask.show()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.show_ask()
+        self.ask_timer.start()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        super().hideEvent(event)
+        if not self.isMinimized():
+            self.ask_timer.stop()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

@@ -13,15 +13,16 @@ Staff must never see the boss password being typed.
 
 - Whenever a boss-only action needs the password, the PC shows only **"Use your phone"**
   and waits: what is asking ("Open Admin", "Allow a payment past the 1-year date ·
-  W-12 · U Mya"), a 60-second countdown, a QR code, **Cancel**, and a small link
-  **Type the password here instead**. Nothing to type on the PC.
+  W-12 · U Mya"), a 60-second countdown, **Stop asking**, and a small link
+  **Type the password here instead**. Nothing to type on the PC. (Changed 18 Nov 2026:
+  no QR code there, and Stop asking instead of Cancel; the Boss screen shows the
+  request too.)
 - On the boss's phone, a private page served by the app on the laptop over the shop
   Wi-Fi shows what is asking and on which computer. He presses **Approve** and uses
   his fingerprint or face (a passkey; the phone's screen lock also counts), or taps
   **Use password** and types it on the phone, or **Refuse**.
 - The phone won't light up by itself (a web page can't, without the internet). The boss
-  taps the shop icon on his home screen, or scans the QR on the PC, and the waiting
-  request is already there. If the page is already open, new requests show by
+  taps the shop icon on his home screen, and the waiting request is already there. If the page is already open, new requests show by
   themselves.
 
 ### Where it applies
@@ -46,8 +47,8 @@ added, is typed on the PC.
   each phone only uses its own passkey.
 - Each passkey check is tied to its one request (its own challenge), so it can never
   be used for another action.
-- **Only registered phones can open the page.** A staff member who scans the QR on the
-  PC sees "This phone is not added" and nothing else.
+- **Only registered phones can open the page.** Anyone else who opens it sees "This
+  phone is not added" and nothing else.
 - **Removing a phone kills its token at once.**
 - **Password limits:** 5 wrong tries in a row, then a 1-minute wait, counted together on
   the phone page and on the PC link. Every wrong try is logged.

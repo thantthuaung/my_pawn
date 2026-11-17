@@ -940,7 +940,8 @@ CERT_FINGERPRINT = "Fingerprint (the phone shows the same): {fingerprint}"
 CERT_FAILED = "The download could not start ({error})."
 
 USE_YOUR_PHONE = "Use your phone"
-BOSS_CHECK_HINT = "Open the shop page on the boss's phone (its icon), or scan this, and approve."
+BOSS_CHECK_HINT = "Open the shop page on the boss's phone (its icon) and approve."
+STOP_ASKING = "Stop asking"
 BOSS_CHECK_REFUSED = "Refused on {phone}."
 BOSS_CHECK_EXPIRED = "No answer in 60 seconds."
 BOSS_CHECK_CANCELLED = "Asked somewhere else instead."
@@ -948,10 +949,14 @@ ASK_AGAIN = "Ask again"
 PASSWORD_INSTEAD = "Type the password here instead"
 PASSWORD_INSTEAD_OK = "OK"
 BOSS_CHECK_PAGE_DOWN = "The phone page is not running ({error}). Type the password here instead."
-# A receipt card's one line (spec 6.12): the change log still names the phone.
-BOSS_CHECK_REFUSED_SHORT = "Refused on the phone."
-BOSS_CHECK_PAGE_DOWN_SHORT = "The phone page is not running."
-BOSS_CHECK_WAIT_SHORT = "5 wrong passwords: wait {seconds} s."
+# A receipt card's one line (spec 6.12), beside Ask again and Stop asking: short. The
+# change log has it in full (and names the phone).
+BOSS_CHECK_REFUSED_SHORT = "Refused on phone."
+BOSS_CHECK_EXPIRED_SHORT = "No answer in 60 s."
+BOSS_CHECK_CANCELLED_SHORT = "Asked elsewhere."
+BOSS_CHECK_PAGE_DOWN_SHORT = "Phone page not running."
+BOSS_CHECK_WRONG_SHORT = "Wrong password."
+BOSS_CHECK_WAIT_SHORT = "5 wrong: wait {seconds} s."
 
 
 # What the boss's phone shows is asking (and the change log says it was for).
@@ -1510,6 +1515,9 @@ BOSS_EMPTY_HINT = "New receipts appear here as soon as the counter collects a re
 BOSS_FIRST_LINE = "First line on the paper"
 BOSS_WRITE_THIS = "Write this line"
 BOSS_NEWEST = "Newest"
+# The boss's OK asked on his phone (spec 6.3, 6.12): no QR code here, nothing on the Customer screen.
+BOSS_ASK_TITLE = "Waiting for your OK on your phone"
+BOSS_ASK_LEFT = "{time} left"
 
 # ------------------------------------------------------------ errors
 
