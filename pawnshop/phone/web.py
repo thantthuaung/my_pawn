@@ -1,11 +1,12 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""The pages the boss's phone opens, served over HTTPS on the shop Wi-Fi, and the
-plain-HTTP download of the shop certificate (only while the PC shows its QR code).
+"""The pages the boss's phone opens, served over HTTPS on the shop Wi-Fi (at the shop's
+name, with passkeys, or at the laptop's address, password only), and the plain-HTTP
+download of the shop certificate (only while the PC shows its QR code).
 
-Every answer comes from Signin; this file only turns web requests into its calls.
-A POST must come from the page itself (its Origin), and only a registered phone's
-token (an HttpOnly cookie) sees or answers requests.
+Every answer comes from Signin; this file only turns web requests into its calls. A POST
+must come from the page itself (its Origin), and only a registered phone's token (an
+HttpOnly cookie, kept per address by the browser) sees or answers requests.
 """
 from __future__ import annotations
 
@@ -13,12 +14,15 @@ import http.cookies
 import json
 import re
 import ssl
+import tempfile
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-from phone_signin_test import pages
-from phone_signin_test.certs import Certs
-from phone_signin_test.signin import NotAPhone, Signin, SigninError, Waiting
+from pawnshop.phone import pages
+from pawnshop.phone.certs import Certs
+from pawnshop.phone.signin import NotAPhone, Signin, SigninError, Waiting
 
 COOKIE = "boss_phone"
 TEN_YEARS = 10 * 365 * 24 * 3600
@@ -29,9 +33,10 @@ class _Server(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def _handler(signin: Signin, certs: Certs | None, secure: bool) -> type[BaseHTTPRequestHandler]:
+def _handler(signin: Signin, certs: Certs | None, secure: bool,
+             new_password_problem: Callable[[str, str], str | None] | None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        server_version = "PawnShopPhoneTest"
+        server_version = "PawnShop"
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - quiet: Signin keeps the log
             pass
@@ -60,6 +65,15 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool) -> type[BaseHTTP
             cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
             return cookie[COOKIE].value if COOKIE in cookie else None
 
+        def _here(self) -> str:
+            """This page's own origin: the name's or the address's (from the Host the phone asked for)."""
+            host = self.headers.get("Host", "")
+            origin = f"https://{host}"
+            for known in signin.settings.origins:
+                if known == origin or known == f"{origin}:443":
+                    return known
+            return signin.settings.qr_origin
+
         def _body(self) -> dict:
             length = int(self.headers.get("Content-Length", "0") or 0)
             if length > 64_000:
@@ -85,17 +99,20 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool) -> type[BaseHTTP
                 else:
                     self._send(404, b"Not here", "text/plain")
                 return
+            here = self._here()
+            passkeys = signin.passkeys_at(here)
             if path == "/icon.svg":
                 self._send(200, pages.ICON.encode(), "image/svg+xml")
             elif path == "/" or re.fullmatch(r"/r/[\w-]+", path):
                 highlight = path[3:] if path.startswith("/r/") else ""
-                self._html(pages.phone_page(signin.settings.origin, highlight))
+                self._html(pages.phone_page(here, highlight, passkeys))
             elif re.fullmatch(r"/add/[\w-]+", path):
-                self._html(pages.add_page(signin.settings.origin, path[5:]))
+                self._html(pages.add_page(here, path[5:], passkeys))
             elif path == "/api/waiting":
                 try:
                     phone = signin.phone_for(self._token())
-                    self._json(200, {"phone": phone.name, "requests": signin.waiting(self._token())})
+                    self._json(200, {"phone": phone.name, "passkey": passkeys and phone.has_passkey,
+                                     "requests": signin.waiting(self._token())})
                 except SigninError as error:
                     self._refused(error)
             else:
@@ -104,17 +121,22 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool) -> type[BaseHTTP
         # ------------------------------------------------------------ POST
 
         def do_POST(self) -> None:  # noqa: N802 - the http.server name
-            if not secure or self.headers.get("Origin") != signin.settings.origin:
-                self._json(403, {"error": f"Open this page as {signin.settings.origin}"})
+            origin = self.headers.get("Origin")
+            if not secure or origin not in signin.settings.origins:
+                self._json(403, {"error": f"Open this page as {signin.settings.qr_origin}"})
                 return
             try:
                 body = self._body()
                 token = self._token()
                 path = self.path
                 if path == "/api/add/options":
-                    self._send(200, signin.add_options(body["code"], body.get("name", "")).encode(), "application/json")
-                elif path == "/api/add/finish":
-                    phone, new_token = signin.finish_adding(body["code"], body["credential"], signin.settings.origin)
+                    self._send(200, signin.add_options(body["code"], body.get("name", ""), origin).encode(),
+                               "application/json")
+                elif path in ("/api/add/finish", "/api/add/plain"):
+                    if path == "/api/add/finish":
+                        phone, new_token = signin.finish_adding(body["code"], body["credential"], origin)
+                    else:
+                        phone, new_token = signin.add_without_passkey(body["code"], body.get("name", ""), origin)
                     cookie = f"{COOKIE}={new_token}; Path=/; Max-Age={TEN_YEARS}; HttpOnly; Secure; SameSite=Strict"
                     self._json(200, {"phone": phone.name}, {"Set-Cookie": cookie})
                 elif path == "/api/approve/options":
@@ -128,6 +150,10 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool) -> type[BaseHTTP
                 elif path == "/api/refuse":
                     request = signin.refuse(token, body["id"])
                     self._json(200, {"status": request.status})
+                elif path == "/api/change-password" and new_password_problem is not None:
+                    signin.change_password(token, body.get("current", ""), body.get("new", ""),
+                                           body.get("repeat", ""), new_password_problem)
+                    self._json(200, {"changed": True})
                 else:
                     self._json(404, {"error": "Not here"})
             except SigninError as error:
@@ -141,12 +167,15 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool) -> type[BaseHTTP
 class Server:
     """One listening port in a background thread."""
 
-    def __init__(self, signin: Signin, certs: Certs | None, port: int, secure: bool, host: str = "0.0.0.0"):
-        self.httpd = _Server((host, port), _handler(signin, certs, secure))
+    def __init__(self, signin: Signin, certs: Certs | None, port: int, secure: bool, host: str = "0.0.0.0",
+                 new_password_problem: Callable[[str, str], str | None] | None = None):
+        self.httpd = _Server((host, port), _handler(signin, certs, secure, new_password_problem))
         if secure:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
-            context.load_cert_chain(certs.laptop_chain, certs.laptop_key)
+            with tempfile.TemporaryDirectory(prefix="pawnshop-phone-") as folder:  # read once, then gone
+                chain, key = certs.write(Path(folder))
+                context.load_cert_chain(chain, key)
             self.httpd.socket = context.wrap_socket(self.httpd.socket, server_side=True)
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -158,12 +187,12 @@ class Server:
         self.thread.join(timeout=5)
 
 
-def phone_server(signin: Signin, certs: Certs, port: int | None = None, host: str = "0.0.0.0") -> Server:
+def phone_server(signin: Signin, certs: Certs, port: int | None = None, host: str = "0.0.0.0",
+                 new_password_problem: Callable[[str, str], str | None] | None = None) -> Server:
     """The HTTPS pages (port 8443)."""
-    return Server(signin, certs, signin.settings.port if port is None else port, True, host)
+    return Server(signin, certs, signin.settings.port if port is None else port, True, host, new_password_problem)
 
 
 def certificate_server(signin: Signin, certs: Certs, port: int, host: str = "0.0.0.0") -> Server:
     """The plain-HTTP certificate download (port 8080): start it only while its QR shows."""
     return Server(signin, certs, port, False, host)
-

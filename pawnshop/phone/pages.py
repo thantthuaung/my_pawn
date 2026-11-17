@@ -89,25 +89,36 @@ def _header(origin: str) -> str:
     )
 
 
-def phone_page(origin: str, highlight: str = "") -> str:
-    """What is waiting: Approve (passkey), Use password, Refuse. New requests show by themselves."""
+def phone_page(origin: str, highlight: str = "", passkeys: bool = True) -> str:
+    """What is waiting: Approve (passkey, at the name), Use password, Refuse; new requests show
+    by themselves. And Change the boss password."""
     return _head("Pawn shop · Boss") + _header(origin) + """
 <main>
   <div id="warn" class="msg bad" hidden></div>
   <div id="list"></div>
   <p class="small" id="who"></p>
+  <div class="card" id="change" hidden>
+    <button id="openChange">Change the boss password</button>
+    <div id="changeBox" hidden>
+      <input type="password" id="current" placeholder="Password now" autocomplete="current-password">
+      <input type="password" id="new" placeholder="New password" autocomplete="new-password">
+      <input type="password" id="repeat" placeholder="New password again" autocomplete="new-password">
+      <button class="main" id="saveChange">Change the password</button>
+      <div id="changeMsg" class="msg" hidden></div>
+    </div>
+  </div>
 </main>
 <script>""" + SCRIPT + """
-const chosen = """ + json.dumps(highlight) + """;
+const chosen = """ + json.dumps(highlight) + """, passkeysHere = """ + json.dumps(passkeys) + """;
 const list = document.getElementById('list'), warn = document.getElementById('warn'), who = document.getElementById('who');
-let shown = '', done = {};
-if (!canPasskey()) say(warn, 'bad', 'This page is not trusted yet: install the shop certificate, then open it again.');
+let shown = '', done = {}, withPasskey = false;
+if (passkeysHere && !canPasskey()) say(warn, 'bad', 'This page is not trusted yet: install the shop certificate, then open it again.');
 function card(r) {
   const el = document.createElement('div');
   el.className = 'card' + (r.id === chosen ? ' chosen' : '');
   el.innerHTML = `<div class="small">${r.computer} asks the boss</div><div class="what"></div>
     <div class="small">Time left: <span class="count">${r.seconds}</span> s</div>
-    <button class="main">Approve with fingerprint or face</button>
+    <button class="main key">Approve with fingerprint or face</button>
     <button class="pw">Use password</button>
     <div class="pwbox" hidden><input type="password" placeholder="Boss password" autocomplete="current-password">
       <button class="main send">Approve with password</button></div>
@@ -115,7 +126,9 @@ function card(r) {
   el.querySelector('.what').textContent = r.action;
   const msg = el.querySelector('.msg');
   const finished = text => { done[r.id] = text; render(lastList); };
-  el.querySelector('.main').onclick = async () => {
+  const key = el.querySelector('.key');
+  if (!withPasskey) { key.hidden = true; el.querySelector('.pwbox').hidden = false; el.querySelector('.pw').hidden = true; }
+  key.onclick = async () => {
     try {
       const options = await post('/api/approve/options', {id: r.id});
       const cred = await navigator.credentials.get({publicKey: request(options)});
@@ -156,33 +169,52 @@ async function refresh() {
     const r = await fetch('/api/waiting', {cache: 'no-store'});
     const body = await r.json();
     if (body.not_a_phone) { list.innerHTML = ''; say(warn, 'note', body.error); who.textContent = ''; return; }
-    who.textContent = 'This phone: ' + body.phone;
+    withPasskey = body.passkey;
+    who.textContent = 'This phone: ' + body.phone + (body.passkey ? '' : ' · approves with the password');
+    document.getElementById('change').hidden = false;
     render(body.requests);
   } catch (e) { say(warn, 'bad', 'The PC does not answer. Is the phone on the shop Wi-Fi?'); }
 }
+document.getElementById('openChange').onclick = () => { document.getElementById('changeBox').hidden = false; };
+document.getElementById('saveChange').onclick = async () => {
+  const msg = document.getElementById('changeMsg'), boxes = ['current', 'new', 'repeat'].map(id => document.getElementById(id));
+  try {
+    await post('/api/change-password', {current: boxes[0].value, new: boxes[1].value, repeat: boxes[2].value});
+    say(msg, 'ok', 'The boss password is changed.');
+  } catch (e) { say(msg, 'bad', e.message); }
+  boxes.forEach(b => b.value = '');
+};
 refresh();
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 1500);
 </script></body></html>"""
 
 
-def add_page(origin: str, code: str) -> str:
-    """Add this phone: its name, then its passkey (fingerprint, face or screen lock)."""
+def add_page(origin: str, code: str, passkeys: bool = True) -> str:
+    """Add this phone: its name, then its passkey (at the name), or the password only (at the address)."""
+    how = ("The boss approves from this phone with fingerprint, face or the phone's screen lock." if passkeys else
+           "At this address the phone approves with the boss password (fingerprint needs the shop's name).")
     return _head("Add this phone") + _header(origin) + """
 <main><div class="card">
   <h1>Add this phone</h1>
-  <p class="small">The boss approves from this phone with fingerprint, face or the phone's screen lock.</p>
+  <p class="small">""" + html.escape(how) + """</p>
   <input id="name" value="Boss's phone" maxlength="40" aria-label="Name of this phone">
   <button class="main" id="go">Add this phone</button>
   <div id="msg" class="msg" hidden></div>
 </div></main>
 <script>""" + SCRIPT + """
-const code = """ + json.dumps(code) + """, msg = document.getElementById('msg');
-if (!canPasskey()) say(msg, 'bad', 'This page is not trusted yet: install the shop certificate, then scan the QR code again.');
+const code = """ + json.dumps(code) + """, passkeysHere = """ + json.dumps(passkeys) + """, msg = document.getElementById('msg');
+if (passkeysHere && !canPasskey()) say(msg, 'bad', 'This page is not trusted yet: install the shop certificate, then scan the QR code again.');
 document.getElementById('go').onclick = async () => {
   try {
-    const options = await post('/api/add/options', {code, name: document.getElementById('name').value});
-    const cred = await navigator.credentials.create({publicKey: creation(options)});
-    const body = await post('/api/add/finish', {code, credential: made(cred)});
+    const name = document.getElementById('name').value;
+    let body;
+    if (passkeysHere) {
+      const options = await post('/api/add/options', {code, name});
+      const cred = await navigator.credentials.create({publicKey: creation(options)});
+      body = await post('/api/add/finish', {code, credential: made(cred)});
+    } else {
+      body = await post('/api/add/plain', {code, name});
+    }
     say(msg, 'ok', 'Added: ' + body.phone + '. Now Chrome ⋮ → Add to Home screen, so the shop icon is one tap away.');
     document.getElementById('go').hidden = true;
     setTimeout(() => location.href = '/', 4000);

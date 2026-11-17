@@ -1,21 +1,26 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""The rules of the boss's phone sign-in (PHONE_SIGNIN_PLAN.md), with no network and no Qt:
-the server and the PC window both call these, and the tests too.
+"""The rules of the boss's phone sign-in (spec 6.12, PHONE_SIGNIN_PLAN.md), with no
+network and no Qt: the server and the PC both call these, and the tests too.
 
-- A phone is added with the test password once and a one-time code (the QR on the PC),
-  then its passkey. It gets a token of its own (a cookie): that token says which phone
-  it is, even if the passkeys sync between the boss's phones through Google.
+- A phone is added with the boss password once (on the PC) and a one-time code (the QR),
+  then, at the shop's name, its passkey. It gets a token of its own (a cookie), which says
+  which phone it is, even if the passkeys sync between the boss's phones through Google.
+  At the laptop's address (when no name works) a phone is added without a passkey: it
+  approves with the password only (passkeys need a name, the password doesn't).
 - A request (an action waiting for the boss) is single-use and lasts 60 seconds. Only a
-  registered phone sees it. Approving needs that phone's token and its passkey, with user
-  verification (fingerprint, face or the phone's screen lock), for that one request's
-  challenge, so the check can't be used for another action. Or the password, on the
-  phone or (the backup) on the PC: 5 wrong tries, then a 1-minute wait.
-- Everything goes in the log.
+  registered phone sees it. Approving needs that phone's token and, at the name, its own
+  passkey with user verification (fingerprint, face or screen lock) for that one request's
+  challenge; or the password, on the phone or (the backup) on the PC: 5 wrong tries,
+  then a 1-minute wait, counted together.
+- Everything goes to `storage.log`.
+
+Where things are kept is `storage`'s: the app's database, or the test program's folder.
 """
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 import secrets
@@ -23,9 +28,9 @@ import socket
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from pathlib import Path
+from typing import Protocol
 
 import webauthn
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
@@ -36,8 +41,6 @@ from webauthn.helpers.structs import (
     ResidentKeyRequirement,
     UserVerificationRequirement,
 )
-
-from pawnshop import security
 
 REQUEST_SECONDS = 60
 ADD_CODE_SECONDS = 5 * 60
@@ -64,17 +67,34 @@ class Waiting(SigninError):
         self.seconds = seconds
 
 
+class Storage(Protocol):
+    """Where the settings, the phones, the password and the log are kept."""
+
+    def load_settings(self) -> dict | None: ...
+    def save_settings(self, data: dict) -> None: ...
+    def load_phones(self) -> list[dict]: ...
+    def save_phones(self, phones: list[dict]) -> None: ...
+    def has_password(self) -> bool: ...
+    def check_password(self, password: str) -> bool: ...
+    def set_password(self, password: str) -> None: ...
+    def log(self, event: str, details: dict) -> None: ...
+
+
 @dataclass
 class Phone:
     id: str
     name: str
     added: str
-    credential_id: str  # base64url
-    public_key: str  # base64url (COSE)
-    sign_count: int
     token_hash: str
-    user_id: str  # base64url: a different one for each phone, so a new passkey never replaces another's
+    credential_id: str | None = None  # base64url; None: added at the laptop's address, password only
+    public_key: str | None = None  # base64url (COSE)
+    sign_count: int = 0
+    user_id: str | None = None  # base64url: a different one for each phone, so a new passkey never replaces another's
     last_used: str | None = None
+
+    @property
+    def has_passkey(self) -> bool:
+        return self.credential_id is not None
 
 
 @dataclass
@@ -84,6 +104,7 @@ class Request:
     computer: str
     started: float  # the clock's seconds
     challenge: bytes
+    loan_id: int | None = None  # the loan it is about, for the change log
     status: str = "waiting"  # approved, refused, expired, cancelled
     how: str = ""  # passkey / password on the phone / password on the PC
     by: str = ""  # which phone
@@ -100,14 +121,37 @@ class _Adding:
 
 @dataclass
 class Settings:
-    names: list[str]  # the names the certificate may carry: one is tried at a time
-    name: str  # the one in use
+    name: str  # the name the phones open (passkeys need a name)
+    names: list[str] = field(default_factory=list)  # every name the certificate carries
+    address: str = ""  # the laptop's fixed address: the page works there too, password only
     port: int = DEFAULT_PORT
-    discoverable: bool = False  # ask for a discoverable passkey (try this if the other fails)
+    discoverable: bool = False  # ask for a discoverable passkey (if adding a phone fails without)
+    use_address: bool = False  # the QR codes open the address (no name works): password only
+
+    def __post_init__(self) -> None:
+        self.names = list(dict.fromkeys([self.name, *self.names]))
+
+    def _origin(self, host: str) -> str:
+        return f"https://{host}" + ("" if self.port == 443 else f":{self.port}")
 
     @property
     def origin(self) -> str:
-        return f"https://{self.name}" + ("" if self.port == 443 else f":{self.port}")
+        """The name's: passkeys and the password."""
+        return self._origin(self.name)
+
+    @property
+    def address_origin(self) -> str | None:
+        """The laptop's address: the password only."""
+        return self._origin(self.address) if self.address else None
+
+    @property
+    def origins(self) -> list[str]:
+        return [self.origin] + ([self.address_origin] if self.address else [])
+
+    @property
+    def qr_origin(self) -> str:
+        """Where the QR codes on the PC point."""
+        return self.address_origin if self.use_address and self.address else self.origin
 
 
 def computer_name() -> str:
@@ -126,6 +170,20 @@ def check_name(name: str) -> str:
     if not NAME_PATTERN.match(name):
         raise SigninError(f"“{name}” is not a usable name: letters, digits and dashes, with at least one dot")
     return name
+
+
+def check_address(address: str) -> str:
+    """The laptop's fixed address on the shop network (IPv4), or "" for none."""
+    address = address.strip()
+    if not address:
+        return ""
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError as error:
+        raise SigninError(f"“{address}” is not an address like 192.168.1.50") from error
+    if parsed.version != 4 or not parsed.is_private:
+        raise SigninError(f"{address} is not an address on a shop network (like 192.168.1.50)")
+    return str(parsed)
 
 
 class Gate:
@@ -154,84 +212,92 @@ class Gate:
 
 
 class Signin:
-    def __init__(self, folder: Path, clock: Callable[[], float] = time.monotonic,
+    def __init__(self, storage: Storage, computer: str | None = None, clock: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = datetime.now):
-        self.folder, self.clock, self.now = folder, clock, now
+        self.storage, self.clock, self.now = storage, clock, now
         self.lock = threading.RLock()
         self.gate = Gate(clock)
         self.requests: dict[str, Request] = {}
         self.adding: dict[str, _Adding] = {}
-        self.log_lines: list[dict] = []
-        self.settings = self._load_settings()
-        self.phones: list[Phone] = [Phone(**p) for p in self._read("phones.json", [])]
-        self._password = self._read("password.json", None)
-        self.computer = computer_name()
-
-    # ------------------------------------------------------------ files
-
-    def _read(self, name: str, default: object) -> object:
-        path = self.folder / name
-        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
-
-    def _write(self, name: str, data: object) -> None:
-        path = self.folder / name
-        temporary = path.with_name(name + ".part")
-        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        temporary.replace(path)
-
-    def _load_settings(self) -> Settings:
-        data = self._read("settings.json", None)
+        data = storage.load_settings()
         if data is None:
             names = default_names()
-            return Settings(names=names, name=names[0])
-        return Settings(**data)
-
-    def save_settings(self) -> None:
-        self._write("settings.json", asdict(self.settings))
-
-    def _save_phones(self) -> None:
-        self._write("phones.json", [asdict(phone) for phone in self.phones])
+            self.settings = Settings(name=names[0], names=names)
+        else:
+            self.settings = Settings(**data)
+        self.phones: list[Phone] = [Phone(**p) for p in storage.load_phones()]
+        self.computer = computer or computer_name()
 
     def log(self, event: str, **details: object) -> None:
-        line = {"at": self.now().isoformat(sep=" ", timespec="seconds"), "event": event, **details}
-        with self.lock:
-            self.log_lines.append(line)
-            with (self.folder / "log.jsonl").open("a", encoding="utf-8") as out:
-                out.write(json.dumps(line, ensure_ascii=False) + "\n")
+        self.storage.log(event, details)
 
-    # ------------------------------------------------------------ the name and the test password
+    def _save_phones(self) -> None:
+        self.storage.save_phones([asdict(phone) for phone in self.phones])
+
+    def save_settings(self) -> None:
+        self.storage.save_settings(asdict(self.settings))
+
+    # ------------------------------------------------------------ settings
 
     def use_name(self, name: str) -> bool:
-        """Use `name` from now on. True if the certificate authority must be made again
-        (a name it may not vouch for): the phones must then install it again."""
+        """The name the phones open from now on. True if the certificate authority must be
+        made again (a name it may not vouch for yet): the phones then install it again."""
         name = check_name(name)
         with self.lock:
             new_authority = name not in self.settings.names
-            if new_authority:
-                self.settings.names.append(name)
-            self.settings.name = name
+            self.settings.names = list(dict.fromkeys([name, *self.settings.names]))
+            old, self.settings.name = self.settings.name, name
             self.save_settings()
-        self.log("name", name=name, new_certificate=new_authority)
+        if old != name:
+            self.log("name", old=old, new=name, new_certificate=new_authority)
         return new_authority
 
-    @property
-    def has_password(self) -> bool:
-        return self._password is not None
+    def use_address(self, address: str) -> bool:
+        """The laptop's fixed address ("" for none). True if the authority is made again."""
+        address = check_address(address)
+        with self.lock:
+            old = self.settings.address
+            self.settings.address = address
+            if not address:
+                self.settings.use_address = False
+            self.save_settings()
+        if old != address:
+            self.log("address", old=old, new=address, new_certificate=bool(address))
+        return bool(address) and address != old
 
-    def set_password(self, password: str) -> None:
-        """The test's own password (not the shop's)."""
-        if len(password) < 4:
-            raise SigninError("Use at least 4 characters")
-        digest, salt = security.hash_password(password)
-        self._password = {"hash": digest, "salt": salt}
-        self._write("password.json", self._password)
-        self.log("test password set")
+    def set_options(self, *, discoverable: bool | None = None, use_address: bool | None = None,
+                    port: int | None = None) -> None:
+        with self.lock:
+            if discoverable is not None:
+                self.settings.discoverable = discoverable
+            if use_address is not None:
+                if use_address and not self.settings.address:
+                    raise SigninError("Set the laptop's fixed address first")
+                self.settings.use_address = use_address
+            if port is not None:
+                if not 1024 <= port <= 65535:
+                    raise SigninError("A port from 1024 to 65535")
+                self.settings.port = port
+            self.save_settings()
+        self.log("options", discoverable=self.settings.discoverable, use_address=self.settings.use_address,
+                 port=self.settings.port)
+
+    def _check_origin(self, origin: str) -> str:
+        if origin not in self.settings.origins:
+            raise SigninError(f"Open this page as {self.settings.qr_origin}")
+        return origin
+
+    def passkeys_at(self, origin: str) -> bool:
+        """Passkeys work only at the name, never at an address."""
+        return origin == self.settings.origin
+
+    # ------------------------------------------------------------ the password
 
     def _password_ok(self, password: str, where: str, action: str = "") -> None:
-        """Checks the test password against the 5-tries limit; logs every wrong try."""
-        if self._password is None:
-            raise SigninError("No test password yet")
-        ok = security.check_password(password, self._password["hash"], self._password["salt"])
+        """Checks the boss password against the 5-tries limit; logs every wrong try."""
+        if not self.storage.has_password():
+            raise SigninError("No password is set yet")
+        ok = self.storage.check_password(password)
         try:
             right = self.gate.check(ok)
         except Waiting:
@@ -242,6 +308,12 @@ class Signin:
             if self.gate.left():  # that was the 5th wrong try in a row
                 raise Waiting(self.gate.left())
             raise SigninError("That is not the password. Try again.")
+
+    def check_password(self, password: str, where: str, action: str = "") -> None:
+        """The password typed for something that is not a phone request (e.g. Add a phone):
+        the same limit and log."""
+        with self.lock:
+            self._password_ok(password, where, action)
 
     # ------------------------------------------------------------ phones
 
@@ -260,19 +332,24 @@ class Signin:
             raise SigninError("This code has run out or was used. Show a new QR on the PC.")
         return adding
 
-    def add_options(self, code: str, phone_name: str) -> str:
-        """The passkey to make on the phone (JSON for navigator.credentials.create)."""
-        phone_name = phone_name.strip()[:40] or "Boss's phone"
+    @staticmethod
+    def _phone_name(name: str) -> str:
+        return name.strip()[:40] or "Boss's phone"
+
+    def add_options(self, code: str, phone_name: str, origin: str) -> str:
+        """The passkey to make on the phone (JSON for navigator.credentials.create): only at the name."""
         with self.lock:
+            if not self.passkeys_at(self._check_origin(origin)):
+                raise SigninError("Passkeys need the shop's name: open the page by its name")
             adding = self._adding(code)
-            adding.name = phone_name
+            adding.name = self._phone_name(phone_name)
             adding.user_id = secrets.token_bytes(16)
             options = webauthn.generate_registration_options(
                 rp_id=self.settings.name,
                 rp_name="Pawn shop",
                 user_id=adding.user_id,
-                user_name=f"boss-{phone_name}",
-                user_display_name=f"Boss · {phone_name}",
+                user_name=f"boss-{adding.name}",
+                user_display_name=f"Boss · {adding.name}",
                 timeout=120_000,
                 authenticator_selection=AuthenticatorSelectionCriteria(
                     authenticator_attachment=AuthenticatorAttachment.PLATFORM,
@@ -284,15 +361,28 @@ class Signin:
                     user_verification=UserVerificationRequirement.REQUIRED,
                 ),
                 exclude_credentials=[
-                    PublicKeyCredentialDescriptor(id=base64url_to_bytes(phone.credential_id)) for phone in self.phones
+                    PublicKeyCredentialDescriptor(id=base64url_to_bytes(phone.credential_id))
+                    for phone in self.phones if phone.has_passkey
                 ],
             )
             adding.challenge = options.challenge
             return webauthn.options_to_json(options)
 
+    def _new_phone(self, name: str, **passkey: object) -> tuple[Phone, str]:
+        token = secrets.token_urlsafe(32)
+        phone = Phone(
+            id=secrets.token_hex(4), name=name, added=self.now().isoformat(sep=" ", timespec="seconds"),
+            token_hash=hashlib.sha256(token.encode()).hexdigest(), **passkey,
+        )
+        self.phones.append(phone)
+        self._save_phones()
+        return phone, token
+
     def finish_adding(self, code: str, credential: dict | str, origin: str) -> tuple[Phone, str]:
         """Checks the new passkey; the phone, and its token (the phone keeps it as a cookie)."""
         with self.lock:
+            if not self.passkeys_at(self._check_origin(origin)):
+                raise SigninError("Passkeys need the shop's name: open the page by its name")
             adding = self._adding(code)
             if adding.challenge is None:
                 raise SigninError("Start again on the phone")
@@ -308,20 +398,25 @@ class Signin:
                 self.log("add a phone: refused", reason=str(error))
                 raise SigninError(f"The passkey was not accepted: {error}") from error
             del self.adding[code]  # the code is used
-            token = secrets.token_urlsafe(32)
-            phone = Phone(
-                id=secrets.token_hex(4),
-                name=adding.name,
-                added=self.now().isoformat(sep=" ", timespec="seconds"),
+            phone, token = self._new_phone(
+                adding.name,
                 credential_id=bytes_to_base64url(verified.credential_id),
                 public_key=bytes_to_base64url(verified.credential_public_key),
                 sign_count=verified.sign_count,
-                token_hash=hashlib.sha256(token.encode()).hexdigest(),
                 user_id=bytes_to_base64url(adding.user_id),
             )
-            self.phones.append(phone)
-            self._save_phones()
-        self.log("phone added", phone=phone.name, origin=origin, discoverable=self.settings.discoverable)
+        self.log("phone added", phone=phone.name, passkey=True, discoverable=self.settings.discoverable)
+        return phone, token
+
+    def add_without_passkey(self, code: str, phone_name: str, origin: str) -> tuple[Phone, str]:
+        """At the laptop's address (no name works): the phone approves with the password only."""
+        with self.lock:
+            if self.passkeys_at(self._check_origin(origin)):
+                raise SigninError("At the shop's name, the phone is added with its passkey")
+            self._adding(code)
+            del self.adding[code]
+            phone, token = self._new_phone(self._phone_name(phone_name))
+        self.log("phone added", phone=phone.name, passkey=False)
         return phone, token
 
     def phone_for(self, token: str | None) -> Phone:
@@ -332,23 +427,26 @@ class Signin:
                     return phone
         raise NotAPhone("This phone is not added. On the PC: Add a phone, then scan its QR code.")
 
-    def remove_phone(self, phone_id: str) -> None:
+    def remove_phone(self, phone_id: str) -> Phone:
         """At once: its token opens nothing any more."""
         with self.lock:
             phone = next(p for p in self.phones if p.id == phone_id)
             self.phones.remove(phone)
             self._save_phones()
         self.log("phone removed", phone=phone.name)
+        return phone
 
     # ------------------------------------------------------------ requests
 
-    def ask(self, action: str) -> Request:
+    def ask(self, action: str, loan_id: int | None = None) -> Request:
         """The PC asks the boss: a new request (an older one still waiting is cancelled)."""
         with self.lock:
             for old in self.requests.values():
                 if old.status == "waiting":
                     self._finish(old, "cancelled")
-            request = Request(secrets.token_urlsafe(12), action, self.computer, self.clock(), secrets.token_bytes(32))
+            request = Request(
+                secrets.token_urlsafe(12), action, self.computer, self.clock(), secrets.token_bytes(32), loan_id
+            )
             self.requests[request.id] = request
         self.log("request", action=action, request=request.id)
         return request
@@ -366,11 +464,10 @@ class Signin:
 
     def _finish(self, request: Request, status: str, how: str = "", by: str = "") -> None:
         request.status, request.how, request.by = status, how, by
-        self.log(status, action=request.action, request=request.id, how=how, phone=by)
+        self.log(status, action=request.action, request=request.id, how=how, phone=by, loan_id=request.loan_id)
 
     def _waiting(self, request_id: str) -> Request:
-        request = self.requests.get(request_id)
-        if request is None:
+        if request_id not in self.requests:
             raise SigninError("This request is not known here")
         request = self.status(request_id)
         if request.status != "waiting":
@@ -399,6 +496,8 @@ class Signin:
         """The passkey check for this one request: its own challenge, this phone's passkey only."""
         phone = self.phone_for(token)
         with self.lock:
+            if not phone.has_passkey:
+                raise SigninError("This phone was added without a passkey: use the password")
             request = self._waiting(request_id)
             options = webauthn.generate_authentication_options(
                 rp_id=self.settings.name,
@@ -414,7 +513,7 @@ class Signin:
         with self.lock:
             request = self._waiting(request_id)
             data = json.loads(credential) if isinstance(credential, str) else credential
-            if data.get("id") != phone.credential_id:  # only this phone's own passkey
+            if not phone.has_passkey or data.get("id") != phone.credential_id:  # only this phone's own passkey
                 self.log("approve refused: another passkey", action=request.action, phone=phone.name)
                 raise SigninError("That passkey is not this phone's")
             try:
@@ -441,6 +540,8 @@ class Signin:
         with self.lock:
             request = self._waiting(request_id)
             self._password_ok(password, f"phone {phone.name}", request.action)
+            phone.last_used = self.now().isoformat(sep=" ", timespec="seconds")
+            self._save_phones()
             self._finish(request, "approved", "password on the phone", phone.name)
             return request
 
@@ -458,3 +559,18 @@ class Signin:
             request = self._waiting(request_id)
             self._finish(request, "refused", "", phone.name)
             return request
+
+    # ------------------------------------------------------------ the password, changed on the phone
+
+    def change_password(self, token: str | None, current: str, new: str, repeat: str,
+                        new_password_problem: Callable[[str, str], str | None]) -> None:
+        """From a registered phone, so nobody at the PC sees it typed. `new_password_problem`:
+        the app's own rules for a new password."""
+        phone = self.phone_for(token)
+        with self.lock:
+            self._password_ok(current, f"phone {phone.name}", "change the password")
+            problem = new_password_problem(new, repeat)
+            if problem:
+                raise SigninError(problem)
+            self.storage.set_password(new)
+        self.log("password changed", phone=phone.name)

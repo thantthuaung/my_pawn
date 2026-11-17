@@ -8,6 +8,7 @@ phone test is the plan's home test and shop test."""
 import base64
 import hashlib
 import http.client
+import ipaddress
 import json
 import os
 import socket
@@ -22,20 +23,23 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from cryptography.x509.verification import PolicyBuilder, Store, VerificationError
 
-from phone_signin_test import certs as certs_module
-from phone_signin_test import folder as folder_module
-from phone_signin_test import web
-from phone_signin_test.signin import (
+from pawnshop.phone import certs as certs_module
+from pawnshop.phone import web
+from pawnshop.phone.signin import (
     ADD_CODE_SECONDS,
     REQUEST_SECONDS,
     NotAPhone,
     Signin,
     SigninError,
     Waiting,
+    check_address,
     check_name,
 )
+from phone_signin_test import folder as folder_module
+from phone_signin_test.storage import FileStorage
 
 NAME = "pawnshop.test"
+ADDRESS = "192.168.77.7"  # the laptop's fixed address in these tests
 PASSWORD = "test-1234"
 
 
@@ -102,19 +106,26 @@ def clock():
 
 @pytest.fixture
 def signin(tmp_path, clock):
-    s = Signin(tmp_path, clock=clock, now=lambda: datetime(2026, 11, 17, 10, 0))
-    s.settings.names = [NAME]
-    s.settings.name = NAME
-    s.settings.port = 8443
-    s.set_password(PASSWORD)
+    storage = FileStorage(tmp_path)
+    storage.save_settings({"name": NAME, "names": [NAME], "port": 8443})
+    s = Signin(storage, clock=clock, now=lambda: datetime(2026, 11, 17, 10, 0))
+    storage.set_password(PASSWORD)
     return s
 
 
 def add_phone(s: Signin, name: str = "Boss's Samsung") -> SoftPhone:
     phone = SoftPhone(s.settings.origin)
     code = s.start_adding(PASSWORD)
-    _, phone.token = s.finish_adding(code, phone.create(s.add_options(code, name)), s.settings.origin)
+    options = s.add_options(code, name, s.settings.origin)
+    _, phone.token = s.finish_adding(code, phone.create(options), s.settings.origin)
     return phone
+
+
+def ensure(names, address=None, now=None, keys=None):
+    """The certificates, kept in `keys` (a dict) as the app keeps them in its database."""
+    keys = {} if keys is None else keys
+    made = certs_module.ensure(keys.get, keys.__setitem__, names, address, now)
+    return made, keys
 
 
 def approve(s: Signin, phone: SoftPhone, request_id: str, **kwargs):
@@ -122,7 +133,7 @@ def approve(s: Signin, phone: SoftPhone, request_id: str, **kwargs):
 
 
 def events(s: Signin) -> list[str]:
-    return [line["event"] for line in s.log_lines]
+    return [line["event"] for line in s.storage.log_lines]
 
 
 # ============================================================== phones
@@ -133,7 +144,7 @@ def test_a_phone_is_added_with_the_password_once_and_a_one_time_code(signin, clo
         signin.start_adding("wrong")
     phone = SoftPhone(signin.settings.origin)
     code = signin.start_adding(PASSWORD)
-    options = json.loads(signin.add_options(code, "Boss's Samsung"))
+    options = json.loads(signin.add_options(code, "Boss's Samsung", signin.settings.origin))
     assert options["rp"]["id"] == NAME and options["authenticatorSelection"]["userVerification"] == "required"
     assert options["authenticatorSelection"]["authenticatorAttachment"] == "platform"
     with pytest.raises(SigninError, match="not accepted"):  # no fingerprint, face or screen lock
@@ -141,13 +152,13 @@ def test_a_phone_is_added_with_the_password_once_and_a_one_time_code(signin, clo
     added, token = signin.finish_adding(code, phone.create(json.dumps(options)), signin.settings.origin)
     assert added.name == "Boss's Samsung" and signin.phone_for(token) is added
     with pytest.raises(SigninError, match="run out or was used"):  # one time only
-        signin.add_options(code, "again")
+        signin.add_options(code, "again", signin.settings.origin)
     saved = json.loads((tmp_path / "phones.json").read_text())
     assert saved[0]["token_hash"] == hashlib.sha256(token.encode()).hexdigest() and token not in json.dumps(saved)
     late = signin.start_adding(PASSWORD)
     clock.t += ADD_CODE_SECONDS + 1
     with pytest.raises(SigninError, match="run out"):
-        signin.add_options(late, "late")
+        signin.add_options(late, "late", signin.settings.origin)
     assert "phone added" in events(signin) and "wrong password" in events(signin)
 
 
@@ -156,7 +167,7 @@ def test_each_phone_gets_its_own_user_so_a_new_passkey_never_replaces_another(si
     users = {phone.user_id for phone in signin.phones}
     assert len(users) == 2 and first.token != second.token
     code = signin.start_adding(PASSWORD)
-    excluded = json.loads(signin.add_options(code, "third"))["excludeCredentials"]
+    excluded = json.loads(signin.add_options(code, "third", signin.settings.origin))["excludeCredentials"]
     assert {c["id"] for c in excluded} == {b64u(first.credential_id), b64u(second.credential_id)}
 
 
@@ -300,14 +311,14 @@ def verify(certs: certs_module.Certs, name: str, leaf: x509.Certificate | None =
 
 def test_the_shop_certificate_vouches_only_for_the_shops_names(tmp_path):
     names = ["pawnshop.lan", "pawnshop.local", "macbook.local"]
-    made = certs_module.ensure(tmp_path, names)
+    made, keys = ensure(names)
     for name in names:
         verify(made, name)
     assert made.names == names and made.fingerprint.count(":") == 31
     assert made.ca.extensions.get_extension_for_class(x509.NameConstraints).critical
     # Even with the authority's key, a certificate for another site is refused (name constraints).
     key = ec.generate_private_key(ec.SECP256R1())
-    ca_key = serialization.load_pem_private_key((tmp_path / certs_module.CA_KEY).read_bytes(), None)
+    ca_key = serialization.load_pem_private_key(keys[certs_module.CA_KEY].encode(), None)
     rogue = (
         x509.CertificateBuilder()
         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "bank.example")]))
@@ -323,15 +334,15 @@ def test_the_shop_certificate_vouches_only_for_the_shops_names(tmp_path):
 
 def test_the_laptop_certificate_starts_days_back_and_is_made_again_only_when_needed(tmp_path):
     now = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
-    first = certs_module.ensure(tmp_path, ["pawnshop.lan", "pawnshop.local"], now)
+    first, keys = ensure(["pawnshop.lan", "pawnshop.local"], now=now)
     assert first.laptop.not_valid_before_utc == now - timedelta(days=3)
     assert first.laptop.not_valid_after_utc == now + timedelta(days=397)
-    again = certs_module.ensure(tmp_path, ["pawnshop.lan", "pawnshop.local"], now + timedelta(days=100))
+    again, _ = ensure(["pawnshop.lan", "pawnshop.local"], now=now + timedelta(days=100), keys=keys)
     assert again.ca == first.ca and again.laptop == first.laptop  # nothing to install again
     later = now + timedelta(days=380)  # within 30 days of the end: a new laptop certificate, same authority
-    renewed = certs_module.ensure(tmp_path, ["pawnshop.lan", "pawnshop.local"], later)
+    renewed, _ = ensure(["pawnshop.lan", "pawnshop.local"], now=later, keys=keys)
     assert renewed.ca == first.ca and renewed.laptop.serial_number != first.laptop.serial_number
-    other = certs_module.ensure(tmp_path, ["pawnshop.home"], later)  # a name it may not vouch for
+    other, _ = ensure(["pawnshop.home"], now=later, keys=keys)  # a name it may not vouch for
     assert other.ca != first.ca  # a new authority: the phones install it again
 
 
@@ -364,32 +375,33 @@ def free_port() -> int:
 
 
 class Https(http.client.HTTPSConnection):
-    """Connects to this computer but checks the certificate for NAME, as the phone does."""
+    """Connects to this computer but checks the certificate for NAME (or the address), as the phone does."""
 
-    def __init__(self, port: int, context: ssl.SSLContext):
-        super().__init__(NAME, port, context=context)
+    def __init__(self, port: int, context: ssl.SSLContext, host: str = NAME):
+        super().__init__(host, port, context=context)
         self.real_port = port
 
     def connect(self):
         sock = socket.create_connection(("127.0.0.1", self.real_port), timeout=5)
-        self.sock = self._context.wrap_socket(sock, server_hostname=NAME)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
 @pytest.fixture
 def served(signin, tmp_path):
     signin.settings.port = free_port()
-    made = certs_module.ensure(tmp_path, [NAME])
-    server = web.phone_server(signin, made, host="127.0.0.1")
+    signin.settings.address = ADDRESS
+    made, _ = ensure([NAME], ADDRESS)
+    server = web.phone_server(signin, made, host="127.0.0.1", new_password_problem=lambda new, repeat: None)
     context = ssl.create_default_context(cadata=made.ca.public_bytes(serialization.Encoding.PEM).decode())
     yield signin, made, server, context
     server.stop()
 
 
-def call(context, port, method, path, body=None, cookie=None, origin: bool | str = True):
-    connection = Https(port, context)
+def call(context, port, method, path, body=None, cookie=None, origin: bool | str = True, host: str = NAME):
+    connection = Https(port, context, host)
     headers = {"Content-Type": "application/json"}
     if origin:
-        headers["Origin"] = origin if isinstance(origin, str) else f"https://{NAME}:{port}"
+        headers["Origin"] = origin if isinstance(origin, str) else f"https://{host}:{port}"
     if cookie:
         headers["Cookie"] = cookie
     connection.request(method, path, json.dumps(body) if body is not None else None, headers)
@@ -436,7 +448,7 @@ def test_the_phone_pages_over_https_end_to_end(served):
 
 
 def test_the_certificate_download_only_while_its_qr_shows(signin, tmp_path):
-    made = certs_module.ensure(tmp_path, [NAME])
+    made, _ = ensure([NAME])
     port = free_port()
     server = web.certificate_server(signin, made, port, host="127.0.0.1")
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -509,3 +521,99 @@ def test_the_certificate_qr_starts_and_stops_the_download(window, signin):
     assert window.cert_server is None
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=2).close()
+
+
+# ============================================================== the laptop's address: the password only
+
+
+def test_the_certificate_also_covers_the_laptops_fixed_address_and_no_other(tmp_path):
+    made, keys = ensure([NAME, "pawnshop.lan"], ADDRESS)
+    assert made.addresses == [ADDRESS] and made.names == [NAME, "pawnshop.lan"]
+    store = Store([made.ca])
+    when = datetime.now(timezone.utc)
+    for name in (x509.IPAddress(ipaddress.ip_address(ADDRESS)), x509.DNSName(NAME)):
+        PolicyBuilder().store(store).time(when).build_server_verifier(name).verify(made.laptop, [])
+    # Even with the authority's key, a certificate for another address is refused.
+    ca_key = serialization.load_pem_private_key(keys[certs_module.CA_KEY].encode(), None)
+    key = ec.generate_private_key(ec.SECP256R1())
+    other = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "router")]))
+        .issuer_name(made.ca.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before(when - timedelta(days=1)).not_valid_after(when + timedelta(days=30))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("192.168.77.1"))]),
+                       critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    with pytest.raises(VerificationError):
+        PolicyBuilder().store(store).time(when).build_server_verifier(
+            x509.IPAddress(ipaddress.ip_address("192.168.77.1"))
+        ).verify(other, [])
+    same, _ = ensure([NAME, "pawnshop.lan"], ADDRESS, keys=keys)
+    assert same.ca == made.ca and same.laptop == made.laptop  # nothing to install again
+    moved, _ = ensure([NAME, "pawnshop.lan"], "192.168.77.8", keys=keys)
+    assert moved.ca != made.ca  # another address: a new authority
+
+
+def test_addresses_are_checked():
+    assert check_address(" 192.168.1.50 ") == "192.168.1.50" and check_address("") == ""
+    for bad in ("pawnshop.lan", "8.8.8.8", "192.168.1.300", "::1"):
+        with pytest.raises(SigninError):
+            check_address(bad)
+
+
+def test_at_the_address_a_phone_is_added_and_approves_with_the_password_only(signin):
+    signin.use_address(ADDRESS)
+    at_address = signin.settings.address_origin
+    assert at_address == f"https://{ADDRESS}:8443" and signin.settings.origins == [signin.settings.origin, at_address]
+    code = signin.start_adding(PASSWORD)
+    with pytest.raises(SigninError, match="need the shop's name"):
+        signin.add_options(code, "Pixel", at_address)  # no passkeys at an address
+    with pytest.raises(SigninError, match="Open this page as"):
+        signin.add_without_passkey(code, "Pixel", "https://evil.test")
+    with pytest.raises(SigninError, match="with its passkey"):
+        signin.add_without_passkey(code, "Pixel", signin.settings.origin)  # at the name: the passkey
+    phone, token = signin.add_without_passkey(code, "Pixel", at_address)
+    assert not phone.has_passkey and signin.phone_for(token) is phone
+    request = signin.ask("Open Admin")
+    assert [r["id"] for r in signin.waiting(token)] == [request.id]
+    with pytest.raises(SigninError, match="use the password"):
+        signin.approve_options(token, request.id)
+    done = signin.approve_with_password(token, request.id, PASSWORD)
+    assert (done.how, done.by) == ("password on the phone", "Pixel")
+    signin.set_options(use_address=True)
+    assert signin.settings.qr_origin == at_address  # the QR codes open the address
+    signin.use_address("")
+    assert signin.settings.qr_origin == signin.settings.origin and not signin.settings.use_address
+
+
+def test_the_boss_password_is_changed_on_the_phone(signin):
+    phone = add_phone(signin)
+    rules = lambda new, repeat: "The two new passwords are not the same" if new != repeat else None  # noqa: E731
+    with pytest.raises(SigninError, match="not the password"):
+        signin.change_password(phone.token, "wrong", "new-pass", "new-pass", rules)
+    with pytest.raises(SigninError, match="not the same"):
+        signin.change_password(phone.token, PASSWORD, "new-pass", "other", rules)
+    with pytest.raises(NotAPhone):
+        signin.change_password(None, PASSWORD, "new-pass", "new-pass", rules)
+    signin.change_password(phone.token, PASSWORD, "new-pass", "new-pass", rules)
+    assert signin.storage.check_password("new-pass") and not signin.storage.check_password(PASSWORD)
+    assert "password changed" in events(signin) and "wrong password" in events(signin)
+
+
+def test_the_pages_at_the_address_are_for_the_password(served):
+    signin, made, server, context = served
+    port = server.port
+    response, page = call(context, port, "GET", "/", host=ADDRESS)  # checked against the address
+    assert response.status == 200 and b'passkeysHere = false' in page
+    response, page = call(context, port, "GET", "/")
+    assert b'passkeysHere = true' in page
+    code = signin.start_adding(PASSWORD)
+    response, data = call(context, port, "POST", "/api/add/plain", {"code": code, "name": "Pixel"}, host=ADDRESS)
+    assert response.status == 200
+    cookie = response.getheader("Set-Cookie").split(";")[0]
+    response, data = call(context, port, "GET", "/api/waiting", cookie=cookie, host=ADDRESS)
+    assert json.loads(data) == {"phone": "Pixel", "passkey": False, "requests": []}
+    response, data = call(context, port, "POST", "/api/change-password",
+                          {"current": PASSWORD, "new": "new-pass", "repeat": "new-pass"}, cookie=cookie, host=ADDRESS)
+    assert json.loads(data) == {"changed": True} and signin.storage.check_password("new-pass")

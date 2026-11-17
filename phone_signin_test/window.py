@@ -9,10 +9,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import segno
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QPixmap
-from PySide6.QtNetwork import QAbstractSocket, QNetworkInterface
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -25,12 +22,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from phone_signin_test import certs as certs_module
-from phone_signin_test import folder as folder_module
-from phone_signin_test.signin import CERT_PORT, Signin, SigninError, Waiting
-from phone_signin_test.web import Server, certificate_server, phone_server
+from pawnshop.phone import certs as certs_module
+from pawnshop.phone.signin import CERT_PORT, Signin, SigninError, Waiting
+from pawnshop.phone.web import Server, certificate_server, phone_server
 from pawnshop.ui.lock import password_box
+from pawnshop.ui.qr import lan_addresses, qr_pixmap
 from pawnshop.ui.widgets import Card, button, label, message, set_message
+from phone_signin_test import folder as folder_module
+from phone_signin_test.storage import FileStorage
 
 ACTIONS = [  # what the app will ask the boss for (PHONE_SIGNIN_PLAN.md): a few to try
     "Open Admin",
@@ -47,41 +46,11 @@ RESULTS = {
 }
 
 
-def lan_addresses() -> list[str]:
-    """This computer's IPv4 addresses on the local network (no internet needed), shop-like ones first."""
-    found = []
-    for address in QNetworkInterface.allAddresses():
-        if address.protocol() != QAbstractSocket.NetworkLayerProtocol.IPv4Protocol or address.isLoopback():
-            continue
-        text = address.toString()
-        if text.startswith("169.254."):
-            continue
-        found.append(text)
-    private = ("192.168.", "10.", "172.")
-    return sorted(found, key=lambda ip: (not ip.startswith(private), ip))
-
-
-def qr_pixmap(text: str, scale: int = 6) -> QPixmap:
-    from io import BytesIO
-
-    buffer = BytesIO()
-    segno.make(text, error="m").save(buffer, kind="png", scale=scale, border=2)
-    pixmap = QPixmap()
-    pixmap.loadFromData(buffer.getvalue(), "PNG")
-    return pixmap
-
-
-def qr_label(text: str, scale: int = 6) -> QLabel:
-    widget = QLabel()
-    widget.setPixmap(qr_pixmap(text, scale))
-    widget.setAlignment(Qt.AlignmentFlag.AlignLeft)
-    return widget
-
-
 class TestWindow(QWidget):
     def __init__(self, signin: Signin, cert_port: int = CERT_PORT, listen: str = "0.0.0.0"):
         super().__init__()
         self.signin, self.cert_port, self.listen = signin, cert_port, listen
+        self.storage: FileStorage = signin.storage
         self.server: Server | None = None
         self.cert_server: Server | None = None
         self.certs: certs_module.Certs | None = None
@@ -109,7 +78,7 @@ class TestWindow(QWidget):
         title.addWidget(label("Phone sign-in test", "pageTitle"))
         title.addWidget(label(
             "Stage 1 of PHONE_SIGNIN_PLAN.md. A separate test: it never touches the shop's records. "
-            f"Its own folder: {signin.folder}",
+            f"Its own folder: {signin.storage.folder}",
             "pageHint", wrap=True,
         ))
         layout.addLayout(title)
@@ -160,6 +129,20 @@ class TestWindow(QWidget):
         row.addWidget(self.use_name_button)
         card.body.addWidget(label("Name to try (pawnshop.lan, the PC's own NAME.local, …):", "fieldLabel"))
         card.body.addLayout(row)
+        card.body.addWidget(label("The laptop's fixed address (if no name works: the password only):", "fieldLabel"))
+        address_row = QHBoxLayout()
+        address_row.setSpacing(10)
+        self.address_box = QComboBox()
+        self.address_box.setEditable(True)
+        self.address_box.addItems([""] + lan_addresses())
+        self.address_box.setCurrentText(self.signin.settings.address)
+        address_row.addWidget(self.address_box, 1)
+        self.use_address_button = button("Use this address")
+        address_row.addWidget(self.use_address_button)
+        card.body.addLayout(address_row)
+        self.qr_by_address = QCheckBox("QR codes open the address (no name works: the password only)")
+        self.qr_by_address.setChecked(self.signin.settings.use_address)
+        card.body.addWidget(self.qr_by_address)
         self.discoverable = QCheckBox("Ask for a discoverable passkey (try this if Add a phone fails)")
         self.discoverable.setChecked(self.signin.settings.discoverable)
         card.body.addWidget(self.discoverable)
@@ -167,12 +150,14 @@ class TestWindow(QWidget):
         self.name_note.hide()
         card.body.addWidget(self.name_note)
         self.use_name_button.clicked.connect(self.use_name)
+        self.use_address_button.clicked.connect(self.use_address)
+        self.qr_by_address.toggled.connect(self._qr_by_address)
         self.discoverable.toggled.connect(self._discoverable)
         return card
 
     def _fill_address(self) -> None:
         settings = self.signin.settings
-        self.address.setText(settings.origin)
+        self.address.setText(settings.qr_origin)
         addresses = lan_addresses()
         self.computer.setText(
             f"This computer: {self.signin.computer} · IP: {', '.join(addresses) or 'not on a network'} · "
@@ -187,11 +172,12 @@ class TestWindow(QWidget):
             self.server.stop()
             self.server = None
         settings = self.signin.settings
-        names = [settings.name] + [name for name in settings.names if name != settings.name]
-        self.certs = certs_module.ensure(self.signin.folder, names)
+        self.certs = certs_module.ensure(self.storage.load_pem, self.storage.save_pem, settings.names,
+                                         settings.address or None)
         try:
             self.server = phone_server(self.signin, self.certs, host=self.listen)
-            set_message(self.server_state, f"Waiting for phones at {settings.origin}", "success")
+            where = " and ".join(settings.origins)
+            set_message(self.server_state, f"Waiting for phones at {where}", "success")
         except OSError as error:
             set_message(self.server_state, f"Can't listen on port {settings.port}: {error}", "danger")
         self._fill_address()
@@ -210,9 +196,30 @@ class TestWindow(QWidget):
             set_message(self.name_note, f"Now using {self.signin.settings.name}. Phones added with another name "
                                         "must be added again for this one (a passkey belongs to one name).", "info")
 
+    def use_address(self) -> None:
+        try:
+            new_authority = self.signin.use_address(self.address_box.currentText())
+        except SigninError as error:
+            set_message(self.name_note, str(error), "danger")
+            return
+        self.start_server()
+        if new_authority:
+            set_message(self.name_note, "A new shop certificate was made for this address: every phone must "
+                                        "install it again (Get the shop certificate).", "warning")
+        else:
+            self.name_note.hide()
+
+    def _qr_by_address(self, on: bool) -> None:
+        try:
+            self.signin.set_options(use_address=on)
+        except SigninError as error:
+            set_message(self.name_note, str(error), "danger")
+            self.qr_by_address.setChecked(False)
+            return
+        self._fill_address()
+
     def _discoverable(self, on: bool) -> None:
-        self.signin.settings.discoverable = on
-        self.signin.save_settings()
+        self.signin.set_options(discoverable=on)
 
     # ------------------------------------------------------------ the test password
 
@@ -234,14 +241,14 @@ class TestWindow(QWidget):
         return card
 
     def _show_password_state(self) -> None:
-        if self.signin.has_password:
+        if self.storage.has_password():
             set_message(self.password_note, "A test password is set.", "success")
         else:
             set_message(self.password_note, "Set a test password first.", "warning")
 
     def set_password(self) -> None:
         try:
-            self.signin.set_password(self.new_password.text())
+            self.storage.set_password(self.new_password.text())
         except SigninError as error:
             set_message(self.password_note, str(error), "danger")
             return
@@ -413,7 +420,7 @@ class TestWindow(QWidget):
             return
         self.adding_started = self.signin.clock()
         self.phone_count = len(self.signin.phones)
-        url = f"{self.signin.settings.origin}/add/{self.adding_code}"
+        url = f"{self.signin.settings.qr_origin}/add/{self.adding_code}"
         self.add_ask.hide()
         self.add_error.hide()
         self.add_qr.setPixmap(qr_pixmap(url, 5))
@@ -466,7 +473,7 @@ class TestWindow(QWidget):
         request = self.signin.ask(self.action_box.currentText())
         self.request_id = request.id
         self.request_action.setText(f"{request.action} · on {request.computer}")
-        self.request_qr.setPixmap(qr_pixmap(f"{self.signin.settings.origin}/r/{request.id}", 5))
+        self.request_qr.setPixmap(qr_pixmap(f"{self.signin.settings.qr_origin}/r/{request.id}", 5))
         self.request_qr.show()
         self.request_result.hide()
         self.pc_ask.hide()
@@ -520,7 +527,7 @@ class TestWindow(QWidget):
             self.add_text.setText(f"Added: {phone.name}. Now try Ask the boss.")
             self.adding_code = None
             self._fill_phones()
-        if len(self.signin.log_lines) != self._log_shown:
+        if len(self.storage.log_lines) != self._log_shown:
             self._fill_log()
 
     def _build_log(self) -> Card:
@@ -532,8 +539,8 @@ class TestWindow(QWidget):
         return card
 
     def _fill_log(self) -> None:
-        lines = self.signin.log_lines[-14:]
-        self._log_shown = len(self.signin.log_lines)
+        lines = self.storage.log_lines[-14:]
+        self._log_shown = len(self.storage.log_lines)
         text = []
         for line in reversed(lines):
             details = " · ".join(f"{key} {value}" for key, value in line.items() if key not in ("at", "event") and value)
@@ -560,6 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--folder", type=Path, default=None, help="its own folder (default: ~/PawnShopPhoneTest)")
     parser.add_argument("--name", help="the name the phones open, e.g. pawnshop.lan or PAWNSHOP.local")
     parser.add_argument("--port", type=int, help="the phone pages' port (default 8443)")
+    parser.add_argument("--address", help="the laptop's fixed address, e.g. 192.168.1.50 (password only there)")
     args = parser.parse_args(argv)
     try:
         folder = folder_module.check(args.folder or folder_module.default_folder())
@@ -571,12 +579,13 @@ def main(argv: list[str] | None = None) -> int:
 
     app_module.apply_style(app)
     app.setStyleSheet(app.styleSheet() + STYLE)
-    signin = Signin(folder, now=datetime.now)
+    signin = Signin(FileStorage(folder), now=datetime.now)
     if args.port:
-        signin.settings.port = args.port
-        signin.save_settings()
+        signin.set_options(port=args.port)
     if args.name:
         signin.use_name(args.name)
+    if args.address is not None:
+        signin.use_address(args.address)
     window = TestWindow(signin)
     window.show()
     return app.exec()
