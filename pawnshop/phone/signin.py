@@ -344,18 +344,20 @@ class Signin:
 
     # ------------------------------------------------------------ the password
 
-    def _password_ok(self, password: str, where: str, action: str = "") -> None:
-        """Checks the boss password against the 5-tries limit; logs every wrong try."""
+    def _password_ok(self, password: str, where: str, action: str = "", loan_id: int | None = None) -> None:
+        """Checks the boss password against the 5-tries limit; logs every wrong try (with
+        the loan, for a request about one: the change log names it)."""
         if not self.storage.has_password():
             raise SigninError("No password is set yet")
         ok = self.storage.check_password(password)
         try:
             right = self.gate.check(ok)
         except Waiting:
-            self.log("password refused: waiting", where=where, action=action, seconds=self.gate.left())
+            self.log("password refused: waiting", where=where, action=action, seconds=self.gate.left(),
+                     loan_id=loan_id)
             raise
         if not right:
-            self.log("wrong password", where=where, action=action)
+            self.log("wrong password", where=where, action=action, loan_id=loan_id)
             if self.gate.left():  # that was the 5th wrong try in a row
                 raise Waiting(self.gate.left())
             raise WrongPassword("That is not the password. Try again.")
@@ -633,7 +635,8 @@ class Signin:
             request = self._waiting(request_id)
             data = json.loads(credential) if isinstance(credential, str) else credential
             if not phone.has_passkey or data.get("id") != phone.credential_id:  # only this phone's own passkey
-                self.log("approve refused: another passkey", action=request.action, phone=phone.name)
+                self.log("approve refused: another passkey", action=request.action, phone=phone.name,
+                         loan_id=request.loan_id)
                 raise SigninError("That passkey is not this phone's")
             try:
                 verified = webauthn.verify_authentication_response(
@@ -646,7 +649,8 @@ class Signin:
                     require_user_verification=True,
                 )
             except Exception as error:  # noqa: BLE001 - the library's own errors: refused
-                self.log("approve refused", action=request.action, phone=phone.name, reason=str(error))
+                self.log("approve refused", action=request.action, phone=phone.name, reason=str(error),
+                         loan_id=request.loan_id)
                 raise SigninError(f"The passkey check failed: {error}") from error
             phone.sign_count = verified.new_sign_count
             phone.last_used = self.now().isoformat(sep=" ", timespec="seconds")
@@ -662,7 +666,7 @@ class Signin:
             request = self._waiting(request_id)
             if not signed_by(phone.app_key, signature, app_approve_message(request.id, request.challenge)):
                 self.log("approve refused", action=request.action, phone=phone.name, way="app",
-                         reason="the app's signature does not match")
+                         reason="the app's signature does not match", loan_id=request.loan_id)
                 raise SigninError("The fingerprint check failed. Try again.")
             phone.last_used = self.now().isoformat(sep=" ", timespec="seconds")
             self._save_phones()
@@ -673,7 +677,7 @@ class Signin:
         phone = self.phone_for(token)
         with self.lock:
             request = self._waiting(request_id)
-            self._password_ok(password, f"phone {phone.name}", request.action)
+            self._password_ok(password, f"phone {phone.name}", request.action, request.loan_id)
             phone.last_used = self.now().isoformat(sep=" ", timespec="seconds")
             self._save_phones()
             self._finish(request, "approved", "password on the phone", phone.name)
@@ -683,7 +687,7 @@ class Signin:
         """The backup: "Type the password here instead"."""
         with self.lock:
             request = self._waiting(request_id)
-            self._password_ok(password, "PC", request.action)
+            self._password_ok(password, "PC", request.action, request.loan_id)
             self._finish(request, "approved", "password on the PC")
             return request
 

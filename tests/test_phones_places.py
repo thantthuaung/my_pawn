@@ -18,7 +18,9 @@ from test_reports import choose_file, mockup_day, open_reports
 
 from pawnshop import night_draft, security
 from pawnshop.repo import CaseStatus, NewLoan
+from pawnshop.phone.signin import SigninError
 from pawnshop.ui import strings as s
+from pawnshop.ui.admin import log_cells
 from pawnshop.ui.boss_screen import BossAsk
 from pawnshop.ui.customer_screen import CustomerScreen
 
@@ -213,6 +215,29 @@ def test_the_counters_special_rate_asks_the_phone_each_time(shop, phone):
     assert entry.loan_id == loan.id and entry.old_value == "approved"  # in that loan's History too
     c.special_switch.click()
     assert panel.what.text() == "Turn off the special rate · B-14 · U Kyaw Min" and panel.request is not request
+
+
+def test_the_change_log_names_the_loan_of_a_request_about_it(shop, phone):
+    """Every row of a request about a loan names it in the Loan column, as other loan
+    changes do: a wrong password, a failed fingerprint check, and how it ended."""
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-21", name="Daw Aye Aye")
+    c = shop.find(loan)
+    c.special_switch.click()
+    panel = c.special_ok.panel
+    panel.instead_button.click()
+    panel.password_input.setText("wrong")
+    panel.ok_button.click()
+    signin = shop.phones.signin
+    request = panel.request
+    with pytest.raises(SigninError):  # no fingerprint: the check fails
+        signin.approve(phone.token, request.id, phone.get(signin.approve_options(phone.token, request.id), uv=False))
+    boss_approves(shop, phone, panel)
+    rows = [entry for entry in shop.repo.audit_entries() if entry.what == "phone"][:3]
+    assert [entry.old_value for entry in rows] == ["approved", "check_failed", "wrong_password"]
+    for entry in rows:
+        assert entry.loan_id == loan.id
+        assert log_cells(entry)[1].text == s.loan_label(s.item_label(entry), "Daw Aye Aye")
+    assert "B-21" in log_cells(rows[0])[1].text
 
 
 def test_a_payment_past_the_1_year_date_is_allowed_on_the_phone(shop, phone):

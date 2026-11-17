@@ -805,7 +805,7 @@ Added 17 Nov 2026 (the plan, the phone tests and the risks are in `PHONE_SIGNIN_
 
 **Backups and restore:** everything is in the database (section 5), so every backup carries it. A restore keeps this computer's phones if it has any, so a phone removed since the backup stays removed. A laptop with none (a new laptop) takes the backup's phones, certificate and settings, so the phones keep working.
 
-**The change log:** every request's end (approved, by which phone and how; refused; expired; cancelled; the app closing cancels what still waits), each failed passkey check, every wrong password and wait, each phone added or removed, and each change of the phone page's settings. Asking alone is not a row. A request about a loan is in that loan's History too. A password changed on the phone is logged as a password change, "Changed on the boss's phone (Samsung A54)".
+**The change log:** every request's end (approved, by which phone and how; refused; expired; cancelled; the app closing cancels what still waits), each failed passkey check, every wrong password and wait, each phone added or removed, and each change of the phone page's settings. Asking alone is not a row. A request about a loan is in that loan's History too, and every row of it (a wrong password, a failed check, how it ended) names the loan in the change log's Loan column, as other loan changes do (18 Nov 2026). A password changed on the phone is logged as a password change, "Changed on the boss's phone (Samsung A54)".
 
 **Windows:** the app must be allowed through the firewall on private networks, and the shop Wi-Fi must be a private network. The router, laptop and phone steps are in `WINDOWS_CHECKLIST.md`.
 
