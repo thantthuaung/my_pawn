@@ -21,7 +21,7 @@ from pawnshop.ui import strings as s
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import Batches, Chip, clear_layout, label, scroll_area, set_prop, tabular
 
-TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
+TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial", TxType.ADD_MONEY: "add"}
 
 
 class BossCard(QFrame):
@@ -74,6 +74,10 @@ class BossCard(QFrame):
         self.line = tabular(label(calc.paper_line(job.line_date, job.line_amount), "bossLine", wrap=True), 99)
         write.addWidget(self.line)
         layout.addWidget(box)
+        self.give = None
+        if job.type is TxType.ADD_MONEY:  # the boss gives the money with the line (spec 3.14)
+            self.give = tabular(label(s.JOB_GIVE.format(money=calc.format_ks(job.money_given)), "bossGive", wrap=True), 99)
+            layout.addWidget(self.give)
         layout.addStretch()
 
 

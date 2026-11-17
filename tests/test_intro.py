@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from pawnshop import app as app_module
-from pawnshop import db, security
+from pawnshop import backup, db, security
 from pawnshop.repo import Repo
 from pawnshop.ui import axora, intro
 from pawnshop.ui import strings as s
@@ -179,6 +179,25 @@ def test_a_database_too_new_closes_the_intro_and_says_so(qapp, opening, tmp_path
     startup = opening(path)
     assert startup.failed and startup.window is None and startup.intro.done
     assert said == [s.DATABASE_TOO_NEW]
+
+
+def test_without_a_copy_before_an_upgrade_it_says_so_and_changes_nothing(qapp, opening, tmp_path, monkeypatch):
+    from test_add_money import version_11_database
+
+    path = tmp_path / "older.db"
+    version_11_database(path)
+
+    def no_room(*args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(backup, "before_upgrade_copy", no_room)
+    said = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda parent, title, text: said.append(text))
+    startup = opening(path)
+    assert startup.failed and startup.window is None and said == [s.DATABASE_NO_COPY]
+    conn = db.sqlite3.connect(path)
+    assert conn.execute("SELECT value FROM settings WHERE key = 'schema_version'").fetchone()[0] == "11"
+    conn.close()
 
 
 def test_the_corner_shows_the_app_version():

@@ -207,6 +207,25 @@ def every_tab(shop):
     c.past_year.allow_button.click()
     check("Counter, past its 1-year date: the boss's password")
     c.next_customer()
+    adding = shop.add_loan(date(2026, 10, 1), 1_234_567, code="E-1", name="ဒေါ်နီနီဝင်း")
+    shop.find(adding)
+    c.mode_control.buttons["add_money"].click()
+    c.added_input.set_value(18_765_433)
+    c.pay_when.buttons["now"].click()
+    check("Counter, add money")
+    c.main_button.click()
+    c.confirm.yes_button.click()
+    c.next_customer()
+    QTest.mouseClick(c.strip.bar, Qt.MouseButton.LeftButton)
+    card = next(card for card in c.strip.cards if card.adds_money)
+    card.cancel_button.click()
+    card.cancel_yes.click()  # no password: the red line too
+    check("Counter, the boss cancels an Add money")
+    card.cancel_password.setText(PASSWORD)
+    card.cancel_yes.click()
+    check("Counter, an Add money cancelled")
+    c.strip.cards[0].ok_button.click()
+    c.strip.collapse()
     night = shop.open_tab(1)
     check("Night entry")
     type_large(night)
@@ -261,7 +280,7 @@ def test_nothing_is_cut_off_on_any_tab(shop, size):
     shop.window.resize(*size)
     shop.settle()
     found = every_tab(shop)
-    assert len(found) == 34  # every state was looked at
+    assert len(found) == 37  # every state was looked at
     assert {state: problems for state, problems in found.items() if problems} == {}
 
 

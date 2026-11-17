@@ -8,6 +8,8 @@
   closes, in a "backups" folder next to the database. The newest 30 are kept.
 - Restore: first an automatic copy of the current records, then the backup
   file's records replace them.
+- Before an upgrade: when a new version of the app opens records from an older
+  one, a copy of them is saved first (pawnshop_before_upgrade_v11_...db).
 
 Copies are made with SQLite's backup API, which is safe while the app has the
 database open, and go to a temporary name first, so there is never half a
@@ -162,6 +164,13 @@ def restore(conn: sqlite3.Connection, source: Path) -> None:
     finally:
         copy.close()
     db.migrate(conn)
+
+
+def before_upgrade_copy(conn: sqlite3.Connection, db_path: Path, version: int, now: datetime) -> Path:
+    """The copy of the records saved before this version of the app upgrades them from
+    an older `version` (spec 8). Never deleted automatically."""
+    name = f"{db_path.stem}_before_upgrade_v{version}_{now:%Y-%m-%d_%H%M%S}.db"
+    return copy_database(conn, _free_name(auto_folder(db_path) / name))
 
 
 def before_restore_copy(conn: sqlite3.Connection, db_path: Path, now: datetime) -> Path:

@@ -32,7 +32,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from pawnshop import calc
 from pawnshop.history import Event, EventKind
-from pawnshop.records import Record, RecordList
+from pawnshop.records import Record, RecordList, lent
 from pawnshop.reports import DayReport
 from pawnshop.repo import ItemType, Loan, Payment, Status, Transaction, TxType
 from pawnshop.ui import strings as s
@@ -226,6 +226,10 @@ def _counter_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) 
     loan_detail = s.loan_detail(report.count(TxType.REDEEM), report.count(TxType.PARTIAL))
     out.line([s.TILE_LOAN, totals.loan_paid, loan_detail], fit=2)
     out.line([s.TILE_TOTAL, totals.total, s.TILE_TOTAL_DETAIL], fit=2)
+    out.line([s.TILE_GIVEN, totals.money_given, s.TILE_GIVEN_DETAIL.format(n=report.count(TxType.ADD_MONEY))], fit=2)
+    out.line([s.NET_CASH, totals.net_cash, s.NET_CASH_TEXT.format(
+        total=calc.format_ks(totals.total), given=calc.format_ks(totals.money_given),
+    )], font=BOLD, fit=2)
     out.gap()
 
     out.line([s.XL_PAYMENTS], font=HEADING, fit=0)
@@ -235,7 +239,7 @@ def _counter_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) 
     if report.payments:
         out.line(
             [f"{s.XL_TOTAL} · {s.payments_count(totals.count)}", None, None, None, totals.interest,
-             totals.rounding, totals.loan_paid, totals.total],
+             totals.rounding, totals.loan_paid, totals.money_given, totals.total],
             font=BOLD, border=TOTAL_BORDER, formats={5: _signed_format(totals.rounding)},
         )
     else:
@@ -312,10 +316,10 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
     out.line(
         [
             s.TYPE_NAMES[t.type], payment.customer_name, s.item_label(payment), t.interest_exact,
-            t.interest_collected, rounding, t.principal_paid, t.total_paid, months, rate,
+            t.interest_collected, rounding, t.principal_paid, t.money_given, t.total_paid, months, rate,
             t.new_amount, t.new_start_date,
         ],
-        formats={5: _signed_format(rounding), 8: months_format, 9: rate_format},
+        formats={5: _signed_format(rounding), 9: months_format, 10: rate_format},
     )
 
 
@@ -361,8 +365,8 @@ def _history_sheet(
 def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
     snapshot, t = event.snapshot, event.transaction
     # A lost receipt's "redeemed" step has its redeem too, but the money is on the redeem's own row.
-    money = event.kind in (EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL)
-    rounding = (t.rounding_diff or Decimal(0)) if money else None
+    money = event.kind in (EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL, EventKind.ADD_MONEY)
+    rounding = (t.rounding_diff or Decimal(0)) if money and t.interest_collected is not None else None
     months, months_format = _months(t.months_paid if money else None)
     receipt = event.receipt.number if event.receipt else None
     if event.kind is EventKind.ADMIN:
@@ -376,6 +380,8 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
         )
     elif event.kind is EventKind.LOST:
         details = s.lost_event_text(event, s.IdNumber.NONE)  # never an ID number in Excel
+    elif event.kind is EventKind.ADD_MONEY:
+        details = " · ".join(s.add_money_lines(t, None))
     elif event.case is not None:
         details = s.HISTORY_NO_RECEIPT.format(number=event.case.number)
     else:
@@ -400,8 +406,8 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
             rounding,
             (t.principal_paid or None) if money else None,
             t.total_paid if money else None,
-            event.lent if event.kind is EventKind.PAWN else None,
-            t.new_amount if money and t.type is TxType.PARTIAL else None,
+            event.lent if event.kind is EventKind.PAWN else t.money_given if event.kind is EventKind.ADD_MONEY else None,
+            t.new_amount if money and t.type in (TxType.PARTIAL, TxType.ADD_MONEY) else None,
             t.new_start_date if money and t.type is not TxType.REDEEM else None,
             receipt,
             details,
@@ -440,17 +446,17 @@ def _loan_values(loan: Loan) -> tuple[list[object], dict[int, str]]:
 def _payment_values(t: Transaction) -> tuple[list[object], dict[int, str]]:
     """One payment's row (XL_PAYMENT_TABLE_COLUMNS): a pawn, redeem, renew, partial payment or forfeit."""
     snapshot = t.snapshot
-    money = t.type in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL)
-    rounding = (t.rounding_diff or Decimal(0)) if money else None
+    money = t.type in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY)
+    rounding = (t.rounding_diff or Decimal(0)) if money and t.interest_collected is not None else None
     months, months_format = _months(t.months_paid)
     rate, rate_format = _rate(t.rate_used)
     values = [
         t.business_date, datetime.fromisoformat(t.created_at), s.TYPE_NAMES[t.type], snapshot.customer_name,
         s.item_label(snapshot), snapshot.address, snapshot.first_line_date, snapshot.first_line_amount, months, rate,
         t.interest_exact, t.interest_collected, rounding, (t.principal_paid or None) if money else None,
-        t.total_paid, t.new_amount if t.type is TxType.PAWN else None,
-        t.new_amount if t.type is TxType.PARTIAL else None,
-        t.new_start_date if t.type in (TxType.RENEW, TxType.PARTIAL) else None, t.note,
+        t.total_paid, lent(t),
+        t.new_amount if t.type in (TxType.PARTIAL, TxType.ADD_MONEY) else None,
+        t.new_start_date if t.type in (TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY) else None, t.note,
     ]
     formats = {1: DATE_TIME, 8: months_format, 9: rate_format, 12: _signed_format(rounding or Decimal(0))}
     return values, formats

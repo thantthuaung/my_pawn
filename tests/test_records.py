@@ -118,6 +118,7 @@ def test_counts_for_each_status_and_type_with_the_other_filters(repo):
     payments = r.counts(repo, PAYMENTS, Filters(choice=TxType.RENEW))  # the type chosen does not matter
     assert payments.by_choice() == {
         TxType.PAWN: 62, TxType.RENEW: 10, TxType.PARTIAL: 0, TxType.REDEEM: 20, TxType.FORFEIT: 2,
+        TxType.ADD_MONEY: 0,
     }
     assert payments.total() == 94 and payments.total(TxType.RENEW) == 10
     assert r.counts(repo, LOANS, Filters(text="F-")).by_choice()[Status.FORFEITED] == 2

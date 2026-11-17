@@ -30,6 +30,7 @@ SHOP_NAME = "shop_name"  # who this copy is licensed to (About)
 SPECIAL_RATE = "special_rate"  # the change log's name for the boss's switch (spec 3.13)
 LATE_ENTRY = "late_entry"  # the change log's name for a late receipt typed in at Night entry (spec 6.4)
 PAST_FORFEIT_PAYMENT = "past_forfeit_payment"  # the boss allowed a payment past the 1-year date (spec 6.2)
+ADD_MONEY_CANCELLED = "add_money_cancelled"  # the boss cancelled an Add money before writing its line (spec 3.14)
 LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
 DEFAULT_LARGE_AMOUNT = 20_000_000
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
@@ -62,6 +63,7 @@ class TxType(StrEnum):
     PARTIAL = "partial"
     REDEEM = "redeem"
     FORFEIT = "forfeit"
+    ADD_MONEY = "add_money"  # more money on the same item (spec 3.14)
 
 
 class ItemType(StrEnum):
@@ -232,6 +234,15 @@ class PastForfeitDate(RepoError):
         self.since = since
 
 
+class PaidAhead(RepoError):
+    """Paid ahead: no money is added until that date (spec 3.14)."""
+
+    def __init__(self, item_code: str, until: date):
+        super().__init__(f"{item_code} is paid until {until}")
+        self.item_code = item_code
+        self.until = until
+
+
 class WaitingToBeCounted(RepoError):
     """The loan's money is being counted, so its figures can't change (spec 3.12)."""
 
@@ -366,6 +377,8 @@ class Transaction:
     new_start_date: date | None
     note: str | None
     snapshot: Snapshot
+    money_given: int | None = None  # Add money: the money the boss gives the customer
+    new_rate: Decimal | None = None  # Add money: the loan's rate from then on
 
     @property
     def interest_exact(self) -> Decimal | None:
@@ -396,6 +409,19 @@ class WriteJob:
     item_type: ItemType
     first_line_date: date  # the first line on the paper: pawn date
     first_line_amount: int  # ... and original amount
+    money_given: int | None = None  # Add money: what the boss gives the customer with the line
+    collected: int | None = None  # what was collected at the Counter (Add money: the interest, or 0)
+
+
+@dataclass(frozen=True)
+class CancelledAddMoney:
+    """What the boss's Cancel undid (spec 3.14): the interest, if any, goes back to the customer."""
+
+    customer_name: str
+    item_code: str
+    item_type: ItemType
+    money_given: int
+    interest: int
 
 
 @dataclass(frozen=True)
@@ -678,7 +704,8 @@ LOAN_FIELDS = """
 LOAN_SELECT = f"SELECT {LOAN_FIELDS} FROM loans"
 
 _JOB_SELECT = """
-    SELECT w.*, t.type, l.customer_name, l.item_code, l.item_type, l.pawn_date, l.original_amount
+    SELECT w.*, t.type, t.money_given, t.total_paid AS collected,
+           l.customer_name, l.item_code, l.item_type, l.pawn_date, l.original_amount
     FROM write_jobs w
     JOIN transactions t ON t.id = w.transaction_id
     JOIN loans l ON l.id = w.loan_id
@@ -775,6 +802,8 @@ def transaction_from_row(row: sqlite3.Row) -> Transaction:
         new_amount=row["new_amount"],
         new_start_date=_opt_date(row["new_start_date"]),
         note=row["note"],
+        money_given=row["money_given"],
+        new_rate=_opt_decimal(row["new_rate"]),
         snapshot=Snapshot(
             customer_name=row["snap_customer_name"],
             address=row["snap_address"],
@@ -805,6 +834,8 @@ def _write_job(row: sqlite3.Row) -> WriteJob:
         item_type=ItemType(row["item_type"]),
         first_line_date=date.fromisoformat(row["pawn_date"]),
         first_line_amount=row["original_amount"],
+        money_given=row["money_given"],
+        collected=row["collected"],
     )
 
 
@@ -1294,7 +1325,7 @@ class Repo:
             """
             SELECT t.*, l.customer_name, l.item_code, l.item_type
             FROM transactions t JOIN loans l ON l.id = t.loan_id
-            WHERE t.business_date = ? AND t.type IN ('redeem', 'renew', 'partial')
+            WHERE t.business_date = ? AND t.type IN ('redeem', 'renew', 'partial', 'add_money')
             ORDER BY t.id
             """,
             (day.isoformat(),),
@@ -1313,7 +1344,7 @@ class Repo:
             SELECT t.type, t.new_start_date, t.new_amount,
                    w.id AS job_id, w.given_back_at, w.close_reason
             FROM transactions t LEFT JOIN write_jobs w ON w.transaction_id = t.id
-            WHERE t.loan_id = ? AND t.type IN ('renew', 'partial')
+            WHERE t.loan_id = ? AND t.type IN ('renew', 'partial', 'add_money')
             ORDER BY t.id
             """,
             (loan_id,),
@@ -1430,6 +1461,23 @@ class Repo:
                 loan.special_rate,
             )
         except ValueError as error:
+            raise InvalidInput(str(error)) from error
+
+    def quote_add_money(self, loan: Loan, today: date, added: int, pay_now: bool) -> calc.AddMoneyQuote:
+        if calc.is_paid_ahead(loan.current_start_date, today):
+            raise PaidAhead(loan.item_code, loan.current_start_date)
+        try:
+            return calc.quote_add_money(
+                loan.current_amount,
+                loan.current_rate,
+                loan.current_start_date,
+                today,
+                added,
+                pay_now,
+                self.rate_settings(),
+                loan.special_rate,
+            )
+        except (ValueError, TypeError) as error:
             raise InvalidInput(str(error)) from error
 
     # --------------------------------------------------------- money actions
@@ -1608,6 +1656,86 @@ class Repo:
         self._write_loan(loan.id, _convert(changes))
         return tx_id, self._insert_write_job(loan.id, tx_id, today, quote.new_start, quote.new_amount)
 
+    def add_money(
+        self, loan_id: int, *, today: date, added: int, pay_now: bool, expected_total: int,
+        past_year_ok: int | None = None,
+    ) -> ActionResult:
+        """More money on the same item (spec 3.14): the interest now (`pay_now`) or later,
+        a new amount and rate, and a write job: the boss writes the new line and gives
+        the money. Checked like a renewal: not while the receipt is with the boss, and
+        past the 1-year date only with the boss's OK; never while paid ahead."""
+        with transaction(self.conn):
+            loan = self._payable_loan(loan_id)
+            ok = self._check_past_year(loan, today, past_year_ok)
+            self._check_receipt_not_with_boss(loan.id)
+            quote = self.quote_add_money(loan, today, added, pay_now)
+            _check_total(quote.total, expected_total)
+            undo = {  # the loan before, for the boss's Cancel
+                "current_amount": loan.current_amount,
+                "current_rate": _decimal_text(loan.current_rate),
+                "current_start_date": loan.current_start_date.isoformat(),
+                "forfeit_from_date": loan.forfeit_from_date.isoformat(),
+            }
+            paid = quote.interest is not None
+            tx_id = self._insert_transaction(
+                loan.id,
+                TxType.ADD_MONEY,
+                today,
+                months_owed=quote.owed.months if paid else None,
+                months_paid=quote.owed.months if paid else None,
+                interest=quote.interest,
+                total_paid=quote.total,
+                new_amount=quote.new_amount,
+                new_start_date=quote.new_start,
+                past_year_ok=ok,
+                money_given=quote.money_given,
+                new_rate=quote.new_rate,
+                undo=json.dumps(undo),
+            )
+            changes: dict[str, object] = {
+                "current_amount": quote.new_amount,
+                "current_rate": quote.new_rate,
+                "current_start_date": quote.new_start,
+            }
+            if paid:  # the new line is today's: the 1-year date follows it
+                changes["forfeit_from_date"] = quote.new_start
+            self._write_loan(loan.id, _convert(changes))
+            job_id = self._insert_write_job(loan.id, tx_id, today, quote.new_start, quote.new_amount)
+        return ActionResult(self.get_transaction(tx_id), self.get_write_job(job_id))
+
+    def cancel_add_money(self, job_id: int, reason: str) -> CancelledAddMoney:
+        """The boss cancels an Add money before writing its line (the screen asks for the
+        password): the payment and its receipt job are removed, as if it never happened,
+        and the loan is as it was before. One change-log row says so. Not once the loan
+        changed since (another payment, Admin, the special rate)."""
+        with transaction(self.conn):
+            job = self.get_write_job(job_id)
+            if job.type is not TxType.ADD_MONEY:
+                raise InvalidInput(f"receipt No. {job.job_number} is not an Add money")
+            if job.given_back_at is not None:
+                raise InvalidInput(f"receipt No. {job.job_number} was already given back")
+            row = self.conn.execute("SELECT * FROM transactions WHERE id = ?", (job.transaction_id,)).fetchone()
+            tx = transaction_from_row(row)
+            loan = self._active_loan(job.loan_id)
+            _check_not_waiting(loan)
+            latest = self.conn.execute("SELECT MAX(id) FROM transactions WHERE loan_id = ?", (loan.id,)).fetchone()[0]
+            if (latest, loan.current_amount, loan.current_start_date, loan.current_rate) != (
+                tx.id, tx.new_amount, tx.new_start_date, tx.new_rate
+            ):
+                raise InvalidInput(f"{loan.item_code} changed after the Add money, so it can't be cancelled")
+            before = json.loads(row["undo"])
+            self._write_loan(loan.id, _convert({
+                "current_amount": before["current_amount"],
+                "current_rate": Decimal(before["current_rate"]),
+                "current_start_date": date.fromisoformat(before["current_start_date"]),
+                "forfeit_from_date": date.fromisoformat(before["forfeit_from_date"]),
+            }))
+            self.conn.execute("DELETE FROM write_jobs WHERE id = ?", (job.id,))
+            self.conn.execute("DELETE FROM transactions WHERE id = ?", (tx.id,))
+            interest = tx.total_paid or 0
+            self._audit(loan.id, ADD_MONEY_CANCELLED, tx.money_given, interest or None, _text("reason", reason))
+        return CancelledAddMoney(loan.customer_name, loan.item_code, loan.item_type, tx.money_given, interest)
+
     # ------------------------------------------------- money to count (spec 3.12)
 
     def send_to_count(
@@ -1764,6 +1892,9 @@ class Repo:
         new_start_date: date | None = None,
         note: str | None = None,
         past_year_ok: int | None = None,
+        money_given: int | None = None,
+        new_rate: Decimal | None = None,
+        undo: str | None = None,
     ) -> int:
         exact_x100 = collected = diff_x100 = None
         if interest is not None:
@@ -1784,8 +1915,8 @@ class Repo:
                 interest_collected, rounding_diff_x100, principal_paid, total_paid,
                 new_amount, new_start_date, note, snap_customer_name, snap_address,
                 snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount,
-                snap_special_rate, past_year_ok)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                snap_special_rate, past_year_ok, money_given, new_rate, undo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 loan_id,
@@ -1805,6 +1936,9 @@ class Repo:
                 note,
                 *loan,
                 past_year_ok,
+                money_given,
+                None if new_rate is None else _decimal_text(new_rate),
+                undo,
             ),
         )
         return cur.lastrowid
@@ -1984,11 +2118,12 @@ class Repo:
         return [lost_step_from_row(row) for row in rows]
 
     def later_lines(self) -> dict[int, list[tuple[date, int]]]:
-        """Each loan's lines after the first (renewals, partial payments): loan id -> [(date, amount)]."""
+        """Each loan's lines after the first (renewals, partial payments, money added):
+        loan id -> [(date, amount)]."""
         lines: dict[int, list[tuple[date, int]]] = {}
         rows = self.conn.execute(
             "SELECT loan_id, new_start_date, new_amount FROM transactions"
-            " WHERE type IN ('renew', 'partial') ORDER BY id"
+            " WHERE type IN ('renew', 'partial', 'add_money') ORDER BY id"
         )
         for row in rows:
             lines.setdefault(row["loan_id"], []).append((date.fromisoformat(row["new_start_date"]), row["new_amount"]))

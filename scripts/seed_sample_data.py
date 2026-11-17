@@ -240,6 +240,23 @@ def seed(repo: Repo, today: date) -> None:
     case(7, "Daw Khin Khin", "Thein Byu Road", Told(renew_date=ago(45), new_amount=1_200_000), item="gold bangles")
     case(2, "Ko Thura", "Bahan", Told(original_date=ago(22), original_amount=300_000), phone="09 790 555 210")
 
+    # Add money on the same item (spec 3.14): one paid now and already written by the boss,
+    # one paid later and still in the tray (the boss gives the money when he writes the line).
+    def add_money(loan_id: int, days_ago: int, added: int, now: bool, given_back: bool = True) -> None:
+        day = ago(days_ago)
+        at(day, 15)
+        quote = repo.quote_add_money(repo.get_loan(loan_id), day, added, now)
+        result = repo.add_money(loan_id, today=day, added=added, pay_now=now, expected_total=quote.total)
+        if given_back:
+            at(day, 15, 30)
+            repo.give_back(result.write_job.id)
+
+    b20 = pawn(28, "Daw Hnin Wai", "No. 18, Bogyoke Aung San Road, Pabedan, Yangon",
+               1_000_000, "Gold necklace with pendant, 1 kyattha 4 pe")
+    add_money(b20, 9, 500_000, now=True)
+    b21 = pawn(18, "ဦးကျော်မင်း", "အမှတ် ၄၊ အင်းယားလမ်း၊ ကမာရွတ်", 600_000, "Gold bangle, 1 kyattha")
+    add_money(b21, 0, 300_000, now=False, given_back=False)
+
     # One Admin edit, for the change log.
     at(ago(5), 9)
     repo.update_loan(b02, {"address": "No. 7, 45th Street, Botahtaung, Yangon"},

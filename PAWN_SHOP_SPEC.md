@@ -162,18 +162,19 @@ From the start date on, the normal rules apply again.
   3. The write job appears in the "Receipts for the boss to write" list at the top of the Counter screen **and** on the boss's second monitor. Each job shows:
      - its number
      - customer name and item code
-     - type (Renew or Partial payment)
+     - type (Renew, Partial payment or Add money)
      - the first line on the paper, to help pick the right receipt
      - the line to write, in large text
+     - for Add money, the money the boss gives the customer with the line (3.14)
   4. The boss reads the screen and writes on the receipts. The boss never needs to touch the computer.
-  5. When the boss gives a receipt back, staff check the paper and press **Given back**. The app asks "Does the paper now end with {line}?":
+  5. When the boss gives a receipt back, staff check the paper and press **Given back**. The app asks "Does the paper now end with {line}?" (for Add money: "Does the paper now end with {line}, and did the customer get the {money} Ks?"):
      - **Yes, given back** closes the job.
      - **No, back to boss** keeps it open.
 - Job numbers are stable and never renumbered. Use a running number per day. Jobs from earlier days stay in the list, with their date shown, until given back.
 - While a loan has an open job, it shows the status chip "Receipt with boss", and its newest receipt line shows as "Waiting for the boss to write".
 - While a loan has an open job (the receipt is still with the boss):
   - **Redeem** shows the warning "This receipt is still with the boss — get it back from the tray first", then is allowed. Saving the redeem closes the loan's open jobs automatically, so they disappear from the boss's list and the Counter strip, and records why in `write_jobs.close_reason`. On the receipt check, that line shows as "Not written".
-  - **Renew** and **Partial payment** are blocked, with the message "Receipt No. {n} is still with the boss. Press Given back first."
+  - **Renew**, **Partial payment** and **Add money** are blocked, with the message "Receipt No. {n} is still with the boss. Press Given back first."
 
 ### 3.10 Lost receipts
 
@@ -250,6 +251,23 @@ Added 7 Nov 2026. Some special customers get the lower rate even when the amount
 - Staff see a "Special 2.5%" chip on the loan, with the loan's own rate, but can't change it.
 - Every switch on or off goes in the change log, including a new loan saved at Night entry with it on; a change of the rate is its own row. Payments keep the rate actually used, as for every loan.
 - Admin's Edit a loan does not have the switch. A new current amount typed there fills in the special rate, and the boss can still change the rate by hand.
+
+### 3.14 Add money on the same item
+
+Added 17 Nov 2026. Some customers pawn a valuable item for a small amount, then come back days later and take more money on the same item.
+
+- On the Counter, a fourth action: **Add money**. Staff type how much more, and choose, with the customer, how the interest is handled (neither is chosen at first):
+  - **Pay interest now**: the customer pays the interest owed so far on the current amount, by the normal rules and rounding (3.2, 3.3). The new line is **today's date · the new amount**, and it counts from today. Example: 1,000,000 from 1 Oct, 500,000 more on 20 Oct: the customer pays 30,000 (the first month in full), and the new line is `20 Oct 2026 · 1,500,000`.
+  - **Pay later**: nothing is paid now. The new line keeps **the last line's date · the new amount**, and the whole new amount counts from that date. Example: the new line is `1 Oct 2026 · 1,500,000`.
+  - Not allowed: taking the interest out of the money given, or counting the two amounts from different dates.
+- The rate is picked again from the new amount and the rate settings of that day, unless the loan has the special rate (3.13), as for a partial payment (3.6).
+- **Staff don't hand out the money: the boss gives it to the customer when he writes the new line.** The receipt goes to the boss's tray as after a renewal (3.9), with "Add money" on its card and the money to give.
+- The search still uses the first line (the original date and amount); every calculation uses the latest line. The 1-year date follows the latest line: Pay interest now moves it to today + 1 year; Pay later leaves it.
+- If the new amount is more than Admin's large amount (6.4), the Counter asks first, as Night entry does.
+- Not while the loan is paid ahead (3.7): "Paid until {date}. No money can be added before then." Not while the receipt is with the boss (it waits for Given back, like a renewal), while the receipt is reported lost (3.10), or while the loan is waiting to be counted (3.12). Past the 1-year date it needs the boss's OK, for either choice (6.2).
+- **Send to count** is not offered for Add money.
+- **Cancel (the boss, with the password):** until the line is given back, the boss can cancel an Add money from its card in the Counter's list. It is removed completely, as if it never happened: the payment and its receipt job are gone, and the loan is as it was before. If interest was collected (Pay interest now), the card says to give it back ("Give the 30,000 Ks interest back to U Mya"), until OK. One change-log row records the cancel ("Add money cancelled: 500,000 Ks · interest 30,000 Ks given back", reason "Cancelled by the boss before writing the new line"). Not once the loan has changed since (another payment, Admin's Edit, the special rate switch). A cancelled Add money's receipt number may be given again, as if it had never been given.
+- Reports, History and Excel show the money given out (6.5, 6.8).
 
 ## 4. Test cases (must pass in `tests/test_calc.py`)
 
@@ -361,6 +379,7 @@ Indexes on `(pawn_date, original_amount)` and `item_code`.
 | snap_customer_name, snap_address, snap_item_code, snap_item_type, snap_first_line_date, snap_first_line_amount | the loan as it was at that moment |
 | snap_special_rate | 0 / 1: whether the loan had the special rate at that moment (added 14 Nov 2026, schema 9). On the `pawn` row, with `rate_used`, it is the rate on the pawn day for the Entry report (6.5). Rows saved before it was added get it from the change log (the value before the first special-rate change after them, else the loan's) |
 | past_year_ok | the boss's OK (its `audit_log` row) for a payment past the 1-year date (6.2); NULL otherwise. Unique: an OK is on one payment at most (added 17 Nov 2026, schema 11) |
+| money_given, new_rate, undo | Add money (3.14, schema 12): the money the boss gives; the loan's rate from then on; and the loan's amount, rate, start date and 1-year start before it (JSON), for the boss's Cancel. `type` is then `add_money`, `total_paid` the interest collected (0 when paid later), and `new_amount` / `new_start_date` the new line |
 
 **write_jobs**: receipts waiting for the boss
 
@@ -406,7 +425,7 @@ A unique index allows a loan one waiting job only.
 | id | |
 | at | |
 | loan_id | nullable |
-| what | the field or setting; `late_entry` for a late receipt typed in at Night entry (6.4): old_value the day it was typed in, new_value its receipt date; `past_forfeit_payment` when the boss allows a payment past the 1-year date at the Counter (6.2): old_value the first day it was past, reason "Boss allowed a payment past the 1-year date" |
+| what | the field or setting; `add_money_cancelled` when the boss cancels an Add money (3.14): old_value the money, new_value the interest given back; `late_entry` for a late receipt typed in at Night entry (6.4): old_value the day it was typed in, new_value its receipt date; `past_forfeit_payment` when the boss allows a payment past the 1-year date at the Counter (6.2): old_value the first day it was past, reason "Boss allowed a payment past the 1-year date" |
 | old_value | |
 | new_value | |
 | reason | |
@@ -440,6 +459,8 @@ A unique index allows a loan in one open case (`found` or `proof`) only.
 | note | a visit's note; the old Admin note for `marked`; for `opened` (since 16 Nov 2026) what was said then, as JSON: `{"told": {...}, "item": ...}`; for `edited` each changed column, before and after, as JSON: `{"customer_name": ["U Mya", "U Mya Thein"]}`; for `redeemed` the optional note |
 | come_back_on | for `opened` and `visit`, and `edited` when it changed the come-back date |
 | loan_id | the case's loan at that moment |
+
+Migration 12 (17 Nov 2026) makes `transactions` again with the type `add_money` allowed (SQLite can't change a CHECK): links between tables are off while it runs (SQLite's own way), every row is copied with its id, its indexes are made again, and it checks that nothing lost the payment it points to. History's Lent index counts an Add money's money given (6.8).
 
 Migration 10 (16 Nov 2026) adds `item_note`, and makes `lost_case_steps` again with `edited` allowed (SQLite can't change a CHECK): every row is copied with its id, and the triggers that refuse changes and deletes are made again.
 
@@ -531,6 +552,12 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
   - **Send to count** makes the counting job at once and clears the Counter for the next customer.
 - **Waiting to be counted (3.12):** a notice takes Collect's place: "Waiting to be counted: Count 3. Press Counted ✓ or Cancel in Money to count first."
 - **Lost receipts (3.10):** for a loan in an open case, a red box takes Collect's place (and Total to collect's, so it stays in view), with **Open case LR-12**. For a loan redeemed without the receipt, a red box takes "Nothing to collect"'s place.
+- **Add money (3.14, 17 Nov 2026):** the fourth action, **Redeem | Renew | Partial payment | Add money**. Rows: Counting from, Today, Time passed, Months owed; **Add how much** (an amount box); **Interest: Pay interest now | Pay later** (neither chosen at first: the button waits); for Pay interest now the interest rows, for Pay later "Interest to collect: Nothing now · Paid later, on the whole amount from {date}"; **New loan amount** with its rate (and the rate warning if it changes); **New line on the receipt** with why ("Today's date: the interest is paid up to today." or "The last line's date: all 1,500,000 Ks counts from 1 Oct 2026."); and the note "The boss writes the new line and gives the customer the money, not you."
+  - The total box shows the interest to collect (0 when paid later, "Nothing to collect now") and, under it, "The boss gives U Mya 500,000 Ks". The button: "Collect 30,000 Ks interest" or "Save: add 500,000 Ks". No Send to count. The confirm: "Collect 30,000 Ks interest from U Mya?" (or "Add 500,000 Ks to U Mya's loan?", **Yes, save it**), with "The loan becomes 1,500,000 Ks at 3%. The boss gives 500,000 Ks when he writes 20 Oct 2026 · 1,500,000."
+  - A very large new amount: a warning above the rows, and the confirm starts on **Go back**, as Night entry asks.
+  - After saving: "The boss gives U Mya 500,000 Ks when he writes the new line.", the tray number and the line the boss writes, and "Don't write on the receipt…".
+  - In the list at the top, an Add money's card says "Boss writes · gives 500,000 Ks" and has **🔒 Cancel** (3.14): the password in place, in one line and one row, so the card is no taller than the others in a short window.
+  - The Collect card sits beside the summary only when the right side is at least 1240 wide, so the four actions fit.
 - **Past its 1-year date (16 Nov 2026):** when the chosen loan is active and past its 1-year date (from the day after the date "Forfeits after …" shows, as 10.5 counts it), a red warning at the top of the loan: "This item is past its 1-year date (since 13 Sep 2027). Tell the boss before taking money." with **Boss allows this payment**.
   - The figures show as usual, but Collect and Send to count are greyed ("Past its 1-year date: the boss allows the payment first.") until the boss types the password in place (Cancel | Allow).
   - The OK is for this loan and this payment only: choosing a loan again (this one or another), Next customer, or the payment saved or sent to count ends it, and the next payment asks again.
@@ -547,7 +574,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 - A separate top-level window, read-only. If a second screen is connected (`QGuiApplication.screens()`), open it full screen on that screen: the one picked in Admin → Screens (6.6), or else the first one that is free. F11 toggles full screen. It can also be opened from a menu or button.
 - Dark background (#0F1828) with large white cards readable from a distance:
   - header: "Receipts to write" and a count pill ("3 waiting" / "All done")
-  - each card: big number, name (about 32px), item code and item type, type chip, first line on the paper, and "Write this line" in very large text (about 50px)
+  - each card: big number, name (about 32px), item code and item type, type chip, first line on the paper, and "Write this line" in very large text (about 50px); an Add money's card also says "Give 500,000 Ks" in large text under it (3.14)
   - the newest card has a yellow border
 - Same data as the Counter strip. Update it instantly through a Qt signal when a job is created or given back (same process, no polling).
 - Empty state: "Nothing to write right now."
@@ -590,6 +617,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 
 For a chosen date (default today). Changed 14 Nov 2026: split into a Counter report and an Entry report. From top to bottom (the note that the totals only include loans in the app, 10.6, comes first):
 - **No day summary** (removed 15 Nov 2026 from the screen, and 16 Nov 2026 from the Excel file).
+- **Money given out and Net cash** (17 Nov 2026, for the cash drawer, shown to everyone): a **Money given out** tile beside Total collected (the day's Add money, 3.14, "Add money · 2"), and under the tiles a **Net cash** line: "Total collected 512,500 Ks − money given out 700,000 Ks". The payments table has Add money rows, an "Add money (n)" filter button, and a **Given out** column shown to everyone (with its total). The Excel Counter report has the same: Money given out and Net cash under the summary, and a Given out column.
 - **Open to everyone** (changed 15 Nov 2026: it was behind the password). Some details stay hidden until the boss shows them:
   - Counter report: of the tiles, only **Total collected** shows; Interest collected and Loan money returned are hidden. The payments table shows for everyone (changed 16 Nov 2026): Type, Customer, Item code and Total for each payment, and the Redeem / Renew / Partial filter buttons with their counts. Its Interest, Rounding and Loan paid columns show dots, and so do those figures in the totals row; only the Total column's total shows. Its eye is beside the filter buttons.
   - Entry report: **Money lent** and the table of loans with that pawn date (with its type buttons and totals row) show. New loans, Item types and Special rate are hidden.
@@ -659,9 +687,10 @@ The rules are in 3.10; the look follows `design/mockup/lost_receipts.html` (Find
 ### 6.8 History (🔒)
 
 Read-only: nothing here can change or delete a record. **Diary | Table** next to the title switches between the two views.
+- **Add money** (3.14) has its own type in the Diary ("Add money (n)"), with the interest (or "Interest paid later, from 1 Oct 2026"), "The boss gives 500,000 Ks · now 1,500,000 at 3% from 20 Oct 2026" and the receipt number; Collected is the interest, or – when paid later. In Excel, an Add money's money given is in the Lent column, with the new amount and date.
 - **Diary:** everything that happened on one day, in time order (payments and forfeits on their business day, Night entry saves, receipts given back, Admin changes and lost-receipt steps when they were done), with type buttons and a search; **All days** searches every day. Names, codes, item types and first lines are as they were at the time. Clicking a row (or a loan in a Night entry save) opens that loan's whole history. Its back button ("Back to 21 Oct 2026", or "Back to the search" for All days) returns to the diary as it was, with the row it came from chosen. Export to Excel writes the day (or what All days found).
 - **Table:** every record in one long table.
-  - **Loans | Payments**: every loan; or every pawn, redeem, renew, partial payment and forfeit (names, codes and item types as they were then).
+  - **Loans | Payments**: every loan; or every pawn, redeem, renew, partial payment, Add money and forfeit (names, codes and item types as they were then). **Lent** is a pawn's loan or an Add money's money given (3.14).
   - Filters: a **From / To** date range (a loan's pawn date, a payment's business day), the **Status** of loans or the **Type** of payments (buttons with counts), for Loans **All rates | Special rate** (also with counts; loans with the switch on now, 3.13), and **name or item code** (part of either; a payment also by the corrected name of a loan edited in Admin). No Item type filter (removed 14 Nov 2026): each row shows the item type with its code (`W-12 · Small box`).
   - Clicking a column heading sorts by it (dates and amounts newest or largest first, text A to Z); a second click turns the order round. Ties go by status (or type), date, then id.
   - **Item codes** sort by the loan's pawn year, then by the number, so W-2 comes before W-10. They never sort by the letter, because the letters are not in alphabetical order (2024 Z, 2025 B, 2026 W). Codes not in the new form (a capital letter, a dash and only digits) go after them, in text order. A second click turns all of it round, so those then come first. For a payment, the pawn year is its snapshot's first line.
@@ -743,6 +772,7 @@ The interface must feel modern, calm and very easy to use at a busy counter.
 
 - Keep the database in `QStandardPaths.AppLocalDataLocation` (on Windows, `%LOCALAPPDATA%\PawnShop`; on the Mac, `~/Library/Application Support/PawnShop`). Not `AppDataLocation`, which on Windows is the roaming `%APPDATA%` folder. Show the full path in Admin → Backup.
 - Use UTF-8 everywhere. Burmese text must be **Unicode**, not Zawgyi.
+- **A copy before every upgrade** (17 Nov 2026): when a new version of the app opens records from an older one, it first saves a copy of them in the backups folder next to the database (`pawnshop_before_upgrade_v11_2026-11-17_093005.db`, never deleted automatically). If the copy can't be saved, nothing is upgraded and the app says so: "This new version of the app must save a copy of the records before it updates them, and it could not. Nothing was changed. …"
 - `scripts/seed_sample_data.py` creates realistic test loans so I can try every screen. It must only ever write to a separate test database, never to the real one.
 - The README explains, in simple steps:
   - how to run on Mac and on Windows
@@ -799,3 +829,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 22. Changed (15–16 Nov 2026): Reports opens without the password; some figures stay hidden until the boss shows them, and Export to Excel asks for it. No day summary, on screen or in Excel (6.5, 6.1).
 23. Changed (16 Nov 2026): Reports' payments table shows for everyone, with dots for each payment's interest, rounding and loan paid until the boss shows them (6.5).
 24. Changed (16 Nov 2026): Lost receipts opens on "Find a loan without the receipt", with a What item is it? box and every match; a case is started only when the shop wants to follow the customer, can be edited, and is redeemed with "Proof checked on paper" ticked: the shop checks the proof on paper, and the Proof section is gone (cases from before keep theirs, read-only) (3.10, 6.7, schema 10). The Counter waits for the boss's password before taking money for an item past its 1-year date, and the database refuses such a payment without that OK (6.2, schema 11, 17 Nov 2026).
+25. New (17 Nov 2026): Add money on the same item, with the interest now or later; the boss writes the new line and gives the money, and can cancel it with the password until then (3.14, 6.2, 6.3, schema 12). Reports show the money given out and the Net cash (6.5). A copy of the records is saved before any upgrade (8).

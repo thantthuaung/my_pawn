@@ -271,6 +271,30 @@ QLabel[role="writeLine"] {
     font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
+/* Add money: the boss gives the money with the line (spec 3.14), after "Boss writes" */
+QLabel[role="writeGive"] {
+    font-size: 14px;
+    font-weight: 800;
+    color: #0B5F5A;
+}
+
+/* The boss's Cancel on an Add money card: the question, or what went wrong, in one line */
+QLabel[role="cancelNote"] {
+    font-size: 14px;
+    color: #3B4453;
+}
+
+QLabel[role="cancelNote"][error="true"] {
+    color: #912018;
+    font-weight: 600;
+}
+
+QLabel[role="jobResult"] {
+    font-size: 15px;
+    font-weight: 600;
+    color: #7A3A05;
+}
+
 /* "Money to count" strip */
 
 QLabel[role="countNumber"] {
@@ -469,6 +493,13 @@ QLabel[role="totalNext"] {
     color: #3B4453;
 }
 
+/* Add money: what the boss gives with the new line (spec 3.14) */
+QLabel[role="totalGive"] {
+    font-size: 17px;
+    font-weight: 700;
+    color: #0B5F5A;
+}
+
 QFrame#confirmPanel {
     background: #FFFFFF;
     border: 2px solid #16233F;
@@ -504,6 +535,12 @@ QLabel[role="resultTitle"] {
 
 QLabel[role="resultText"] {
     color: #3B4453;
+}
+
+QLabel[role="resultGive"] {
+    font-size: 20px;
+    font-weight: 700;
+    color: #0B5F5A;
 }
 
 QFrame#fetchBox {
@@ -737,6 +774,10 @@ QLabel[chip="sample"] {
 
 QLabel[chip="renew"] {
     color: #5A3A9A;
+}
+
+QLabel[chip="add"] {
+    color: #0B5F5A;
 }
 
 QLabel[chip="success"] {
@@ -1271,6 +1312,24 @@ QLabel[role="statDetail"] {
     color: #566070;
 }
 
+/* Net cash: Total collected − Money given out, under the Counter report's tiles */
+QFrame#netCash {
+    background: #FFFFFF;
+    border: 1px solid #DDE2E8;
+    border-radius: 14px;
+}
+
+QLabel[role="netCashCaption"] {
+    font-size: 16px;
+    font-weight: 700;
+    color: #141821;
+}
+
+QLabel[role="netCashValue"] {
+    font-size: 22px;
+    font-weight: 900;
+}
+
 /* Counter report, Entry report, Forfeits */
 QLabel[role="sectionTitle"] {
     font-size: 22px;
@@ -1719,6 +1778,12 @@ QLabel[role="bossWriteCaption"] {
 QLabel[role="bossLine"] {
     font-size: 50px;
     font-weight: 900; /* ExtraBold, see the top of this file */
+}
+
+QLabel[role="bossGive"] {  /* Add money: the money the boss gives with the line */
+    font-size: 40px;
+    font-weight: 900;
+    color: #0B5F5A;
 }
 
 /* ------------------------------------------------------------ lost receipts

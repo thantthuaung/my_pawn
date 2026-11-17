@@ -124,6 +124,12 @@ venv\Scripts\python scripts\time_lists.py
   `U Mya`: the loans show as you type, with ticks. Press **Cases**, open LR-5
   (ဒေါ်ခင်မာ) → **Redeem without receipt**, tick **Proof checked on paper**, type
   `1234`: it is saved. Burmese in the cards and the case shows as letters.
+- [ ] **Add money:** on the Counter, choose an active loan → **Add money**, type
+  `100,000`, choose **Pay later**: the new line keeps the last line's date and
+  the total box says "The boss gives … 100,000 Ks". Save: the card in the list at
+  the top says "gives 100,000 Ks", and the Boss screen says "Give 100,000 Ks".
+  Press **🔒 Cancel** on the card, type `1234`: it is gone and the loan is as
+  before. Reports shows Money given out and the Net cash.
 - [ ] **Customer screen:** press the two people button in the header. It opens and
   shows the shop name. Send a loan to count: its name and amount appear on it at
   once. Press **Counted ✓**: the line disappears. Close the app and open it again:

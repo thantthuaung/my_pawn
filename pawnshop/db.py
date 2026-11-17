@@ -10,12 +10,17 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 
 class DatabaseTooNew(Exception):
     """The database was made by a newer version of the app."""
+
+
+class NoCopyBeforeUpgrade(Exception):
+    """The copy of the records that is saved before an upgrade could not be made, so the
+    records were not upgraded (and are as they were)."""
 
 
 def _v1_initial_schema(conn: sqlite3.Connection) -> None:
@@ -486,6 +491,57 @@ def _v11_past_year_oks(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+TX_TYPES_V11 = "CHECK (type IN ('pawn', 'renew', 'partial', 'redeem', 'forfeit'))"
+TX_TYPES_V12 = "CHECK (type IN ('pawn', 'renew', 'partial', 'redeem', 'forfeit', 'add_money'))"
+
+
+def _v12_add_money(conn: sqlite3.Connection) -> None:
+    # 17 Nov 2026 (spec 3.14): Add money on the same item, a payment type of its own,
+    # with the money given out, the new rate, and how the loan was before it (for the
+    # boss's Cancel). SQLite can't change a CHECK, so the payments table is made again
+    # (SQLite's own way: links between tables are off meanwhile, see migrate): the same
+    # columns and every row with its id, then its indexes as they were.
+    links_before = {tuple(row) for row in conn.execute("PRAGMA foreign_key_check")}
+    table = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'transactions'").fetchone()[0]
+    if TX_TYPES_V12 not in table:  # (a table that already allows it is not made again)
+        _v12_payments_again(conn, table)
+    for column in ("money_given INTEGER", "new_rate TEXT", "undo TEXT"):
+        conn.execute(f"ALTER TABLE transactions ADD COLUMN {column}")
+    # History's Table: Lent is an Add money's money given, too (records.PAYMENT_COLUMNS).
+    conn.execute("DROP INDEX IF EXISTS idx_transactions_lent")
+    conn.execute(
+        "CREATE INDEX idx_transactions_lent ON transactions"
+        " ((CASE WHEN type = 'pawn' THEN new_amount WHEN type = 'add_money' THEN money_given ELSE -1 END),"
+        " type, business_date)"
+    )
+    if {tuple(row) for row in conn.execute("PRAGMA foreign_key_check")} - links_before:
+        raise sqlite3.DatabaseError("a record lost the payment it points to")
+
+
+def _v12_payments_again(conn: sqlite3.Connection, table: str) -> None:
+    """The payments table made again with `add_money` allowed: the same columns, every row
+    with its id, and its indexes as they were."""
+    if table.count(TX_TYPES_V11) != 1 or not table.startswith("CREATE TABLE transactions ("):
+        raise sqlite3.DatabaseError("the payments table is not as version 11 made it")
+    indexes = [
+        row[0] for row in conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'transactions' AND sql IS NOT NULL"
+        )
+    ]
+    count = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+    new_table = table.replace(TX_TYPES_V11, TX_TYPES_V12).replace(
+        "CREATE TABLE transactions (", "CREATE TABLE transactions_v12 (", 1
+    )
+    conn.execute(new_table)
+    conn.execute("INSERT INTO transactions_v12 SELECT * FROM transactions")
+    conn.execute("DROP TABLE transactions")
+    conn.execute("ALTER TABLE transactions_v12 RENAME TO transactions")
+    for index in indexes:
+        conn.execute(index)
+    if conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] != count:
+        raise sqlite3.DatabaseError("the payments were not all copied")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -500,6 +556,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v9_special_rate_snapshot,
     _v10_lost_case_items_and_edits,
     _v11_past_year_oks,
+    _v12_add_money,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -533,24 +590,42 @@ def migrate(conn: sqlite3.Connection) -> None:
         raise DatabaseTooNew(
             f"database is version {version}, this app only knows up to {SCHEMA_VERSION}"
         )
-    for step in range(version, SCHEMA_VERSION):
-        with transaction(conn):
-            MIGRATIONS[step](conn)
-            conn.execute(
-                "INSERT INTO settings (key, value) VALUES ('schema_version', ?)"
-                " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                (str(step + 1),),
-            )
+    if version == SCHEMA_VERSION:
+        return
+    # Links between tables are not enforced while a step changes the tables (a table
+    # made again: SQLite's own way), only checked by the step; on again afterwards.
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        for step in range(version, SCHEMA_VERSION):
+            with transaction(conn):
+                MIGRATIONS[step](conn)
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES ('schema_version', ?)"
+                    " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    (str(step + 1),),
+                )
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
 
 
-def connect(path: Path) -> sqlite3.Connection:
-    """Open (or create) the database at `path` and bring it up to date."""
+def connect(path: Path, now: Callable[[], datetime] = datetime.now) -> sqlite3.Connection:
+    """Open (or create) the database at `path` and bring it up to date. Before records
+    from an older version are upgraded, a copy of them is saved in the backups folder
+    (spec 8); if it can't be, they are not upgraded (NoCopyBeforeUpgrade)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     # isolation_level=None: no hidden transactions; we use transaction() instead.
     conn = sqlite3.connect(path, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     try:
+        version = schema_version(conn)
+        if 0 < version < SCHEMA_VERSION:
+            from pawnshop import backup  # here: backup itself uses this module
+
+            try:
+                backup.before_upgrade_copy(conn, path, version, now())
+            except (OSError, sqlite3.Error) as error:
+                raise NoCopyBeforeUpgrade(f"no copy of {path} could be saved: {error}") from error
         migrate(conn)
     except BaseException:
         conn.close()

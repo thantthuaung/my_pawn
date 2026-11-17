@@ -97,6 +97,19 @@ def counter_notices(look):
     look.check("Counter, the receipt is with the boss")
     c.mode_control.buttons["renew"].click()
     look.check("Counter, renew: the boss writes")
+    large = shop.add_loan(date(2026, 9, 13), 15_000_000, code="N-4", name="ဒေါ်နီနီဝင်း")
+    shop.find(large)
+    c.mode_control.buttons["add_money"].click()
+    c.added_input.set_value(9_000_000)
+    c.pay_when.buttons["later"].click()
+    look.check("Counter, add money: a very large amount")
+    ahead = shop.add_loan(date(2026, 10, 5), 455_000, code="N-5", name="U Paid Ahead")
+    total = shop.repo.quote_renew(ahead, TODAY, 1).total
+    job = shop.store.renew(ahead.id, months_paid=1, expected_total=total).write_job  # paid until 5 Nov
+    shop.store.give_back(job.id)
+    shop.find(ahead)
+    c.mode_control.buttons["add_money"].click()
+    look.check("Counter, add money: paid ahead")
     c.next_customer()
 
 
@@ -207,5 +220,5 @@ def test_no_notice_is_cut_off_or_drawn_over_itself(shop, size, monkeypatch, tmp_
     export_notices(look, monkeypatch, tmp_path)
     lost_notices(look)
     night_notices(look, tmp_path, qapp)
-    assert len(look.found) == 27  # every state was looked at
+    assert len(look.found) == 29  # every state was looked at
     assert {state: found for state, found in look.found.items() if found} == {}

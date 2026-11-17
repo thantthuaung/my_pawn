@@ -82,7 +82,7 @@ def loan_cells(loan: Loan) -> tuple[str, ...]:
 
 
 def payment_cells(t: Transaction) -> tuple[str, ...]:
-    lent = t.new_amount if t.type is TxType.PAWN else None
+    lent = r.lent(t)  # a pawn's loan, or an Add money's money given
     return (
         calc.format_date(t.business_date), s.TYPE_NAMES[t.type], t.snapshot.customer_name, s.item_label(t.snapshot),
         _ks(t.interest_collected), _ks(t.principal_paid or None), _ks(t.total_paid), _ks(lent),

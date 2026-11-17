@@ -20,6 +20,7 @@ from pawnshop.repo import (
     BOSS_SCREEN_ON,
     CUSTOMER_SCREEN_ON,
     ActionResult,
+    CancelledAddMoney,
     CaseStatus,
     CountJob,
     Loan,
@@ -117,6 +118,23 @@ class Store(QObject):
         return job
 
     # ------------------------------------------------- money to count (spec 3.12)
+
+    def add_money(
+        self, loan_id: int, *, added: int, pay_now: bool, expected_total: int, past_year_ok: int | None = None
+    ) -> ActionResult:
+        result = self.repo.add_money(
+            loan_id, today=self.today(), added=added, pay_now=pay_now, expected_total=expected_total,
+            past_year_ok=past_year_ok,
+        )
+        self.loans_changed.emit()
+        self.jobs_changed.emit()
+        return result
+
+    def cancel_add_money(self, job_id: int, reason: str) -> CancelledAddMoney:
+        cancelled = self.repo.cancel_add_money(job_id, reason)
+        self.loans_changed.emit()
+        self.jobs_changed.emit()
+        return cancelled
 
     def send_to_count(
         self,

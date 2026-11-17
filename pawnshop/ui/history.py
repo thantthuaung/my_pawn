@@ -50,12 +50,13 @@ KIND_CHIPS = {
     EventKind.REDEEM: "active",
     EventKind.RENEW: "renew",
     EventKind.PARTIAL: "partial",
+    EventKind.ADD_MONEY: "add",
     EventKind.GIVEN_BACK: "success",
     EventKind.FORFEIT: "danger",
     EventKind.ADMIN: "neutral",
     EventKind.LOST: "warning",
 }
-MONEY_KINDS = {EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL}
+MONEY_KINDS = {EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL, EventKind.ADD_MONEY}
 
 log = logging.getLogger("pawnshop")
 
@@ -81,6 +82,8 @@ def event_lines(event: Event, day: date | None) -> list[str]:
                 date=calc.format_date(t.new_start_date), n=event.receipt.number,
             ),
         ]
+    if kind is EventKind.ADD_MONEY:
+        return s.add_money_lines(t, event.receipt.number if event.receipt else None)
     if kind is EventKind.GIVEN_BACK:
         receipt_day = s.receipt_day(event.receipt.day, day or event.at.date())
         line = calc.paper_line(t.new_start_date, t.new_amount)
@@ -307,6 +310,7 @@ class HistoryScreen(QWidget):
     def _row(cls, event: Event, when: str, day: date | None, opens_loan: bool = True) -> Row:
         """One event's row: when, the type, the customer, what happened, and the money."""
         collected = event.transaction.total_paid if event.kind in MONEY_KINDS else None
+        collected = collected or None if event.kind is EventKind.ADD_MONEY else collected  # paid later: –
         return Row(
             [
                 Text(when, "cellSoft"),

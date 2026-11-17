@@ -58,13 +58,13 @@ from pawnshop.ui.widgets import (
 )
 
 # Payments table, like the mockup's grid: (width without the cell padding, stretch).
-PAYMENT_WIDTHS = [(122, 8), (132, 10), (156, 0), (92, 0), (82, 0), (102, 0), (102, 0)]
-MONEY_COLUMNS = [3, 4, 5, 6]  # right-aligned
+PAYMENT_WIDTHS = [(122, 8), (132, 10), (156, 0), (92, 0), (82, 0), (102, 0), (102, 0), (102, 0)]
+MONEY_COLUMNS = [3, 4, 5, 6, 7]  # right-aligned; Given out (6) shows to everyone, for the cash drawer
 HIDDEN_COLUMNS = (3, 4, 5)  # Interest, Rounding and Loan paid: dots until the boss shows them
 # The Entry report's table: item number · type, customer, amount, rate, description.
 ENTRY_WIDTHS = [(172, 0), (150, 10), (110, 0), (110, 0), (180, 14)]
 ENTRY_MONEY_COLUMNS = [2]
-TYPE_CHIPS = {TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial"}
+TYPE_CHIPS = {TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial", TxType.ADD_MONEY: "add"}
 LINK_STYLE = "color: #1B4AA8; font-weight: 600;"
 SHOWN_FOR_MS = 5 * 60 * 1000  # the hidden figures show for 5 minutes at most
 DOTS_STYLE = "color: #9AA3B2;"
@@ -350,9 +350,23 @@ class ReportsScreen(QWidget):
         self.interest_tile = StatTile(s.TILE_INTEREST, hideable=True)
         self.loan_tile = StatTile(s.TILE_LOAN, hideable=True)
         self.total_tile = StatTile(s.TILE_TOTAL)
-        for column, tile in enumerate((self.interest_tile, self.loan_tile, self.total_tile)):
+        self.given_tile = StatTile(s.TILE_GIVEN)  # Add money, for the cash drawer: everyone sees it
+        tiles = (self.interest_tile, self.loan_tile, self.total_tile, self.given_tile)
+        for column, tile in enumerate(tiles):
             grid.addWidget(tile, 0, column)
             grid.setColumnStretch(column, 1)
+        # Net cash: Total collected − Money given out, for everyone (spec 6.5).
+        self.net_cash = QFrame()
+        self.net_cash.setObjectName("netCash")
+        row = QHBoxLayout(self.net_cash)
+        row.setContentsMargins(18, 12, 18, 12)
+        row.setSpacing(12)
+        row.addWidget(label(s.NET_CASH, "netCashCaption"))
+        self.net_cash_value = tabular(label("", "netCashValue"))
+        row.addWidget(self.net_cash_value)
+        self.net_cash_text = tabular(label("", "secondary", wrap=True))
+        row.addWidget(self.net_cash_text, 1)
+        grid.addWidget(self.net_cash, 1, 0, 1, len(tiles))
         return grid
 
     def _build_entry_tiles(self) -> QGridLayout:
@@ -429,6 +443,11 @@ class ReportsScreen(QWidget):
             totals.loan_paid, s.loan_detail(report.count(TxType.REDEEM), report.count(TxType.PARTIAL))
         )
         self.total_tile.set(totals.total, s.TILE_TOTAL_DETAIL)
+        self.given_tile.set(totals.money_given, s.TILE_GIVEN_DETAIL.format(n=report.count(TxType.ADD_MONEY)))
+        self.net_cash_value.setText(s.AMOUNT_KS.format(amount=calc.format_ks(totals.net_cash)))
+        self.net_cash_text.setText(s.NET_CASH_TEXT.format(
+            total=calc.format_ks(totals.total), given=calc.format_ks(totals.money_given),
+        ))
         self.payments_title.setText(
             s.PAYMENTS_TODAY if self.day == today else s.PAYMENTS_ON.format(date=calc.format_date(self.day))
         )
@@ -552,7 +571,7 @@ class ReportsScreen(QWidget):
             sums = totals(shown)
             totals_row = [
                 s.payments_count(sums.count), "", "", calc.format_ks(sums.interest), s.signed_ks(sums.rounding),
-                calc.format_ks(sums.loan_paid), calc.format_ks(sums.total),
+                calc.format_ks(sums.loan_paid), calc.format_ks(sums.money_given), calc.format_ks(sums.total),
             ]
             rows.append(Row(
                 [_dots() if hidden and column in HIDDEN_COLUMNS else Text(text, "cellTotal")
@@ -616,6 +635,7 @@ class ReportsScreen(QWidget):
             Text(payment.customer_name, "cellName"),
             Text(s.item_label(payment), "cellCode"),
             *([_dots()] * len(figures) if hidden else figures),
+            Text(calc.format_ks(t.money_given) if t.money_given else "–", "cellStrong" if t.money_given else "cellNone"),
             Text(calc.format_ks(t.total_paid or 0), "cellStrong"),
         ]
 

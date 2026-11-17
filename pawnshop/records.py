@@ -95,6 +95,13 @@ def _payment_column(key: str, sql: str, value: Callable[[Transaction], object], 
     )
 
 
+def lent(t: Transaction) -> int | None:
+    """The money that went out: a pawn's loan, or an Add money's (spec 3.14)."""
+    if t.type is TxType.PAWN:
+        return t.new_amount
+    return t.money_given if t.type is TxType.ADD_MONEY else None
+
+
 def _amount(amount: int | None) -> int:
     return -1 if amount is None else amount
 
@@ -128,8 +135,8 @@ PAYMENT_COLUMNS = (
     _payment_column("loan_paid", "COALESCE(t.principal_paid, -1)", lambda t: _amount(t.principal_paid), True),
     _payment_column("collected", "COALESCE(t.total_paid, -1)", lambda t: _amount(t.total_paid), True),
     _payment_column(
-        "lent", "(CASE WHEN t.type = 'pawn' THEN t.new_amount ELSE -1 END)",
-        lambda t: t.new_amount if t.type is TxType.PAWN else -1, True,
+        "lent", "(CASE WHEN t.type = 'pawn' THEN t.new_amount WHEN t.type = 'add_money' THEN t.money_given ELSE -1 END)",
+        lambda t: lent(t) if lent(t) is not None else -1, True,
     ),
 )
 COLUMNS = {RecordList.LOANS: LOAN_COLUMNS, RecordList.PAYMENTS: PAYMENT_COLUMNS}

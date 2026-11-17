@@ -134,14 +134,14 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
     assert not hasattr(reports, "new_loans_tile")  # the Entry report has the new loans now
     assert reports.payments_title.text() == "Payments today"
     assert [b.text() for b in reports.filters.buttons.values()] == [
-        "All (4)", "Redeem (2)", "Renew (1)", "Partial (1)"
+        "All (4)", "Redeem (2)", "Renew (1)", "Partial (1)", "Add money (0)"
     ]
     assert table_rows(reports) == [
-        ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "482,500"],
-        ["Renew", "Daw Myint Myint", "A-09 · Normal", "6,000", "−150", "–", "6,000"],
-        ["Partial payment", "U Aung Ko", "C-03 · Normal", "22,500", "−180", "400,000", "422,500"],
-        ["Redeem", "Ma Thida", "B-02 · Normal", "4,500", "–", "150,000", "154,500"],
-        ["4 payments", "", "", "60,500", "−130", "1,005,000", "1,065,500"],
+        ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "–", "482,500"],
+        ["Renew", "Daw Myint Myint", "A-09 · Normal", "6,000", "−150", "–", "–", "6,000"],
+        ["Partial payment", "U Aung Ko", "C-03 · Normal", "22,500", "−180", "400,000", "–", "422,500"],
+        ["Redeem", "Ma Thida", "B-02 · Normal", "4,500", "–", "150,000", "–", "154,500"],
+        ["4 payments", "", "", "60,500", "−130", "1,005,000", "0", "1,065,500"],
     ]
     soon = visible_texts(reports.soon_card)
     # Forfeited only from the day after the 1-year date (spec 10.5): 2 Nov 2026 -> 3 Nov, in 13 days.
@@ -297,6 +297,8 @@ def test_a_database_from_before_gets_the_special_rate_of_each_day(tmp_path):
     for statement in (
         "ALTER TABLE transactions DROP COLUMN snap_special_rate", "ALTER TABLE lost_cases DROP COLUMN item_note",
         "DROP INDEX uq_transactions_past_year_ok", "ALTER TABLE transactions DROP COLUMN past_year_ok",
+        "DROP INDEX idx_transactions_lent", "ALTER TABLE transactions DROP COLUMN money_given",
+        "ALTER TABLE transactions DROP COLUMN new_rate", "ALTER TABLE transactions DROP COLUMN undo",
         "DROP INDEX uq_count_jobs_past_year_ok", "ALTER TABLE count_jobs DROP COLUMN past_year_ok",
         "UPDATE settings SET value = '8' WHERE key = 'schema_version'",
     ):
@@ -361,7 +363,7 @@ def test_filter_buttons_show_one_type_with_its_own_totals(shop):
     reports.filters.buttons[TxType.REDEEM].click()
     rows = table_rows(reports)
     assert [row[2] for row in rows[:-1]] == ["B-14 · Normal", "B-02 · Normal"]
-    assert rows[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "637,000"]
+    assert rows[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "0", "637,000"]
     reports.filters.buttons[None].click()
     assert len(table_rows(reports)) == 5
 
@@ -528,13 +530,16 @@ def test_excel_counter_report(shop, tmp_path):
     assert not [row for row in sheet.iter_rows() if row[0].value == "New loans entered"]
 
     redeem = find_row(sheet, "Redeem")  # U Kyaw Min, the first payment
-    assert [c.value for c in redeem[:8]] == ["Redeem", "U Kyaw Min", "B-14 · Normal", 27_300, 27_500, 200, 455_000, 482_500]
+    assert [c.value for c in redeem[:9]] == [
+        "Redeem", "U Kyaw Min", "B-14 · Normal", 27_300, 27_500, 200, 455_000, None, 482_500
+    ]  # nothing given out (Add money's column)
     assert redeem[5].number_format == '+#,##0;"−"#,##0;"–"'  # shows +200
-    assert redeem[9].value == pytest.approx(0.03) and redeem[9].number_format == "0%"
+    assert redeem[10].value == pytest.approx(0.03) and redeem[10].number_format == "0%"
     renew = find_row(sheet, "Renew")
-    assert renew[11].value == datetime(2026, 10, 21) and renew[11].number_format == "d mmm yyyy"
+    assert renew[12].value == datetime(2026, 10, 21) and renew[12].number_format == "d mmm yyyy"
     total = find_row(sheet, "Total · 4 payments")
-    assert [c.value for c in total[4:8]] == [60_500, -130, 1_005_000, 1_065_500]
+    assert [c.value for c in total[4:9]] == [60_500, -130, 1_005_000, 0, 1_065_500]
+    assert find_row(sheet, "Money given out")[1].value == 0 and find_row(sheet, "Net cash")[1].value == 1_065_500
 
     assert sheet.page_setup.orientation == "landscape"
     assert not list(tmp_path.glob("*.part"))  # nothing half written left behind
@@ -660,8 +665,8 @@ def test_an_eye_asks_for_the_password_then_every_hidden_figure_shows(shop):
     assert reports.interest_tile.value.text().startswith("60,500") and not reports.interest_tile.eye.isVisible()
     assert reports.types_tile.text() == "Normal 2 · Small box 1 · Package 0"
     assert [count.text() for count in reports.types_tile.counts.values()] == ["2", "1", "0"]
-    assert table_rows(reports)[0] == ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "482,500"]
-    assert table_rows(reports)[-1] == ["4 payments", "", "", "60,500", "−130", "1,005,000", "1,065,500"]
+    assert table_rows(reports)[0] == ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "–", "482,500"]
+    assert table_rows(reports)[-1] == ["4 payments", "", "", "60,500", "−130", "1,005,000", "0", "1,065,500"]
     assert not reports.payments_eye.isVisible()
     assert reports.shown_note.isVisible() and reports.shown_note.text() == s.FIGURES_SHOWN
     assert shop.window.lock_button.isVisible()  # Lock hides them again
@@ -737,20 +742,22 @@ def test_everyone_sees_each_payment_without_its_interest(shop):
     assert reports.payments_title.text() == "Payments today"
     assert reports.table.isVisible() and not reports.payments_empty.isVisible()
     headings = [heading for heading, _, _ in reports.table.columns]
-    assert headings == ["Type", "Customer", "Item code", "Interest", "Rounding", "Loan paid", "Total"]
+    assert headings == ["Type", "Customer", "Item code", "Interest", "Rounding", "Loan paid", "Given out", "Total"]
     assert table_rows(reports) == [
-        ["Redeem", "U Kyaw Min", "B-14 · Normal", "••••", "••••", "••••", "482,500"],
-        ["Renew", "Daw Myint Myint", "A-09 · Normal", "••••", "••••", "••••", "6,000"],
-        ["Partial payment", "U Aung Ko", "C-03 · Normal", "••••", "••••", "••••", "422,500"],
-        ["Redeem", "Ma Thida", "B-02 · Normal", "••••", "••••", "••••", "154,500"],
-        ["4 payments", "", "", "••••", "••••", "••••", "1,065,500"],
+        ["Redeem", "U Kyaw Min", "B-14 · Normal", "••••", "••••", "••••", "–", "482,500"],
+        ["Renew", "Daw Myint Myint", "A-09 · Normal", "••••", "••••", "••••", "–", "6,000"],
+        ["Partial payment", "U Aung Ko", "C-03 · Normal", "••••", "••••", "••••", "–", "422,500"],
+        ["Redeem", "Ma Thida", "B-02 · Normal", "••••", "••••", "••••", "–", "154,500"],
+        ["4 payments", "", "", "••••", "••••", "••••", "0", "1,065,500"],
     ]
     # The filter buttons, with their counts, work for everyone.
     assert reports.filters.isVisible()
-    assert [b.text() for b in reports.filters.buttons.values()] == ["All (4)", "Redeem (2)", "Renew (1)", "Partial (1)"]
+    assert [b.text() for b in reports.filters.buttons.values()] == [
+        "All (4)", "Redeem (2)", "Renew (1)", "Partial (1)", "Add money (0)"
+    ]
     reports.filters.buttons[TxType.REDEEM].click()
-    assert table_rows(reports)[-1] == ["2 payments", "", "", "••••", "••••", "••••", "637,000"]
+    assert table_rows(reports)[-1] == ["2 payments", "", "", "••••", "••••", "••••", "0", "637,000"]
     assert reports.payments_eye.isVisible() and not reports.figures_shown
     show_figures(shop, reports, eye=reports.payments_eye)  # the same as the tiles' eyes: everything shows
-    assert table_rows(reports)[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "637,000"]
+    assert table_rows(reports)[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "0", "637,000"]
     assert reports.interest_tile.value.text().startswith("60,500")

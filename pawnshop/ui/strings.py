@@ -55,6 +55,7 @@ TYPE_NAMES = {
     TxType.PARTIAL: "Partial payment",
     TxType.REDEEM: "Redeem",
     TxType.FORFEIT: "Forfeit",
+    TxType.ADD_MONEY: "Add money",
 }
 STRIP_TITLE = "Receipts for the boss to write"
 STRIP_SUBTITLE = "The same list shows on the boss's screen. Staff never write on the paper."
@@ -87,8 +88,22 @@ FIRST_LINE = "First line on the paper: {line}"
 BOSS_WRITES = "Boss writes"
 GIVEN_BACK = "Given back"
 GIVEN_BACK_QUESTION = "Does the paper now end with {line}?"
+GIVEN_BACK_QUESTION_ADD = "Does the paper now end with {line}, and did the customer get the {money} Ks?"
 YES_GIVEN_BACK = "Yes, given back"
 NO_BACK_TO_BOSS = "No, back to boss"
+JOB_GIVE = "Give {money} Ks"  # an Add money's card on the Boss screen: the boss gives it with the line
+JOB_GIVES = "· gives {money} Ks"  # ... and on the Counter's card, after "Boss writes"
+
+# The boss cancels an Add money from its card (spec 3.14)
+CANCEL_ADD_MONEY = "Cancel"
+CANCEL_ADD_ASK = "The boss's password cancels this Add money."
+CANCEL_ADD_YES = "Cancel it"
+CANCEL_ADD_NO = "Keep it"
+CANCEL_ADD_NEEDS_PASSWORD = "Type the password to cancel it."
+CANCEL_ADD_REASON = "Cancelled by the boss before writing the new line"
+CANCELLED_ADD = "Add money cancelled for {name} ({code}): the loan is back as it was. Nothing was given."
+CANCELLED_ADD_INTEREST = "Give the {interest} Ks interest back to {name}."
+CANCELLED_ADD_OK = "OK"
 
 # ------------------------------------------------------------ find a loan
 
@@ -172,6 +187,7 @@ RECEIPT_SHOW_FEWER = "Show only the last 2"
 LINE_PAWNED = "Pawned"
 LINE_RENEWED = "Renewed {months} · paid {total}"
 LINE_PARTIAL = "Partial payment · paid {total}"
+LINE_ADD_MONEY = "Add money · {money} more"
 LAST_LINE = "Last line on the paper"
 WAITING_LINE = "Waiting for the boss to write"
 NOT_WRITTEN_LINE = "Not written"
@@ -193,6 +209,33 @@ COLLECT_TITLE = "3 · Collect"
 MODE_REDEEM = "Redeem"
 MODE_RENEW = "Renew"
 MODE_PARTIAL = "Partial payment"
+MODE_ADD_MONEY = "Add money"
+ROW_ADD_HOW_MUCH = "Add how much"
+ROW_PAY_WHEN = "Interest"
+PAY_NOW = "Pay interest now"
+PAY_LATER = "Pay later"
+ROW_NEW_LINE = "New line on the receipt"
+ADD_HOW_MUCH_HINT = "Type how much more the customer takes."
+PAY_WHEN_HINT = "Ask the customer: pay the interest owed now, or later."
+ADD_LINE_TODAY = "Today's date: the interest is paid up to today."
+ADD_LINE_KEPT = "The last line's date: all {amount} Ks counts from {date}."
+ADD_NO_INTEREST = "Nothing now"
+ADD_NO_INTEREST_DETAIL = "Paid later, on the whole amount from {date}."
+ADD_PAID_AHEAD = "Paid until {date}. No money can be added before then."
+ADD_LARGE = "The new amount, {amount} Ks, is more than {limit} Ks. Check it is right."
+ADD_BOSS_NOTE = "The boss writes the new line and gives the customer the money, not you."
+ADD_BOSS_NOTE_MORE = "After saving, the receipt goes in the boss's tray and shows in the list at the top."
+ADD_GIVE = "The boss gives {name} {money} Ks"
+ADD_NOTHING_NOW = "Nothing to collect now"
+BUTTON_ADD_NOW = "Collect {total} Ks interest"
+BUTTON_ADD_LATER = "Save: add {money} Ks"
+NEXT_ADD_NOW = "Collect the interest. The receipt goes to the boss, who writes {line} and gives the {money} Ks."
+NEXT_ADD_LATER = "Nothing is paid now. The receipt goes to the boss, who writes {line} and gives the {money} Ks."
+NEXT_ADD_CHOOSE = "Choose how the interest is paid."
+CONFIRM_ADD_NOW = "Collect {total} Ks interest from {name}?"
+CONFIRM_ADD_LATER = "Add {money} Ks to {name}'s loan?"
+CONFIRM_ADD_DETAIL = "The loan becomes {amount} Ks at {rate}. The boss gives {money} Ks when he writes {line}."
+YES_ADD_LATER = "Yes, save it"
 ROW_COUNTING_FROM = "Counting from"
 ROW_TODAY = "Today"
 ROW_TIME_PASSED = "Time passed"
@@ -270,7 +313,11 @@ SAVE_FAILED = "Nothing was saved: {reason}"
 SAVED_REDEEM = "Saved. Loan marked Done."
 SAVED_RENEW = "Saved. Loan renewed for {months}."
 SAVED_PARTIAL = "Saved. Partial payment recorded."
+SAVED_ADD_MONEY = "Saved. Money added on the same item."
 COLLECTED = "Collected {total} Ks from {name}."
+COLLECTED_ADD_NOW = "Collected {total} Ks interest from {name}."
+COLLECTED_ADD_LATER = "Nothing collected now: {name} pays the interest later."
+ADD_RESULT_GIVE = "The boss gives {name} {money} Ks when he writes the new line."
 FETCH_ITEM = "Fetch the item"
 CHECK_ITEM = "Keep the receipt. Check the item matches: {description}."
 TRAY = "Put the receipt in the boss's tray"
@@ -464,8 +511,14 @@ NO_ENTRIES = "No loans with this pawn date."
 NO_ENTRIES_OF_TYPE = "No {type} loans with this pawn date."
 PAYMENTS_TODAY = "Payments today"
 PAYMENTS_ON = "Payments on {date}"
-FILTER_LABELS = {None: "All", TxType.REDEEM: "Redeem", TxType.RENEW: "Renew", TxType.PARTIAL: "Partial"}
-PAYMENT_COLUMNS = ("Type", "Customer", "Item code", "Interest", "Rounding", "Loan paid", "Total")
+FILTER_LABELS = {
+    None: "All", TxType.REDEEM: "Redeem", TxType.RENEW: "Renew", TxType.PARTIAL: "Partial", TxType.ADD_MONEY: "Add money",
+}
+PAYMENT_COLUMNS = ("Type", "Customer", "Item code", "Interest", "Rounding", "Loan paid", "Given out", "Total")
+TILE_GIVEN = "Money given out"
+TILE_GIVEN_DETAIL = "Add money · {n}"
+NET_CASH = "Net cash"
+NET_CASH_TEXT = "Total collected {total} Ks − money given out {given} Ks"
 NO_PAYMENTS = "No payments on this day."
 NO_PAYMENTS_OF_TYPE = "No {type} payments on this day."
 FORFEIT_SOON_TITLE = "Forfeit in the next 30 days"
@@ -590,7 +643,7 @@ XL_ENTRY_COLUMNS = ("Item number", "Customer", "Address", "Amount", "Rate", "Spe
 XL_LOANS_TOTAL = "Total · {loans}"
 XL_PAYMENTS = "Payments"
 XL_PAYMENT_COLUMNS = (
-    "Type", "Customer", "Item code", "Exact interest", "Interest", "Rounding", "Loan paid", "Total",
+    "Type", "Customer", "Item code", "Exact interest", "Interest", "Rounding", "Loan paid", "Given out", "Total",
     "Months paid", "Rate", "New amount", "New date on the receipt",
 )
 XL_TOTAL = "Total"
@@ -855,6 +908,7 @@ LOG_WHAT = {
     "special_rate": "Special rate",
     "late_entry": "Late item",
     "past_forfeit_payment": "Payment past the 1-year date",
+    "add_money_cancelled": "Add money cancelled",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -933,6 +987,12 @@ def late_entry_text(entered: str | None, receipt_date: str | None) -> str:
 LATE_LOG = "Receipt date {date}, entered on {entered}"
 
 
+def add_cancel_text(money: str | None, interest: str | None) -> str:
+    """500,000 Ks · interest 30,000 Ks given back (the change log's values are whole kyat)."""
+    text = f"{calc.format_ks(int(money or 0))} Ks"
+    return text + (f" · interest {calc.format_ks(int(interest))} Ks given back" if interest else "")
+
+
 def past_year_text(since: str | None) -> str:
     """Boss allowed a payment past the 1-year date (since 13 Sep 2027)"""
     return f"{PAST_YEAR_REASON} (since {change_value('pawn_date', since)})"
@@ -949,6 +1009,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return f"{name}: {late_entry_text(old, new)}"
     if what == "past_forfeit_payment":
         return past_year_text(old)
+    if what == "add_money_cancelled":
+        return f"{name}: {add_cancel_text(old, new)}"
     return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
 
 
@@ -963,6 +1025,7 @@ EVENT_NAMES = {
     EventKind.REDEEM: "Redeem",
     EventKind.RENEW: "Renew",
     EventKind.PARTIAL: "Partial payment",
+    EventKind.ADD_MONEY: "Add money",
     EventKind.GIVEN_BACK: "Given back",
     EventKind.FORFEIT: "Forfeit",
     EventKind.ADMIN: "Admin change",
@@ -970,7 +1033,7 @@ EVENT_NAMES = {
 }
 EVENT_FILTERS = {
     None: "All", EventKind.REDEEM: "Redeem", EventKind.RENEW: "Renew", EventKind.PARTIAL: "Partial",
-    EventKind.GIVEN_BACK: "Given back", EventKind.NIGHT_ENTRY: "Night entry", EventKind.FORFEIT: "Forfeit",
+    EventKind.ADD_MONEY: "Add money", EventKind.GIVEN_BACK: "Given back", EventKind.NIGHT_ENTRY: "Night entry", EventKind.FORFEIT: "Forfeit",
     EventKind.ADMIN: "Admin", EventKind.LOST: "Lost receipts",
 }
 HISTORY_DAY_COLUMNS = ("Time", "Type", "Customer", "What happened", "Collected")
@@ -1000,6 +1063,9 @@ HISTORY_PASSWORD_CHANGED = "Password changed"
 HISTORY_LOAN_DONE = "Loan paid {amount} · the loan is done"
 HISTORY_NEW_DATE = "New date {date} · receipt No. {n} to the boss"
 HISTORY_PARTIAL = "Loan paid {paid} · now {amount} from {date} · receipt No. {n} to the boss"
+HISTORY_ADD_GIVE = "The boss gives {money} Ks · now {amount} at {rate} from {date}"
+HISTORY_ADD_RECEIPT = "Receipt No. {n} to the boss"
+HISTORY_ADD_LATER = "Interest paid later, from {date}"
 HISTORY_GIVEN_BACK = "Receipt No. {n}{day} · the boss wrote {line}"
 HISTORY_RECEIPT_DAY = " from {date}"
 HISTORY_PAWNED = "Lent {amount} Ks at {rate} · typed in at Night entry"
@@ -1033,6 +1099,18 @@ def event_filter_label(kind: EventKind | None, n: int) -> str:
 def first_line_text(snapshot: Snapshot) -> str:
     """W-14 · Normal · first line 10 Sep 2026 · 455,000"""
     return f"{item_label(snapshot)} · first line {calc.paper_line(snapshot.first_line_date, snapshot.first_line_amount)}"
+
+
+def add_money_lines(t: Transaction, receipt: int | None) -> list[str]:
+    """History: interest now (or later) · The boss gives 500,000 Ks · now 1,500,000 at 3% from 20 Oct 2026."""
+    paid = interest_text(t) if t.interest_collected is not None else HISTORY_ADD_LATER.format(
+        date=calc.format_date(t.new_start_date)
+    )
+    give = HISTORY_ADD_GIVE.format(
+        money=calc.format_ks(t.money_given or 0), amount=calc.format_ks(t.new_amount or 0),
+        rate=calc.format_rate(t.new_rate) if t.new_rate is not None else "", date=calc.format_date(t.new_start_date),
+    )
+    return [paid, give] + ([HISTORY_ADD_RECEIPT.format(n=receipt)] if receipt is not None else [])
 
 
 def interest_text(t: Transaction) -> str:
@@ -1269,6 +1347,11 @@ DATABASE_TOO_NEW = (
     "Please install the newer version."
 )
 DATABASE_IS_SAMPLE = "The real database is marked as sample data. Please tell the boss."
+DATABASE_NO_COPY = (
+    "This new version of the app must save a copy of the records before it updates them, "
+    "and it could not. Nothing was changed. Check that the PC has free space, then start "
+    "the app again. If it happens again, please tell the boss."
+)
 
 
 # ------------------------------------------------------------ helpers

@@ -215,6 +215,9 @@ class Startup(QObject):
         self.intro.finish()
         if isinstance(error, db.DatabaseTooNew):
             QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_TOO_NEW)
+        elif isinstance(error, db.NoCopyBeforeUpgrade):
+            log.error("Not upgraded: %s", error)
+            QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_NO_COPY)
         elif isinstance(error, IsSample):
             QMessageBox.critical(None, s.APP_TITLE, s.DATABASE_IS_SAMPLE)
         else:

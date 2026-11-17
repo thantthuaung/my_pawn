@@ -371,6 +371,11 @@ keep the USB drive away from the shop PC, so a fire or theft can't take both.
    `pawnshop_before_restore_….db`, so a restore can be undone by restoring
    that file.
 
+**Before an update:** when a new version of the app opens the records the
+first time, it first saves a copy of them in the `backups` folder, as
+`pawnshop_before_upgrade_v11_….db` (never deleted automatically). If it can't
+save that copy (for example the disk is full), it changes nothing and says so.
+
 The password and this computer's settings (backup folder, export folder) stay
 as they were. Damaged files and files from a newer version of the app are
 refused, and so is a backup of the sample database in the real one.
@@ -513,6 +518,37 @@ taking money." The amounts show, but **Collect** and **Send to count** stay grey
   that loan, and each OK is used by one payment only (a payment sent to be
   counted takes it along).
 
+## Add money on the same item
+
+A customer who pawned a valuable item for a small amount can take more money on
+the same item later. On the Counter, choose the loan, then **Add money**:
+
+1. Type **how much more**.
+2. Ask the customer and choose **Pay interest now** or **Pay later** (nothing
+   is chosen at first):
+   - **Pay interest now**: they pay the interest owed so far (the usual rules
+     and rounding). The new line is today's date and the new amount.
+   - **Pay later**: nothing now. The new line keeps the last line's date, and
+     the whole new amount counts from that date.
+
+   Example: 1,000,000 from 1 Oct, 500,000 more on 20 Oct: pay now 30,000 and the
+   new line is `20 Oct 2026 · 1,500,000`; or pay later and it is
+   `1 Oct 2026 · 1,500,000`.
+3. Save. **You don't hand out the money.** The receipt goes in the boss's tray;
+   **the boss gives the customer the 500,000 Ks when he writes the new line.**
+   Given back asks whether the paper ends with the new line and the customer got
+   the money.
+
+The rate is picked again from the new amount (unless the loan has the special
+rate). It can't be done while the loan is paid ahead, while the receipt is with
+the boss, or (without the boss's OK) past the 1-year date; a very large new
+amount is asked about first. There is no Send to count for it.
+
+Until the line is given back, the boss can press **🔒 Cancel** on its card in
+the list at the top and type the password: it is removed as if it never
+happened, and the loan is as before. If interest was paid, the card says to
+give it back. The change log keeps a line saying it was cancelled.
+
 ## The Customer screen
 
 A separate read-only window for customers, opened with the **Customer screen**
@@ -596,7 +632,9 @@ password; then everything shows until you leave Reports, press **Lock**, or 5
 minutes pass. **Export to Excel** asks for the password too. From top to bottom:
 
 - **Counter report:** interest collected, loan money returned, total collected,
-  and every payment, with filters and a totals row.
+  **money given out** (Add money) and the **Net cash** (total collected − money
+  given out, for the cash drawer: everyone sees it), and every payment, with
+  filters, a Given out column and a totals row.
 - **Entry report:** the loans with that pawn date: how many, the money lent, how
   many of each item type and with the special rate, and a table sorted by item
   number, with filters by item type and a totals row. A receipt typed in late
@@ -735,7 +773,8 @@ It never touches the real database, and running it again replaces the old
 sample. It has lost-receipt cases in every state: W-18 (U Mya) is blocked on
 the Counter, W-15's case is ready to be redeemed without the receipt, and
 W-17's old receipt shows the "no longer valid" box. W-3 has the special rate,
-and B-1 is past its 1-year date (the Counter waits for the boss).
+B-1 is past its 1-year date (the Counter waits for the boss), and two loans have
+had money added: one written by the boss, one still in his tray.
 
 - Mac: `venv/bin/python scripts/seed_sample_data.py`
 - Windows: `venv\Scripts\python scripts\seed_sample_data.py`

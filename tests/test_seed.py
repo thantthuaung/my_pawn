@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from pawnshop import db
-from pawnshop.repo import CaseStatus, Repo, Status
+from pawnshop.repo import CaseStatus, Repo, Status, TxType
 from scripts import seed_sample_data as seed_script
 
 TODAY = date(2026, 10, 21)
@@ -30,15 +30,18 @@ def test_seed_builds_every_screen_state(tmp_path):
     assert [loan.current_rate for loan in loans if loan.special_rate] == [Decimal("2.5")]  # under the threshold
 
     jobs = repo.open_write_jobs()
-    assert len(jobs) == 3
+    assert len(jobs) == 4
     assert jobs[0].job_date < TODAY  # one left over from yesterday
+    assert [job.money_given for job in jobs if job.type is TxType.ADD_MONEY] == [300_000]  # the boss gives it
+    added = [t for loan in loans for t in repo.transactions_for_loan(loan.id) if t.type is TxType.ADD_MONEY]
+    assert sorted(t.total_paid for t in added) == [0, 30_000]  # one paid later, one paid now
 
     first_line = repo.find_loans(date(2026, 10, 6), 500_000)
     assert len(first_line) == 3
 
     assert repo.loans_past_forfeit(TODAY)
     assert repo.loans_forfeit_soon(TODAY)
-    assert {p.transaction.type for p in repo.payments_on(TODAY)} == {"redeem", "renew", "partial"}
+    assert {p.transaction.type for p in repo.payments_on(TODAY)} == {"redeem", "renew", "partial", "add_money"}
     assert len(repo.loans_pawned_on(TODAY)) == 2
     assert repo.audit_entries()
     assert repo.is_sample()

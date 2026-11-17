@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from pawnshop import backup, calc, security
 from pawnshop.repo import (
+    ADD_MONEY_CANCELLED,
     APP_SIZE_FIT,
     LATE_ENTRY,
     PAST_FORFEIT_PAYMENT,
@@ -172,6 +173,8 @@ def log_cells(entry: AuditEntry) -> list[Text]:
         change = s.late_entry_text(entry.old_value, entry.new_value)
     elif entry.what == PAST_FORFEIT_PAYMENT:
         change = s.PAST_YEAR_LOG.format(date=s.change_value("pawn_date", entry.old_value))
+    elif entry.what == ADD_MONEY_CANCELLED:
+        change = s.add_cancel_text(entry.old_value, entry.new_value)
     else:
         change = f"{log_value(entry.what, entry.old_value)} → {log_value(entry.what, entry.new_value)}"
     return [

@@ -41,6 +41,7 @@ class EventKind(StrEnum):
     REDEEM = "redeem"
     RENEW = "renew"
     PARTIAL = "partial"
+    ADD_MONEY = "add_money"  # more money on the same item (spec 3.14)
     GIVEN_BACK = "given_back"
     FORFEIT = "forfeit"
     ADMIN = "admin"
@@ -49,7 +50,7 @@ class EventKind(StrEnum):
 
 # The kinds in a day's history, in the order of the filter buttons.
 DAY_KINDS = (
-    EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL, EventKind.GIVEN_BACK,
+    EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL, EventKind.ADD_MONEY, EventKind.GIVEN_BACK,
     EventKind.NIGHT_ENTRY, EventKind.FORFEIT, EventKind.ADMIN, EventKind.LOST,
 )
 _TRANSACTION_KINDS = {
@@ -58,6 +59,7 @@ _TRANSACTION_KINDS = {
     TxType.RENEW: EventKind.RENEW,
     TxType.PARTIAL: EventKind.PARTIAL,
     TxType.FORFEIT: EventKind.FORFEIT,
+    TxType.ADD_MONEY: EventKind.ADD_MONEY,
 }
 _SNAPSHOT_FIELDS = (
     "customer_name", "address", "item_code", "item_type", "pawn_date", "original_amount", "special_rate",
@@ -65,7 +67,7 @@ _SNAPSHOT_FIELDS = (
 # Events saved in the same second: the pawn first, then money, receipts back, Admin, lost receipts.
 _SAME_SECOND_ORDER = {
     EventKind.PAWN: 0, EventKind.NIGHT_ENTRY: 0, EventKind.REDEEM: 1, EventKind.RENEW: 1,
-    EventKind.PARTIAL: 1, EventKind.FORFEIT: 1, EventKind.GIVEN_BACK: 2, EventKind.ADMIN: 3,
+    EventKind.PARTIAL: 1, EventKind.ADD_MONEY: 1, EventKind.FORFEIT: 1, EventKind.GIVEN_BACK: 2, EventKind.ADMIN: 3,
     EventKind.LOST: 4,
 }
 
@@ -150,7 +152,7 @@ def day_events(repo: Repo, day: date) -> list[Event]:
     """
     conn, key = repo.conn, day.isoformat()
     events = _transaction_events(
-        conn, "t.business_date = ? AND t.type IN ('redeem', 'renew', 'partial', 'forfeit')", (key,)
+        conn, "t.business_date = ? AND t.type IN ('redeem', 'renew', 'partial', 'add_money', 'forfeit')", (key,)
     )
     events += _night_entry_saves(_transaction_events(conn, "t.type = 'pawn' AND date(t.created_at) = ?", (key,)))
     events += _given_back_events(conn, "date(w.given_back_at) = ?", (key,))

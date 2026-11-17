@@ -16,7 +16,7 @@ from pawnshop.db import item_code_order
 from pawnshop.repo import Entry, ItemType, Loan, Payment, Repo, TxType
 
 FORFEIT_SOON_DAYS = 30
-PAYMENT_TYPES = (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL)
+PAYMENT_TYPES = (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY)
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,12 @@ class Totals:
     rounding: Decimal  # collected − exact: +200 means rounded up 200 in all
     loan_paid: int
     total: int
+    money_given: int = 0  # Add money: what the boss gives the customers (spec 3.14)
+
+    @property
+    def net_cash(self) -> int:
+        """Total collected − money given out: what the day leaves at the counter (spec 6.5)."""
+        return self.total - self.money_given
 
 
 def totals(payments: Iterable[Payment]) -> Totals:
@@ -37,6 +43,7 @@ def totals(payments: Iterable[Payment]) -> Totals:
         rounding=sum((t.rounding_diff or Decimal(0) for t in transactions), Decimal(0)),
         loan_paid=sum(t.principal_paid or 0 for t in transactions),
         total=sum(t.total_paid or 0 for t in transactions),
+        money_given=sum(t.money_given or 0 for t in transactions),
     )
 
 
@@ -44,7 +51,7 @@ def totals(payments: Iterable[Payment]) -> Totals:
 class DayReport:
     day: date  # the day the report is for
     today: date  # the forfeit lists count from today, whatever day is chosen
-    payments: list[Payment]  # redeem, renew and partial, in the order they were made
+    payments: list[Payment]  # redeem, renew, partial and add money, in the order they were made
     new_loans: list[Entry]  # with `day` as their pawn date, by item number: the Entry report
     forfeit_soon: list[Loan]  # 1-year date in the next 30 days
     past_forfeit: list[Loan]  # past the 1-year date (can be forfeited), still active

@@ -346,6 +346,69 @@ def quote_partial(
     )
 
 
+# --------------------------------------------------- 3.14 Add money
+
+
+@dataclass(frozen=True)
+class AddMoneyQuote:
+    """More money on the same item. `interest` is None when the customer pays it later."""
+
+    owed: MonthsOwed
+    interest: Interest | None
+    total: int  # collected now: the interest, or 0
+    money_given: int
+    new_amount: int
+    new_rate: Decimal
+    rate_changed: bool
+    new_start: date  # the new line's date: today, or the last line's when paid later
+
+
+def quote_add_money(
+    amount: int,
+    rate: Decimal,
+    start: date,
+    today: date,
+    added: int,
+    pay_now: bool,
+    settings: RateSettings,
+    special: bool = False,
+) -> AddMoneyQuote:
+    """The customer takes `added` more on the same item (spec 3.14).
+
+    Pay interest now: all the rounded interest owed on the current amount, and the
+    new line is today's date with the new amount. Pay later: nothing now, and the
+    new line keeps the last line's date, so the whole new amount counts from it.
+    The interest is never taken out of the money given, and the two amounts never
+    count from different dates. The rate is picked again from the new amount (the
+    settings in force today), unless the loan has the special rate. Not while paid
+    ahead: the new line would lose the months already paid, or lend for nothing.
+    """
+    _check_amount(amount)
+    _check_kyat(added, "added")
+    if added <= 0:
+        raise ValueError(f"the money added must be more than 0, got {added}")
+    if is_paid_ahead(start, today):
+        raise ValueError(f"paid until {start}: money can't be added while paid ahead")
+    owed = months_owed(start, today)
+    new_amount = amount + added
+    new_rate = loan_rate(new_amount, settings, special)
+    if pay_now:
+        interest = interest_for(amount, rate, owed.months)
+        total, new_start = interest.collected, today
+    else:
+        interest, total, new_start = None, 0, start
+    return AddMoneyQuote(
+        owed=owed,
+        interest=interest,
+        total=total,
+        money_given=added,
+        new_amount=new_amount,
+        new_rate=new_rate,
+        rate_changed=new_rate != rate,
+        new_start=new_start,
+    )
+
+
 # ------------------------------------------------------------- 3.8 Forfeit
 
 
