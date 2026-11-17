@@ -22,7 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from boss_app import (  # noqa: E402
-    ACTIVITY, APP_NAME, Device, adb_path, check_address, install_problem, newest_apk, parse_devices, parse_mdns,
+    APP_NAME, Device, adb_path, check_address, install_args, install_problem, newest_apk, open_args, parse_devices,
+    parse_mdns,
 )
 
 WAIT_SECONDS = 90
@@ -99,12 +100,11 @@ def connect_wireless(adb: Adb) -> str:
         say("Paired.")
         ip = pairing.split(":")[0]
     address = None
-    if ip:
-        for _ in range(5):  # the phone announces its address on the Wi-Fi
-            address = parse_mdns(adb.run("mdns", "services"), ip)
-            if address:
-                break
-            time.sleep(1)
+    for _ in range(5):  # the phone announces its address on the Wi-Fi (paired before: the only one there)
+        address = parse_mdns(adb.run("mdns", "services"), ip)
+        if address:
+            break
+        time.sleep(1)
     if address is None:
         typed = ask("Type the “IP address & Port” at the top of the Wireless debugging screen "
                     "(not the pairing one): ")
@@ -134,10 +134,10 @@ def main() -> None:
     serial = connect_wireless(adb) if options.wireless else options.serial
     phone = wait_for_phone(adb, serial, options.wireless)
     say(f"Installing {apk.name} on {phone.model or phone.serial}…")
-    problem = install_problem(adb.run("-s", phone.serial, "install", "-r", str(apk), timeout=300))
+    problem = install_problem(adb.run(*install_args(phone.serial, apk), timeout=300))
     if problem:
         fail(problem)
-    adb.run("-s", phone.serial, "shell", "am", "start", "-n", ACTIVITY, timeout=30)
+    adb.run(*open_args(phone.serial), timeout=30)
     say(f"Done: {APP_NAME} is on {phone.model or phone.serial}. It opens on the phone in a moment.")
 
 

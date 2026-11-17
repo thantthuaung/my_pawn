@@ -91,18 +91,20 @@ def parse_devices(text: str) -> list[Device]:
     return found
 
 
-def parse_mdns(text: str, ip: str) -> str | None:
-    """`adb mdns services`: the phone's Wireless debugging address to connect to (ip:port).
+def parse_mdns(text: str, ip: str | None) -> str | None:
+    """`adb mdns services`: the phone's Wireless debugging address to connect to (ip:port),
+    for the phone just paired at `ip`; or, for one paired before (`ip` None), the only one.
 
         List of discovered mdns services
         adb-R5CT123ABC-xYz12	_adb-tls-connect._tcp	192.168.1.23:41234
     """
+    found = []
     for line in text.splitlines():
         if "_adb-tls-connect._tcp" in line:
             match = re.search(r"(\d{1,3}(?:\.\d{1,3}){3}):(\d+)", line)
-            if match and match.group(1) == ip:
-                return f"{match.group(1)}:{match.group(2)}"
-    return None
+            if match and (ip is None or match.group(1) == ip):
+                found.append(f"{match.group(1)}:{match.group(2)}")
+    return found[0] if len(set(found)) == 1 else None
 
 
 ADDRESS = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$")
@@ -114,6 +116,16 @@ def check_address(text: str) -> str | None:
     if not match or not all(0 <= int(part) <= 255 for part in match.group(1).split(".")):
         return None
     return match.group(0) if 0 < int(match.group(2)) < 65536 else None
+
+
+def install_args(serial: str, apk: Path) -> list[str]:
+    """For the phone's own user only: plain `adb install` also puts it in Samsung's Dual Apps
+    and other profiles, as copies of their own (a second, empty Boss OK). -r keeps its data."""
+    return ["-s", serial, "install", "--user", "current", "-r", str(apk)]
+
+
+def open_args(serial: str) -> list[str]:
+    return ["-s", serial, "shell", "am", "start", "--user", "current", "-n", ACTIVITY]
 
 
 # What adb says when an install fails, in plain words.

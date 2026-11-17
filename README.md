@@ -896,8 +896,11 @@ and privacy → **Auto Blocker** while installing.
   device with pairing code**. Run `venv/bin/python scripts/install_boss_app.py
   --wireless` and type the address and code the phone shows.
 - If Google Play Protect asks, choose **Install anyway** (or "Don't send").
-- Installing a newer version over it keeps the app's data. Afterwards, turn USB
-  debugging and Wireless debugging off again (the app stays).
+- Installing a newer version over it keeps the app's data. It goes to the phone's own
+  user only, not also into Samsung's Dual Apps or Secure Folder (where it would be a
+  second, empty Boss OK). A phone paired before is found on the Wi-Fi by itself: press
+  Enter when asked for the pairing address. Afterwards, turn USB debugging and Wireless
+  debugging off again (the app stays).
 
 **The signing key.** Android only installs an update signed by the same key as the
 app already on the phone, so the key is kept carefully and never in the project:

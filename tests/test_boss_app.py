@@ -46,6 +46,9 @@ adb-OTHER-abc\t_adb-tls-connect._tcp\t192.168.1.40:39999
 """
     assert boss_app.parse_mdns(text, "192.168.1.23") == "192.168.1.23:41234"  # not the pairing one
     assert boss_app.parse_mdns(text, "192.168.1.99") is None
+    assert boss_app.parse_mdns(text, None) is None  # paired before, but two phones: ask which
+    one = "adb-R5CT123ABC-xYz12\t_adb-tls-connect._tcp\t192.168.1.23:41234\n"
+    assert boss_app.parse_mdns(one, None) == "192.168.1.23:41234"
 
 
 @pytest.mark.parametrize("typed, address", [
@@ -86,6 +89,15 @@ def test_the_sdk_and_adb_are_found_where_android_puts_them(tmp_path, monkeypatch
     bundled.mkdir(parents=True)
     (bundled / boss_app.ADB_EXE).write_text("")
     assert boss_app.adb_path({}, home) == bundled / boss_app.ADB_EXE
+
+
+def test_it_installs_and_opens_for_the_phones_own_user_only(tmp_path):
+    """Not also in Samsung's Dual Apps or Secure Folder: there it would be a second, empty
+    Boss OK (found on the owner's Samsung, 18 Nov 2026). Installing over it keeps its data."""
+    apk = tmp_path / "boss-ok-0.0.2.apk"
+    assert boss_app.install_args("R5CT", apk) == ["-s", "R5CT", "install", "--user", "current", "-r", str(apk)]
+    assert boss_app.open_args("R5CT") == ["-s", "R5CT", "shell", "am", "start", "--user", "current", "-n",
+                                          "com.thantthuaung.pawnshop.boss/.MainActivity"]
 
 
 def test_a_failed_install_is_said_in_plain_words():
