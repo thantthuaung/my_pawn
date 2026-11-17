@@ -326,6 +326,7 @@ def test_a_database_from_before_this_version_is_upgraded(tmp_path):
         "DROP INDEX uq_transactions_past_year_ok", "ALTER TABLE transactions DROP COLUMN past_year_ok",
         "DROP INDEX idx_transactions_lent", "ALTER TABLE transactions DROP COLUMN money_given",
         "ALTER TABLE transactions DROP COLUMN new_rate", "ALTER TABLE transactions DROP COLUMN undo",
+        "DROP TABLE cancelled_receipt_numbers",
         "UPDATE settings SET value = '6' WHERE key = 'schema_version'",
     ):
         conn.execute(statement)

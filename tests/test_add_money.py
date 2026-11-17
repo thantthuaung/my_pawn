@@ -213,6 +213,19 @@ def test_the_bosss_cancel_removes_it_as_if_it_never_happened(repo):
     assert later.interest == 0 and repo.get_loan(loan.id).current_amount == 1_000_000
 
 
+def test_a_cancelled_receipt_number_is_never_given_again_that_day(repo):
+    first = add(repo, add_loan(repo)).write_job
+    second = add(repo, add_loan(repo, code="B-2")).write_job
+    assert (first.job_number, second.job_number) == (1, 2)
+    repo.cancel_add_money(second.id, s.CANCEL_ADD_REASON)  # the day's last number
+    third = add(repo, add_loan(repo, code="B-3"), now=False).write_job
+    assert third.job_number == 3  # not 2 again, like Count numbers
+    renewal = repo.renew(add_loan(repo, code="B-4").id, today=TODAY, months_paid=1, expected_total=30_000).write_job
+    assert renewal.job_number == 4
+    tomorrow = TODAY + timedelta(days=1)
+    assert add(repo, add_loan(repo, code="B-5"), today=tomorrow).write_job.job_number == 1  # a new day starts at 1
+
+
 def test_cancel_is_only_for_an_add_money_not_changed_since(repo):
     loan = add_loan(repo)
     renewal = repo.renew(loan.id, today=TODAY, months_paid=1, expected_total=30_000).write_job
@@ -283,7 +296,7 @@ def test_a_version_11_database_is_upgraded_after_a_copy_is_saved(tmp_path):
     version_11_database(path)
     conn = db.connect(path, now=lambda: datetime(2026, 11, 17, 9, 30, 5))
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 12
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 13
         [copy] = (tmp_path / "backups").iterdir()
         assert copy.name == "pawnshop_before_upgrade_v11_2026-11-17_093005.db"
         old = sqlite3.connect(copy)

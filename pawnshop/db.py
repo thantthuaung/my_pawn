@@ -542,6 +542,20 @@ def _v12_payments_again(conn: sqlite3.Connection, table: str) -> None:
         raise sqlite3.DatabaseError("the payments were not all copied")
 
 
+def _v13_cancelled_receipt_numbers(conn: sqlite3.Connection) -> None:
+    # 17 Nov 2026 (spec 3.9, 3.14): an Add money the boss cancels is removed with its
+    # receipt job, but its number is never given again that day (like Count numbers).
+    conn.execute(
+        """
+        CREATE TABLE cancelled_receipt_numbers (
+            job_date   TEXT    NOT NULL,
+            job_number INTEGER NOT NULL,
+            PRIMARY KEY (job_date, job_number)
+        )
+        """
+    )
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -557,6 +571,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v10_lost_case_items_and_edits,
     _v11_past_year_oks,
     _v12_add_money,
+    _v13_cancelled_receipt_numbers,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

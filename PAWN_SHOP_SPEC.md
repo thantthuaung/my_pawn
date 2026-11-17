@@ -170,7 +170,7 @@ From the start date on, the normal rules apply again.
   5. When the boss gives a receipt back, staff check the paper and press **Given back**. The app asks "Does the paper now end with {line}?" (for Add money: "Does the paper now end with {line}, and did the customer get the {money} Ks?"):
      - **Yes, given back** closes the job.
      - **No, back to boss** keeps it open.
-- Job numbers are stable and never renumbered. Use a running number per day. Jobs from earlier days stay in the list, with their date shown, until given back.
+- Job numbers are stable and never renumbered. Use a running number per day; a number is never given twice in a day, not even one of an Add money the boss cancelled (3.14). Jobs from earlier days stay in the list, with their date shown, until given back.
 - While a loan has an open job, it shows the status chip "Receipt with boss", and its newest receipt line shows as "Waiting for the boss to write".
 - While a loan has an open job (the receipt is still with the boss):
   - **Redeem** shows the warning "This receipt is still with the boss — get it back from the tray first", then is allowed. Saving the redeem closes the loan's open jobs automatically, so they disappear from the boss's list and the Counter strip, and records why in `write_jobs.close_reason`. On the receipt check, that line shows as "Not written".
@@ -266,7 +266,7 @@ Added 17 Nov 2026. Some customers pawn a valuable item for a small amount, then 
 - If the new amount is more than Admin's large amount (6.4), the Counter asks first, as Night entry does.
 - Not while the loan is paid ahead (3.7): "Paid until {date}. No money can be added before then." Not while the receipt is with the boss (it waits for Given back, like a renewal), while the receipt is reported lost (3.10), or while the loan is waiting to be counted (3.12). Past the 1-year date it needs the boss's OK, for either choice (6.2).
 - **Send to count** is not offered for Add money.
-- **Cancel (the boss, with the password):** until the line is given back, the boss can cancel an Add money from its card in the Counter's list. It is removed completely, as if it never happened: the payment and its receipt job are gone, and the loan is as it was before. If interest was collected (Pay interest now), the card says to give it back ("Give the 30,000 Ks interest back to U Mya"), until OK. One change-log row records the cancel ("Add money cancelled: 500,000 Ks · interest 30,000 Ks given back", reason "Cancelled by the boss before writing the new line"). Not once the loan has changed since (another payment, Admin's Edit, the special rate switch). A cancelled Add money's receipt number may be given again, as if it had never been given.
+- **Cancel (the boss, with the password):** until the line is given back, the boss can cancel an Add money from its card in the Counter's list. It is removed completely, as if it never happened: the payment and its receipt job are gone, and the loan is as it was before. If interest was collected (Pay interest now), the card says to give it back ("Give the 30,000 Ks interest back to U Mya"), until OK. One change-log row records the cancel ("Add money cancelled: 500,000 Ks · interest 30,000 Ks given back", reason "Cancelled by the boss before writing the new line"). Not once the loan has changed since (another payment, Admin's Edit, the special rate switch). A cancelled Add money's receipt number is never given again that day, the same as Count numbers (3.12): it is kept in `cancelled_receipt_numbers`.
 - Reports, History and Excel show the money given out (6.5, 6.8).
 
 ## 4. Test cases (must pass in `tests/test_calc.py`)
@@ -459,6 +459,8 @@ A unique index allows a loan in one open case (`found` or `proof`) only.
 | note | a visit's note; the old Admin note for `marked`; for `opened` (since 16 Nov 2026) what was said then, as JSON: `{"told": {...}, "item": ...}`; for `edited` each changed column, before and after, as JSON: `{"customer_name": ["U Mya", "U Mya Thein"]}`; for `redeemed` the optional note |
 | come_back_on | for `opened` and `visit`, and `edited` when it changed the come-back date |
 | loan_id | the case's loan at that moment |
+
+**cancelled_receipt_numbers** (migration 13, 17 Nov 2026): `job_date`, `job_number` of each Add money the boss cancelled (3.14), whose receipt job is gone, so its number is never given again that day.
 
 Migration 12 (17 Nov 2026) makes `transactions` again with the type `add_money` allowed (SQLite can't change a CHECK): links between tables are off while it runs (SQLite's own way), every row is copied with its id, its indexes are made again, and it checks that nothing lost the payment it points to. History's Lent index counts an Add money's money given (6.8).
 
@@ -829,4 +831,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 22. Changed (15–16 Nov 2026): Reports opens without the password; some figures stay hidden until the boss shows them, and Export to Excel asks for it. No day summary, on screen or in Excel (6.5, 6.1).
 23. Changed (16 Nov 2026): Reports' payments table shows for everyone, with dots for each payment's interest, rounding and loan paid until the boss shows them (6.5).
 24. Changed (16 Nov 2026): Lost receipts opens on "Find a loan without the receipt", with a What item is it? box and every match; a case is started only when the shop wants to follow the customer, can be edited, and is redeemed with "Proof checked on paper" ticked: the shop checks the proof on paper, and the Proof section is gone (cases from before keep theirs, read-only) (3.10, 6.7, schema 10). The Counter waits for the boss's password before taking money for an item past its 1-year date, and the database refuses such a payment without that OK (6.2, schema 11, 17 Nov 2026).
-25. New (17 Nov 2026): Add money on the same item, with the interest now or later; the boss writes the new line and gives the money, and can cancel it with the password until then (3.14, 6.2, 6.3, schema 12). Reports show the money given out and the Net cash (6.5). A copy of the records is saved before any upgrade (8).
+25. New (17 Nov 2026): Add money on the same item, with the interest now or later; the boss writes the new line and gives the money, and can cancel it with the password until then; a cancelled one's receipt number is never given again that day (3.14, 6.2, 6.3, schema 12 and 13). Reports show the money given out and the Net cash (6.5). A copy of the records is saved before any upgrade (8).

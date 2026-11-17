@@ -1731,6 +1731,10 @@ class Repo:
                 "forfeit_from_date": date.fromisoformat(before["forfeit_from_date"]),
             }))
             self.conn.execute("DELETE FROM write_jobs WHERE id = ?", (job.id,))
+            self.conn.execute(  # its number is never given again that day
+                "INSERT INTO cancelled_receipt_numbers (job_date, job_number) VALUES (?, ?)",
+                (job.job_date.isoformat(), job.job_number),
+            )
             self.conn.execute("DELETE FROM transactions WHERE id = ?", (tx.id,))
             interest = tx.total_paid or 0
             self._audit(loan.id, ADD_MONEY_CANCELLED, tx.money_given, interest or None, _text("reason", reason))
@@ -1956,10 +1960,16 @@ class Repo:
     def _insert_write_job(
         self, loan_id: int, transaction_id: int, today: date, line_date: date, line_amount: int
     ) -> int:
-        # Running number per day, never reused (given-back jobs still count).
+        # Running number per day, never reused: given-back jobs still count, and so do the
+        # numbers of Add money the boss cancelled (their jobs are gone).
         number = self.conn.execute(
-            "SELECT COALESCE(MAX(job_number), 0) + 1 FROM write_jobs WHERE job_date = ?",
-            (today.isoformat(),),
+            """
+            SELECT COALESCE(MAX(job_number), 0) + 1 FROM (
+                SELECT job_number FROM write_jobs WHERE job_date = ?
+                UNION ALL SELECT job_number FROM cancelled_receipt_numbers WHERE job_date = ?
+            )
+            """,
+            (today.isoformat(), today.isoformat()),
         ).fetchone()[0]
         cur = self.conn.execute(
             """
