@@ -775,13 +775,16 @@ without looking at `HOME`.)
 
 ## Sample data
 
-This creates a separate sample database full of test loans (password 1234).
-It never touches the real database, and running it again replaces the old
-sample. It has lost-receipt cases in every state: W-18 (U Mya) is blocked on
-the Counter, W-15's case is ready to be redeemed without the receipt, and
-W-17's old receipt shows the "no longer valid" box. W-3 has the special rate,
-B-1 is past its 1-year date (the Counter waits for the boss), and two loans have
-had money added: one written by the boss, one still in his tray.
+This creates a separate sample database of test loans (password 1234), made for
+showing the app (**DEMO.md**, the 15-minute order). It never touches the real
+database, and running it again replaces the old sample. Its customers have Burmese
+names and addresses. There are loans past and near their 1-year date, two redeemed
+today, three receipts waiting for the boss (one an Add money, where he gives the
+money), and one lost-receipt case due back today. There are no phones, and the change
+log is empty. The loans the demo uses were all pawned on the same day last month, each
+with its own amount; the script prints that date and the amounts. Make it again on
+the morning of a demo, so that "today" in it is right; then add the boss's phone
+again in Admin (Boss OK → About this phone → **Set this phone up again** first).
 
 - Mac: `venv/bin/python scripts/seed_sample_data.py`
 - Windows: `venv\Scripts\python scripts\seed_sample_data.py`

@@ -11,6 +11,11 @@ Run from the project folder:
     Windows: venv\\Scripts\\python scripts\\seed_sample_data.py
 
 The sample's password for Night entry, Reports, Admin and History is 1234.
+
+It is made for the boss's demo (DEMO.md): Burmese customers, receipts waiting for the
+boss, no phones, and nothing in the change log yet. Make it again on the morning of the
+demo, so that "today" in it is the demo's day; it prints the date and the amounts the
+demo searches for.
 """
 from __future__ import annotations
 
@@ -27,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pawnshop import calc, db, paths, security  # noqa: E402
 from pawnshop.repo import (  # noqa: E402
     SAMPLE_MARKER,
-    CaseStatus,
+    SHOP_NAME,
     ItemType,
     NewLoan,
     NewLostCase,
@@ -74,8 +79,28 @@ def check_target(target: Path, real_db: Path) -> None:
         raise UnsafeTarget(f"Refusing to touch {target}: it is not a sample database.")
 
 
+# For the boss's demo (DEMO.md): the loans it uses, all pawned on the same day one month
+# before the day the sample is made, each with its own amount, so the Counter finds each
+# by that date and its amount.
+DEMO = {
+    "renew": 455_000,
+    "redeem": 300_000,
+    "add_money": 600_000,
+    "send_to_count": 1_500_000,
+    "special_rate": 800_000,
+}
+
+
+def demo_day(today: date) -> date:
+    """The pawn date of the demo's loans: the same day last month (on 20 Nov: 20 Oct)."""
+    return calc.add_months(today, -1)
+
+
 def seed(repo: Repo, today: date) -> None:
-    """Fill an empty database with loans in every state the screens can show."""
+    """Fill an empty database with Burmese customers' loans in every state the demo shows
+    (DEMO.md): active, near and past the 1-year date, redeemed today, an Add money and two
+    other receipts waiting for the boss, and one lost-receipt case due back today. Nothing
+    goes into the change log, and there are no phones."""
     for year in range(today.year - 2, today.year + 1):  # every year it pawns in has a letter
         if repo.year_letter(year) is None:
             used = {series.letter for series in repo.item_series()}
@@ -88,192 +113,130 @@ def seed(repo: Repo, today: date) -> None:
     def ago(days: int) -> date:
         return today - timedelta(days=days)
 
-    def pawn(days_ago: int, name: str, address: str, amount: int, description: str,
-             item_type: ItemType = ItemType.NORMAL, special_rate: bool = False) -> int:
-        day = ago(days_ago)
+    # Pawned first, oldest first, so the item numbers follow the days.
+    loans: dict[str, int] = {}
+    pawns = [
+        # key, pawned on, name, address, amount, item, type
+        ("past_1", calc.add_months(today, -14), "ဒေါ်စန်းစန်း", "အမှတ် ၄၊ ကမ္ဘာအေးဘုရားလမ်း၊ မရမ်းကုန်း",
+         900_000, "Gold bangle, 1 kyattha 3 pe", ItemType.NORMAL),
+        ("past_2", calc.add_months(today, -13), "ဦးလှမောင်", "အမှတ် ၁၁၊ သံသုမာလမ်း၊ တောင်ဥက္ကလာပ",
+         700_000, "Gold chain, 1 kyattha 2 pe", ItemType.NORMAL),
+        ("near_1", ago(350), "ကိုဇော်ဇော်", "အမှတ် ၂၇၊ မဟာဗန္ဓုလလမ်း၊ ကျောက်တံတား",
+         650_000, "Gold ring set (3), 1 kyattha", ItemType.PACKAGE),
+        ("near_2", ago(340), "ဒေါ်ချိုချိုလွင်", "အမှတ် ၁၅၊ ဥယျာဉ်လမ်း၊ ဗဟန်း",
+         1_100_000, "Gold necklace with locket, 1 kyattha 6 pe", ItemType.NORMAL),
+        ("history", ago(100), "ဦးထွန်းထွန်း", "အမှတ် ၂၊ ကျွန်းတောလမ်း၊ စမ်းချောင်း",
+         600_000, "Gold bangles (pair), 1 kyattha 1 pe", ItemType.PACKAGE),
+        ("tray_partial", ago(60), "ဦးဘိုးကြည်", "အမှတ် ၃၃၊ ၁၉ လမ်း၊ လသာ",
+         800_000, "Gold necklace, 1 kyattha 5 pe", ItemType.NORMAL),
+        ("redeemed_today_2", ago(50), "ဒေါ်မြမြ", "အမှတ် ၁၉၊ ဗဟိုလမ်း၊ အလုံ",
+         250_000, "Gold earrings (pair), 3 pe", ItemType.SMALL_BOX),
+        ("redeemed_today_1", ago(47), "ကိုသူရ", "အမှတ် ၃၀၊ ဝေဇယန္တာလမ်း၊ သင်္ဃန်းကျွန်း",
+         1_000_000, "Gold necklace, 1 kyattha", ItemType.NORMAL),
+        ("paid_ahead", ago(45), "မစုစုလှိုင်", "အမှတ် ၉၊ ပြည်လမ်း၊ လှိုင်",
+         455_000, "Gold bracelet, 5 pe", ItemType.NORMAL),
+        ("lost", ago(44), "ဦးမြ", "အမှတ် ၃၄၊ ပြည်လမ်း၊ ကမာရွတ်",
+         455_000, "Gold necklace, 1 kyattha", ItemType.NORMAL),
+        ("tray_renew", ago(38), "ဒေါ်အေးအေး", "အမှတ် ၁၄၊ သိမ်ဖြူလမ်း၊ မင်္ဂလာတောင်ညွန့်",
+         350_000, "Gold ring, 5 pe", ItemType.NORMAL),
+        ("renew", demo_day(today), "ဦးအောင်ကျော်", "အမှတ် ၁၂၊ ဗိုလ်ချုပ်လမ်း၊ စမ်းချောင်း",
+         DEMO["renew"], "Gold necklace, 1 kyattha 2 pe", ItemType.NORMAL),
+        ("redeem", demo_day(today), "ဒေါ်ခင်မာ", "အမှတ် ၄၅၊ ၃၂ လမ်း၊ ပန်းဘဲတန်း",
+         DEMO["redeem"], "Gold ring with ruby, 4 pe", ItemType.NORMAL),
+        ("add_money", demo_day(today), "ဦးကျော်မင်း", "အမှတ် ၄၊ အင်းယားလမ်း၊ ကမာရွတ်",
+         DEMO["add_money"], "Gold bangle, 1 kyattha", ItemType.NORMAL),
+        ("send_to_count", demo_day(today), "ကိုအောင်အောင်", "အမှတ် ၈၊ နဝဒေးလမ်း၊ ဒဂုံ",
+         DEMO["send_to_count"], "Gold necklace, 1 kyattha 4 pe", ItemType.NORMAL),
+        ("special_rate", demo_day(today), "ဒေါ်နှင်းဝေ", "အမှတ် ၁၈၊ ဗိုလ်ချုပ်အောင်ဆန်းလမ်း၊ ပန်းဘဲတန်း",
+         DEMO["special_rate"], "Gold chain, 1 kyattha", ItemType.NORMAL),
+        ("tray_add_money", ago(28), "ဒေါ်နီနီဝင်း", "အမှတ် ၂၁၊ သီရိမင်္ဂလာလမ်း၊ အင်းစိန်",
+         1_000_000, "Gold necklace with pendant, 1 kyattha 4 pe", ItemType.NORMAL),
+        ("small_box", ago(26), "မောင်ဇော်ဝင်း", "အမှတ် ၇၊ ကန်လမ်း၊ ကမာရွတ်",
+         215_000, "Gold earrings (pair), 2 pe 2 yway", ItemType.SMALL_BOX),
+        ("above_threshold", ago(20), "ဒေါ်သန်းသန်းအေး", "အမှတ် ၃၊ အင်းယားလမ်း၊ ကမာရွတ်",
+         2_400_000, "Gold bangle, 1 kyattha 4 pe", ItemType.NORMAL),
+        # Three with the same first line, for "Pick the customer"; one is redeemed.
+        ("same_1", ago(15), "ဦးမြင့်ဆွေ", "အမှတ် ၈၈၊ အနော်ရထာလမ်း၊ လမ်းမတော်",
+         500_000, "Gold chain, 7 pe", ItemType.NORMAL),
+        ("same_2", ago(15), "ဒေါ်နီလာဝင်း", "အမှတ် ၂၂၊ ကန်ဘောင်လမ်း၊ ရန်ကင်း",
+         500_000, "Gold ring, 3 pe 4 yway", ItemType.NORMAL),
+        ("same_3", ago(15), "ကိုထက်နိုင်", "အမှတ် ၅၊ ဗိုလ်အောင်ကျော်လမ်း၊ ဗိုလ်တထောင်",
+         500_000, "Gold pendant, 2 pe", ItemType.NORMAL),
+        ("small_ring", ago(12), "မဖြူဖြူ", "အမှတ် ၅၀၊ တက္ကသိုလ်ရိပ်သာလမ်း၊ ဗဟန်း",
+         180_000, "Small gold ring, 2 pe", ItemType.SMALL_BOX),
+        ("recent", ago(8), "ကိုမင်းမင်း", "အမှတ် ၇၂၊ ပြည်လမ်း၊ လှိုင်",
+         400_000, "Gold ring, 6 pe", ItemType.NORMAL),
+    ]
+    for key, day, name, address, amount, item, item_type in sorted(pawns, key=lambda p: p[1]):
         at(day, 20)  # typed in at night
-        code = repo.next_item_code(day.year)
-        new = NewLoan(day, code, name, address, amount, description, item_type, special_rate)
-        [loan] = repo.add_loans([new], "Set at Night entry")
-        return loan.id
+        [loan] = repo.add_loans([NewLoan(day, repo.next_item_code(day.year), name, address, amount, item, item_type)],
+                                "Set at Night entry")
+        loans[key] = loan.id
 
-    def redeem(loan_id: int, days_ago: int) -> None:
+    def redeem(key: str, days_ago: int, hour: int = 11) -> None:
         day = ago(days_ago)
-        at(day, 11)
-        quote = repo.quote_redeem(repo.get_loan(loan_id), day)
-        repo.redeem(loan_id, today=day, expected_total=quote.total)
+        at(day, hour)
+        quote = repo.quote_redeem(repo.get_loan(loans[key]), day)
+        repo.redeem(loans[key], today=day, expected_total=quote.total)
 
-    def renew(loan_id: int, days_ago: int, months: int | None = None, given_back: bool = True) -> None:
+    def renew(key: str, days_ago: int, months: int | None = None, given_back: bool = True) -> None:
         day = ago(days_ago)
         at(day, 10)
-        loan = repo.get_loan(loan_id)
+        loan = repo.get_loan(loans[key])
         months_paid = calc.months_owed(loan.current_start_date, day).months if months is None else Decimal(months)
         quote = repo.quote_renew(loan, day, months_paid)
-        result = repo.renew(loan_id, today=day, months_paid=months_paid, expected_total=quote.total)
+        result = repo.renew(loans[key], today=day, months_paid=months_paid, expected_total=quote.total)
         if given_back:
             at(day, 10, 30)
             repo.give_back(result.write_job.id)
 
-    def partial(loan_id: int, days_ago: int, paying_off: int, given_back: bool = True) -> None:
+    def partial(key: str, days_ago: int, paying_off: int, given_back: bool = True) -> None:
         day = ago(days_ago)
         at(day, 14)
-        quote = repo.quote_partial(repo.get_loan(loan_id), day, paying_off)
-        result = repo.partial_payment(
-            loan_id, today=day, principal_paid=paying_off, expected_total=quote.total
-        )
+        quote = repo.quote_partial(repo.get_loan(loans[key]), day, paying_off)
+        result = repo.partial_payment(loans[key], today=day, principal_paid=paying_off, expected_total=quote.total)
         if given_back:
             at(day, 14, 30)
             repo.give_back(result.write_job.id)
 
-    # Active loans of different ages: 1 month, 1½ months, 2 months owed.
-    pawn(41, "ဦးအောင်ကျော်", "အမှတ် ၁၂၊ ဗိုလ်ချုပ်လမ်း၊ စမ်းချောင်း",
-         455_000, "Gold necklace, 1 kyattha 2 pe")
-    b02 = pawn(35, "Daw Khin Mar", "No. 45, 32nd Street, Pabedan, Yangon",
-               300_000, "Gold ring with ruby, 4 pe")
-    pawn(26, "မောင်ဇော်ဝင်း", "အမှတ် ၇၊ ကန်လမ်း၊ ကမာရွတ်",
-         215_000, "Gold earrings (pair), 2 pe 2 yway", ItemType.SMALL_BOX, special_rate=True)
-    # Above the 2,000,000 threshold: 2.5%.
-    pawn(20, "ဒေါ်သန်းသန်းအေး", "No. 3, Inya Road, Kamayut, Yangon",
-         2_400_000, "Gold bangle, 1 kyattha 4 pe")
+    # A longer story, all written on the paper: pawned, renewed, part paid.
+    renew("history", 68, months=1)
+    partial("history", 30, 100_000)
+    redeem("same_3", 3)
+    # Paid ahead: renewed "All" yesterday, so its start date is in the future.
+    renew("paid_ahead", 1)
 
-    # Three loans with the same first line, for "Pick the customer". One is done.
-    pawn(15, "U Myint Swe", "No. 88, Anawrahta Road, Lanmadaw, Yangon",
-         500_000, "Gold chain, 7 pe")
-    pawn(15, "ဒေါ်နီနီဝင်း", "အမှတ် ၂၁၊ သီရိမင်္ဂလာလမ်း၊ အင်းစိန်",
-         500_000, "Gold ring, 3 pe 4 yway")
-    b07 = pawn(15, "Ko Htet Naing", "No. 5, Bo Aung Kyaw Street, Botahtaung, Yangon",
-               500_000, "Gold pendant, 2 pe")
-    redeem(b07, 3)
+    # The lost-receipt case: the loan found, the customer coming back today with the proof.
+    # The Counter blocks the receipt.
+    at(ago(7), 15)
+    repo.open_lost_case(NewLostCase("ဦးမြ", "ပြည်လမ်း၊ ကမာရွတ်", "09 450 123 456", Told(original_amount=455_000),
+                                    today, loans["lost"], "gold necklace"), today=ago(7))
 
-    # Paid ahead: renewed "All" yesterday, so the start date is in the future.
-    b08 = pawn(45, "မစုစုလှိုင်", "အမှတ် ၉၊ ပြည်လမ်း၊ လှိုင်",
-               455_000, "Gold bracelet, 5 pe")
-    renew(b08, 1)
+    # Receipts waiting for the boss: one from yesterday, two from today (one an Add money:
+    # the boss gives the money when he writes the line).
+    partial("tray_partial", 1, 300_000, given_back=False)
+    renew("tray_renew", 0, months=1, given_back=False)
+    at(today, 15)
+    loan = repo.get_loan(loans["tray_add_money"])
+    quote = repo.quote_add_money(loan, today, 500_000, False)
+    repo.add_money(loan.id, today=today, added=500_000, pay_now=False, expected_total=quote.total)
 
-    # Receipts with the boss: one from yesterday, two from today.
-    b10 = pawn(60, "ဦးဘိုးကြည်", "အမှတ် ၃၃၊ ၁၉ လမ်း၊ လသာ",
-               800_000, "Gold necklace, 1 kyattha 5 pe")
-    partial(b10, 1, 300_000, given_back=False)
-    b09 = pawn(38, "Daw Aye Aye", "No. 14, Thein Phyu Road, Mingalar Taung Nyunt, Yangon",
-               350_000, "Gold ring, 5 pe")
-    renew(b09, 0, months=1, given_back=False)
-    b11 = pawn(33, "Ma Thida", "No. 61, Shwe Gon Daing Road, Bahan, Yangon",
-               1_200_000, "Gold chain with locket, 1 kyattha")
-    partial(b11, 0, 200_000, given_back=False)
-
-    # A longer history, all written on the paper: pawn, renew, partial.
-    b12 = pawn(100, "U Tun Tun", "No. 2, Kyun Taw Road, Sanchaung, Yangon",
-               600_000, "Gold bangles (pair), 1 kyattha 1 pe", ItemType.PACKAGE)
-    renew(b12, 68, months=1)
-    partial(b12, 30, 100_000)
-
-    # Redeemed long ago, and one from the week before.
-    b13_old = pawn(50, "Daw Mya Mya", "No. 19, Baho Road, Ahlone, Yangon",
-                   250_000, "Gold earrings (pair), 3 pe")
-    redeem(b13_old, 10)
-    pawn(8, "Ko Min Min", "No. 72, Pyay Road, Hlaing, Yangon",
-         400_000, "Gold ring, 6 pe")
-
-    b14 = pawn(12, "ဒေါ်ခင်မာ", "အမှတ် ၅၊ မဟာဗန္ဓုလလမ်း၊ ကျောက်တံတား",
-               180_000, "Small gold ring, 2 pe", ItemType.SMALL_BOX)
-
-    # Redeemed today, for the Reports screen.
-    b15 = pawn(47, "Ko Aung Aung", "No. 30, Waizayandar Road, Thingangyun, Yangon",
-               1_000_000, "Gold necklace, 1 kyattha")
-    redeem(b15, 0)
-
-    # Forfeit: past the 1-year date, due within 30 days, and already forfeited.
-    pawn(380, "U Hla Maung", "No. 11, Thanthumar Road, South Okkalapa, Yangon",
-         700_000, "Gold chain, 1 kyattha 2 pe")
-    pawn(350, "Daw San San", "No. 4, Kaba Aye Pagoda Road, Mayangone, Yangon",
-         900_000, "Gold bangle, 1 kyattha 3 pe")
-    b22 = pawn(400, "Ko Zaw Zaw", "No. 27, Mahabandoola Road, Kyauktada, Yangon",
-               650_000, "Gold ring set (3), 1 kyattha")
-    at(ago(20), 17)
-    repo.forfeit_loans([b22], today=ago(20))
-
-    # Lost receipts: a case in each state, two of them due back today.
-    def case(days_ago: int, name: str, address: str, told: Told, loan: int | None = None,
-             phone: str | None = None, item: str | None = None) -> int:
-        day = ago(days_ago)
-        at(day, 15)
-        new = NewLostCase(name, address, phone, told, day + timedelta(days=7), loan, item)
-        return repo.open_lost_case(new, today=day).id
-
-    def visit(case_id: int, days_ago: int, note: str, come_back_in: int = 7) -> None:
-        day = ago(days_ago)
-        at(day, 15, 30)
-        repo.add_lost_visit(case_id, note, day + timedelta(days=come_back_in), today=day)
-
-    still_lost = "Came back. Receipt still lost. Asked for the village head letter and ID card."
-    # Redeemed without the receipt: its old receipt is no longer valid (the Counter says so).
-    b18 = pawn(43, "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha, Yangon",
-               455_000, "Gold ring, 3 pe 2 yway")
-    zaw_lin = case(35, "Ko Zaw Lin", "No. 7, Mahabandoola Road, Latha", Told(original_amount=455_000), b18,
-                   item="gold ring")
-    not_found = case(30, "U Hla Win", "Thaketa", Told(original_amount=200_000))
-    visit(zaw_lin, 28, still_lost)
-    visit(not_found, 23, "Came back. Still no matching loan.")
-    at(ago(21), 11, 10)
-    quote = repo.quote_redeem(repo.get_loan(b18), ago(21))
-    repo.redeem_without_receipt(zaw_lin, today=ago(21), expected_total=quote.total, proof_checked=True,
-                                note="Village head letter from U Aung Myint and ID card seen")
-    found_again = case(20, "U Tun Tun", "Kyun Taw Road, Sanchaung", Told(original_amount=600_000), b12)
-    at(ago(16), 16)
-    repo.close_lost_case(not_found, CaseStatus.NOT_FOUND)
-    at(ago(13), 10)
-    repo.close_lost_case(found_again, CaseStatus.RECEIPT_FOUND)
-    # Loan found, waiting for the proof: due back today. The Counter blocks the receipt.
-    b19 = pawn(44, "U Mya", "No. 34, Pyay Road, Kamayut, Yangon", 455_000, "Gold necklace, 1 kyattha")
-    mya = case(14, "U Mya", "Pyay Road", Told(original_amount=455_000), b19, item="gold necklace")
-    at(ago(10), 10)
-    # Given at the next visit: a phone, and the item more exactly.
-    repo.edit_lost_case(mya, {"phone": "09 450 123 456", "item_note": "gold necklace, 1 kyattha"}, today=ago(10))
-    visit(mya, 7, still_lost)
-    # Loan found, the proof checked on paper: coming back with the money (a Burmese name).
-    khin_mar = case(9, "ဒေါ်ခင်မာ", "မဟာဗန္ဓုလလမ်း", Told(original_amount=180_000), b14, item="ရွှေလက်စွပ်")
-    visit(khin_mar, 2, "Proof checked on paper. Coming back with the money.", come_back_in=3)
-    # Still looking for the loan: one due back today (her loan was renewed), one later.
-    b23 = pawn(80, "Daw Khin Khin", "No. 77, Thein Byu Road, Mingalar Taung Nyunt, Yangon",
-               1_200_000, "Two gold bangles, 1 kyattha 8 pe", ItemType.PACKAGE)
-    renew(b23, 48, months=1)
-    case(7, "Daw Khin Khin", "Thein Byu Road", Told(renew_date=ago(45), new_amount=1_200_000), item="gold bangles")
-    case(2, "Ko Thura", "Bahan", Told(original_date=ago(22), original_amount=300_000), phone="09 790 555 210")
-
-    # Add money on the same item (spec 3.14): one paid now and already written by the boss,
-    # one paid later and still in the tray (the boss gives the money when he writes the line).
-    def add_money(loan_id: int, days_ago: int, added: int, now: bool, given_back: bool = True) -> None:
-        day = ago(days_ago)
-        at(day, 15)
-        quote = repo.quote_add_money(repo.get_loan(loan_id), day, added, now)
-        result = repo.add_money(loan_id, today=day, added=added, pay_now=now, expected_total=quote.total)
-        if given_back:
-            at(day, 15, 30)
-            repo.give_back(result.write_job.id)
-
-    b20 = pawn(28, "Daw Hnin Wai", "No. 18, Bogyoke Aung San Road, Pabedan, Yangon",
-               1_000_000, "Gold necklace with pendant, 1 kyattha 4 pe")
-    add_money(b20, 9, 500_000, now=True)
-    b21 = pawn(18, "ဦးကျော်မင်း", "အမှတ် ၄၊ အင်းယားလမ်း၊ ကမာရွတ်", 600_000, "Gold bangle, 1 kyattha")
-    add_money(b21, 0, 300_000, now=False, given_back=False)
-
-    # One Admin edit, for the change log.
-    at(ago(5), 9)
-    repo.update_loan(b02, {"address": "No. 7, 45th Street, Botahtaung, Yangon"},
-                     "Customer moved. New address checked against NRC card.")
-
-    # Tonight's new loans, saved together (one exactly at the 2,000,000 threshold: 3%).
-    at(today, 20)
-    first = repo.next_item_number(today.year)
-    letter = repo.year_letter(today.year)
-    repo.add_loans([
-        NewLoan(today, f"{letter}-{first}", "Ma Phyu Phyu", "No. 50, University Avenue, Bahan, Yangon",
-                120_000, "Small gold ring, 1 pe 4 yway", ItemType.SMALL_BOX),
-        NewLoan(today, f"{letter}-{first + 1}", "U Kyaw Soe", "No. 8, Nawaday Street, Dagon, Yangon",
-                2_000_000, "Gold necklace with pendant, 1 kyattha 3 pe"),
-    ])
+    # Redeemed today, for Reports.
+    redeem("redeemed_today_1", 0, 10)
+    redeem("redeemed_today_2", 0, 13)
 
     repo.now = datetime.now
+
+
+def set_without_a_row(conn: sqlite3.Connection, password: str, shop: str) -> None:
+    """The sample's password and shop name, saved as a fresh database's first ones: no
+    change-log row, so the demo starts with an empty change log."""
+    stored_hash, salt = security.hash_password(password)
+    with db.transaction(conn):
+        conn.executemany(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [("password_hash", stored_hash), ("password_salt", salt), (SHOP_NAME, shop)],
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -299,16 +262,21 @@ def main(argv: list[str] | None = None) -> int:
     try:
         repo = Repo(conn)
         repo.mark_as_sample()
-        seed(repo, date.today())
-        repo.set_password(*security.hash_password(SAMPLE_PASSWORD), "Sample database")
-        repo.set_shop_name(SAMPLE_SHOP, "Sample database")
+        today = date.today()
+        seed(repo, today)
+        set_without_a_row(conn, SAMPLE_PASSWORD, SAMPLE_SHOP)
         loan_count = len(repo.all_loans())
         job_count = len(repo.open_write_jobs())
         case_count = len(repo.lost_cases())
     finally:
         conn.close()
-    print(f"{loan_count} loans, {job_count} receipts waiting for the boss, {case_count} lost-receipt cases.")
+    print(f"{loan_count} loans, {job_count} receipts waiting for the boss, {case_count} lost-receipt "
+          f"case{'' if case_count == 1 else 's'}.")
     print(f"Password for Night entry, Reports, Admin and History: {SAMPLE_PASSWORD}")
+    print(f"For the demo (DEMO.md), the Counter finds these loans by the date {calc.format_date(demo_day(today))}"
+          " and the amount:")
+    for what, amount in DEMO.items():
+        print(f"  {calc.format_ks(amount)} Ks: {what.replace('_', ' ')}")
     return 0
 
 
