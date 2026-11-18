@@ -851,17 +851,27 @@ until it ends; the Customer screen shows nothing of it.
   refused, no answer, cancelled. One about a loan is in that loan's History too.
   The switch **Boss's OKs only** above the change log shows just those.
 
-**In Boss OK.**
+**In Boss OK** (0.2.0: pages at the bottom, **Items** · **Approve** · **Look up** · **More**).
 
 - **Setting a phone up:** Admin → Boss's phones → **Add a phone**; on the phone, Boss OK
   → **Scan the QR code** → the fingerprint.
-- **Using it:** when the PC asks, Boss OK shows what is asked and the time left, with
-  **Approve** (fingerprint or the phone's PIN), **Use password** and **Refuse**. Also
-  **Recent OKs**, **Change the boss password** and **About this phone**.
+- **Items to fetch** (the first page): instead of copying item numbers into a book. The
+  moment the Counter redeems an item (Collect, Counted after Send to count, or Redeem
+  without receipt in Lost receipts), its number and type show at the top of the list on
+  every phone. A tap shows the customer, the item, what was paid and when; **Done** strikes
+  it through (**Undo** if it was a mistake), on every phone, and in the change log. Each day
+  starts empty, but an item not done yet stays at the top until it is.
+- **Approve:** when the PC asks, a red bar on every page and a red dot on Approve; Approve
+  shows what is asked and the time left, with **Approve** (fingerprint or the phone's PIN),
+  **Use password** and **Refuse**.
+- **Look up:** an item number (W-21, or 21 for this year) shows the loan as the Counter does,
+  with today's total to redeem. Nothing is changed.
+- **More:** **Recent OKs**, **Change the boss password**, the buzz and **About this phone**.
 - **The laptop's address changed?** Boss OK finds it on the Wi-Fi by itself, and
   checks it is the same laptop (by its key's fingerprint, from the QR code).
-- **The buzz:** the switch **Buzz when the PC asks** (off to start). On, the phone
-  buzzes when the PC asks, even with the screen off, on the shop Wi-Fi; it keeps a
+- **The buzz:** the switch **Buzz when the PC asks** (off to start, in More). On, the phone
+  buzzes when the PC asks, and briefly for each item to fetch ("Item to fetch · W-21 ·
+  Normal"), even with the screen off, on the shop Wi-Fi; it keeps a
   quiet notification and uses a little battery. It needs the battery setting
   "Unrestricted" (WINDOWS_CHECKLIST.md, part 6, has each phone's menus). On the lock
   screen it says only the kind of request ("Turn on the special rate"), never a name

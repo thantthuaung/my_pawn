@@ -10,8 +10,12 @@
   test program and `PHONE_SIGNIN_PLAN.md` are gone. Web-page phones in a database are
   removed when the new version first opens it (each logged), after the usual copy.
   Boss OK itself did not change: the Samsung's 0.1.1 keeps working.
-- **Next:** the shop test (`WINDOWS_CHECKLIST.md`, part 6), with the zip made when
-  Thant goes to the shop.
+- **Boss OK 0.2.0 (19 Nov 2026, Thant's word, before the demo):** pages at the bottom
+  (Items · Approve · Look up · More), **Items to fetch** instead of copying item numbers
+  into a book, and **Look up a loan** (spec 6.12; API 2 below). The fallback, if it isn't
+  ready for the demo: the tag `demo-2026-11-20` on the PC and Boss OK 0.1.1.
+- **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
+  the zip made when Thant goes to the shop.
 
 ## Decisions for Thant (made overnight, 18 Nov 2026: the safer choice each time)
 
@@ -57,6 +61,13 @@
     used the web page, which is gone: add it again in Boss OK)", reason "App upgrade:
     the phone web page is gone". The change log's old rows (passkey approvals, the
     name, the address) stay and read as before.
+16. *(0.2.0, 19 Nov)* **A done item gets an Undo button** in Done's place, rather than a tap
+    on the line undoing it: a tap on the line always opens its details, so looking at a done
+    item never undoes it by mistake.
+17. *(0.2.0)* **Items are recorded only while a phone is added**, so a phone added later
+    doesn't start with every redeem since the app began as "not done".
+18. *(0.2.0)* **The lists refresh every 1.5 seconds while open** (as Approve already did),
+    and the buzz is woken within half a second of a redeem; no push service, no internet.
 
 ## The plan
 

@@ -263,6 +263,11 @@ Menus differ between makes and Android versions. If a menu below isn't there,
   goes. Do the same for Night entry and History.
 - [ ] **Stop asking** on the PC: the panel, Boss OK's request and the Boss screen's
   banner go.
+- [ ] **Items to fetch** (Boss OK 0.2.0): redeem a loan at the Counter: its item number
+  shows on Boss OK's **Items** page within 2 seconds, on every phone. **Done** on one phone:
+  struck through on the other too. A redeem sent to count shows only when **Counted ✓** is
+  pressed.
+- [ ] **Look up** (Boss OK): type an item number: the same total to redeem as the Counter.
 - [ ] The places inside: Night entry → **Change date**; Reports → an **eye** and
   **Export to Excel**; Counter → **Special rate**, **Boss allows this payment** (B-1),
   **🔒 Cancel** on an Add money card; Lost receipts → **Redeem without receipt** and
