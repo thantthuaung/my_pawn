@@ -10,4 +10,10 @@
     <color name="on_navy">#C7CFDC</color>
     <color name="good">#0B6B3A</color>
     <color name="bad">#B42318</color>
+    <color name="good_back">#EAF5EF</color>
+    <color name="bad_back">#FEF3F2</color>
+    <color name="on_navy_good">#7FD1A3</color>
+    <color name="link">#1B4AA8</color>
+    <color name="border">#D0D5DD</color>
+    <color name="scan_panel">#E616233F</color>
 </resources>

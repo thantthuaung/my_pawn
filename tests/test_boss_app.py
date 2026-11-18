@@ -142,7 +142,7 @@ def test_the_apps_project_pins_exact_versions_and_checks_gradles_download():
     for name in ("settings.gradle.kts", "build.gradle.kts", "app/build.gradle.kts"):
         text = (ANDROID / name).read_text(encoding="utf-8")
         for version in re.findall(r'"[\w.-]+:[\w.-]+:([^"]+)"', text) + re.findall(r'version "([^"]+)"', text):
-            assert re.fullmatch(r"\d+(\.\d+)+", version), f"{name}: {version} is not an exact version"
+            assert re.fullmatch(r"\d+(\.\d+)*", version), f"{name}: {version} is not an exact version"
 
 
 def test_the_apps_package_name_never_changes():

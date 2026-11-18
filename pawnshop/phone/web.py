@@ -20,13 +20,14 @@ import ssl
 import sys
 import tempfile
 import threading
+import urllib.parse
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pawnshop.phone import pages
 from pawnshop.phone.certs import Certs
-from pawnshop.phone.signin import NotAPhone, Signin, SigninError, Waiting
+from pawnshop.phone.signin import WAIT_LONGEST, NotAPhone, Signin, SigninError, Waiting
 
 COOKIE = "boss_phone"
 TEN_YEARS = 10 * 365 * 24 * 3600
@@ -111,6 +112,12 @@ def _handler(signin: Signin, certs: Certs | None, secure: bool,
                 elif method == "GET" and path == "/app/requests":
                     phone = signin.app_phone_for(token)
                     self._json(200, {"phone": phone.name, "requests": signin.waiting(token)})
+                elif method == "GET" and path == "/app/wait":  # the buzz (B3): answered when a request comes
+                    phone = signin.app_phone_for(token)
+                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    seen = query.get("seen", [""])[0]
+                    timeout = float(query.get("timeout", [WAIT_LONGEST])[0])
+                    self._json(200, {"phone": phone.name, "requests": signin.wait_for_request(token, seen, timeout)})
                 elif method == "GET" and path == "/app/history":
                     signin.app_phone_for(token)
                     self._json(200, {"requests": signin.history(token)})

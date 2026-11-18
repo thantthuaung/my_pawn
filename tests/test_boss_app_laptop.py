@@ -9,6 +9,8 @@ import base64
 import http.client
 import json
 import ssl
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -305,6 +307,27 @@ def test_the_app_sees_the_boss_recent_oks(shop):
         signin.cancel(signin.ask("Open Admin").id)
     assert len(app.call("GET", "/app/history")[1]["requests"]) == HISTORY  # the newest 20
     assert app.call("GET", "/app/history", token=None)[0] == 403
+
+
+def test_the_buzz_is_told_as_soon_as_the_pc_asks(shop):
+    """B3: the app waits on the laptop; it is answered the moment the PC asks for a request
+    it has not seen yet, or after its time with nothing new."""
+    app = add_app(shop)
+    signin = shop.phones.signin
+    started = time.monotonic()
+    status, data = app.call("GET", "/app/wait?timeout=0.3")
+    assert status == 200 and data["requests"] == [] and time.monotonic() - started >= 0.3
+    request = signin.ask("Open History")
+    status, data = app.call("GET", "/app/wait?timeout=5")  # waiting, not seen yet: at once
+    assert [r["id"] for r in data["requests"]] == [request.id] and data["requests"][0]["challenge"]
+    timer = threading.Timer(0.4, lambda: signin.ask("Open Admin"))  # the next one, while the app waits
+    timer.start()
+    started = time.monotonic()
+    status, data = app.call("GET", f"/app/wait?seen={request.id}&timeout=5")
+    timer.join()
+    assert [r["action"] for r in data["requests"]] == ["Open Admin"] and 0.3 < time.monotonic() - started < 3
+    assert app.call("GET", "/app/wait?timeout=0.1", token=None)[0] == 403
+    assert signin.wait_for_request(app.token, timeout=999) == waiting(app)  # never longer than 25 s: here at once
 
 
 # ============================================================== Admin

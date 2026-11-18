@@ -5,8 +5,8 @@ plugins {
 
 // The version. scripts/build_boss_app.py can build another one to test an update
 // (--version-code, --version-name); a phone only takes a higher code.
-val bossVersionCode = (findProperty("bossVersionCode") as String?)?.toInt() ?: 2
-val bossVersionName = (findProperty("bossVersionName") as String?) ?: "0.0.2"
+val bossVersionCode = (findProperty("bossVersionCode") as String?)?.toInt() ?: 3
+val bossVersionName = (findProperty("bossVersionName") as String?) ?: "0.1.0"
 
 android {
     // Never change it: a phone treats another one as another app (and loses its setup).
@@ -55,6 +55,13 @@ android {
     }
 }
 
+// Exact versions, each at least two weeks old when chosen (18 Nov 2026).
 dependencies {
+    implementation("androidx.activity:activity:1.13.0") // permissions, Back, the camera's lifecycle
+    implementation("androidx.camera:camera-camera2:1.6.2") // reading Admin's QR code
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("com.google.zxing:core:3.5.4") // QR codes, on the phone (no internet)
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20260814") // Android's own JSON, for the tests on the Mac
 }

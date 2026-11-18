@@ -2,13 +2,114 @@
 <!-- Every word the app shows is here, so it can be put in Burmese later (as strings.py). -->
 <resources>
     <string name="app_name">Boss OK</string>
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="loading">Asking the shop\'s laptop…</string>
 
-    <!-- Stage B0: the test screen -->
-    <string name="b0_subtitle">Test app, stage B0. It does nothing yet: it shows that it installs, updates and opens on this phone.</string>
+    <!-- Setting the phone up -->
+    <string name="setup_subtitle">The boss\'s OK for the shop\'s PC, on this phone.</string>
+    <string name="setup_steps_title">Set up this phone</string>
+    <string name="setup_step1">1. Be on the shop\'s Wi-Fi.</string>
+    <string name="setup_step2">2. On the PC: Admin → Boss\'s phones → Add a phone.</string>
+    <string name="setup_step3">3. Press Scan the QR code below and point the camera at the PC.</string>
+    <string name="setup_name">Name of this phone (the PC shows it)</string>
+    <string name="setup_name_hint">e.g. Boss\'s Samsung</string>
+    <string name="setup_scan">Scan the QR code</string>
+    <string name="setup_camera_refused">The camera is needed once, to read the QR code. Press Scan the QR code again and allow it.</string>
+    <string name="setup_not_ours">That is not the QR code from Admin → Boss\'s phones → Add a phone. Try again.</string>
+    <string name="setup_key_failed">This phone could not make its key: %1$s</string>
+    <string name="setup_removed">This phone was removed on the PC. To use it again, add it again.</string>
+    <string name="scan_point">Point the camera at the QR code on the PC</string>
+    <string name="scan_hint">Admin → Boss\'s phones → Add a phone. The code works once, for 5 minutes.</string>
+    <string name="adding_subtitle">Adding this phone</string>
+    <string name="adding_key">Making this phone\'s key…</string>
+    <string name="adding_prompt">Add this phone to the shop</string>
+    <string name="adding_prompt_sub">Your fingerprint (or the phone\'s PIN) proves the key works</string>
+    <string name="adding_finding">Finding the shop\'s laptop on the Wi-Fi…</string>
+    <string name="added">Added: %1$s. The PC shows it in Boss\'s phones.</string>
+
+    <!-- Home: the request waiting -->
+    <string name="home_for">%1$s · shop PC %2$s</string>
+    <string name="status_connected">Connected to the shop\'s laptop (%1$s)</string>
+    <string name="status_looking">Looking for the shop\'s laptop…</string>
+    <string name="home_nothing">Nothing to approve now</string>
+    <string name="home_nothing_hint">When the PC needs your OK, it shows here. Keep this open, or open it when the shop asks.</string>
+    <string name="request_asks">The PC asks for your OK</string>
+    <string name="request_on">On %1$s</string>
+    <string name="request_left">%1$s left</string>
+    <string name="approve">Approve</string>
+    <string name="use_password">Use password</string>
+    <string name="refuse">Refuse</string>
+    <string name="approve_prompt">Approve: %1$s</string>
+    <string name="result_approved">Approved: %1$s</string>
+    <string name="result_refused">Refused: %1$s</string>
+
+    <!-- The password instead of the fingerprint -->
+    <string name="password_title">Use password</string>
+    <string name="password_explain">Type the boss password. Five wrong ones in a row, then a one-minute wait.</string>
+    <string name="password_hint">Boss password</string>
+    <string name="password_send">Approve with password</string>
+    <string name="password_type_first">Type the password first.</string>
+
+    <!-- The boss's recent OKs -->
+    <string name="recent_title">Recent OKs</string>
+    <string name="recent_subtitle">The newest 20, from the shop\'s change log</string>
+    <string name="recent_none">No OKs yet.</string>
+    <string name="past_approved_app">Approved in the app on %1$s</string>
+    <string name="past_approved_password">Approved with the password on %1$s</string>
+    <string name="past_approved_web">Approved on %1$s (web page)</string>
+    <string name="past_approved_pc">Approved with the password on the PC</string>
+    <string name="past_refused">Refused on %1$s</string>
+    <string name="past_expired">No answer in 60 seconds</string>
+    <string name="past_cancelled">Cancelled on the PC</string>
+    <string name="past_check_failed">Fingerprint check failed on %1$s</string>
+
+    <!-- Changing the boss password -->
+    <string name="change_title">Change the boss password</string>
+    <string name="change_subtitle">Nobody at the PC sees it typed</string>
+    <string name="change_current">Password now</string>
+    <string name="change_new">New password</string>
+    <string name="change_repeat">New password again</string>
+    <string name="change_send">Change the password</string>
+    <string name="change_done">The boss password is changed. It is in the shop\'s change log.</string>
+
+    <!-- This phone -->
+    <string name="about_title">About this phone</string>
+    <string name="about_subtitle">What Boss OK uses on this phone</string>
+    <string name="about_laptop">The shop\'s laptop</string>
+    <string name="about_laptop_value">%1$s at %2$s, port %3$d</string>
+    <string name="about_not_set_up">Not set up yet</string>
+    <string name="about_again">Set this phone up again</string>
+    <string name="about_again_question">Set this phone up again?</string>
+    <string name="about_again_detail">This phone forgets the shop. Remove it on the PC too (Admin → Boss\'s phones), then add it again.</string>
+    <string name="about_again_yes">Yes, forget the shop</string>
+
+    <!-- The buzz (B3): a switch, off to start -->
+    <string name="buzz_switch">Buzz when the PC asks</string>
+    <string name="buzz_off_hint">Off: open Boss OK when the shop asks for your OK.</string>
+    <string name="buzz_on_hint">On: the phone buzzes when the PC asks, on the shop\'s Wi-Fi, even with the screen off. It uses a little battery all day.</string>
+    <string name="buzz_battery_ok">Battery: allowed to run in the background.</string>
+    <string name="buzz_battery_not">Battery: Android may stop it with the screen off.</string>
+    <string name="buzz_battery_button">Let it run in the background</string>
+    <string name="buzz_notify_refused">The buzz needs notifications. Turn the switch on again and allow them.</string>
+    <string name="buzz_channel_listening">Listening for the shop\'s PC</string>
+    <string name="buzz_channel_asks">The PC asks for your OK</string>
+    <string name="buzz_listening">Boss OK is listening for the shop\'s PC</string>
+    <string name="buzz_listening_detail">It buzzes when the PC asks for your OK. Turn it off in Boss OK.</string>
+    <string name="buzz_asks">The PC asks for your OK</string>
+
+    <!-- What went wrong -->
+    <string name="error_unreachable">The shop\'s laptop does not answer. Is this phone on the shop\'s Wi-Fi, and the app open on the PC?</string>
+    <string name="error_not_found">The shop\'s laptop is not on this Wi-Fi. Is this phone on the shop\'s Wi-Fi, and the app open on the PC?</string>
+    <string name="error_no_wifi">This phone is not on a Wi-Fi network. Join the shop\'s Wi-Fi.</string>
+    <string name="error_no_address">Not set up: scan the QR code on the PC.</string>
+    <string name="error_refused">The laptop refused it.</string>
+    <string name="error_key_gone">This phone\'s key no longer works (a new fingerprint was added?). About this phone → Set this phone up again.</string>
+
+    <!-- About this phone: its facts (stage B0's screen) -->
     <string name="b0_version">Version</string>
     <string name="b0_first_install">%1$s (first install)</string>
     <string name="b0_updated_from">%1$s (updated from %2$s, kept its data)</string>
-    <string name="b0_first_opened">First opened</string>
     <string name="b0_phone">Phone</string>
     <string name="b0_android">Android</string>
     <string name="b0_android_value">%1$s (API %2$d)</string>
@@ -16,13 +117,12 @@
     <string name="b0_fingerprint_ready">Ready</string>
     <string name="b0_fingerprint_none">No fingerprint set up yet: Settings → Security and privacy → Biometrics → Fingerprints</string>
     <string name="b0_fingerprint_no_sensor">No strong fingerprint sensor: the phone\'s PIN will be used instead</string>
-    <string name="b0_fingerprint_update">Needs a security update first: Settings → Software update</string>
     <string name="b0_screen_lock">Screen lock</string>
     <string name="b0_screen_lock_set">Set</string>
-    <string name="b0_screen_lock_none">Not set: the app will need one (Settings → Lock screen and AOD → Screen lock type)</string>
+    <string name="b0_screen_lock_none">Not set: the app needs one (Settings → Lock screen and AOD → Screen lock type)</string>
     <string name="b0_secure_chip">Secure chip for the app\'s key</string>
     <string name="b0_strongbox">Yes (StrongBox)</string>
     <string name="b0_no_strongbox">The phone\'s secure area (no separate chip)</string>
-    <string name="b0_signed_by">Signed by (SHA-256)</string>
+    <string name="b0_signed_by">App signed by (SHA-256)</string>
     <string name="b0_unknown">Not known</string>
 </resources>

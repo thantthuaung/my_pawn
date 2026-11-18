@@ -1,0 +1,153 @@
+// Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+// Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
+package com.thantthuaung.pawnshop.boss
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+
+/**
+ * The buzz (PHONE_APP_PLAN.md, B3): a switch in the app, off to start. While it is on, a
+ * service waits on the shop's laptop over the Wi-Fi (no internet, no push service: the
+ * laptop answers the moment the PC asks, or after 25 seconds, and it asks again), and the
+ * phone buzzes with what the PC asks. It keeps one quiet notification while it runs.
+ */
+object Buzz {
+    private const val LISTENING = "listening"
+    private const val ASKS = "asks"
+    const val LISTENING_ID = 1
+    private const val ASK_ID = 2
+
+    private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
+
+    fun channels(context: Context) {
+        manager(context).createNotificationChannels(listOf(
+            NotificationChannel(LISTENING, context.getString(R.string.buzz_channel_listening), NotificationManager.IMPORTANCE_LOW)
+                .apply { setShowBadge(false) },
+            NotificationChannel(ASKS, context.getString(R.string.buzz_channel_asks), NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 500, 250, 500, 250, 500)
+            },
+        ))
+    }
+
+    private fun open(context: Context): PendingIntent = PendingIntent.getActivity(context, 0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    fun listening(context: Context): Notification = Notification.Builder(context, LISTENING)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle(context.getString(R.string.buzz_listening))
+        .setContentText(context.getString(R.string.buzz_listening_detail))
+        .setOngoing(true)
+        .setContentIntent(open(context))
+        .build()
+
+    /** The PC asks: the phone buzzes, and a tap opens the request. */
+    fun ask(context: Context, request: Waiting) {
+        manager(context).notify(ASK_ID, Notification.Builder(context, ASKS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.buzz_asks))
+            .setContentText(request.action)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setTimeoutAfter(request.seconds * 1000L)
+            .setContentIntent(open(context))
+            .build())
+    }
+
+    fun clear(context: Context) = manager(context).cancel(ASK_ID)
+
+    fun start(context: Context) {
+        context.startForegroundService(Intent(context, BuzzService::class.java))
+    }
+
+    fun stop(context: Context) {
+        context.stopService(Intent(context, BuzzService::class.java))
+        clear(context)
+    }
+
+    /** May it run with the screen off (Android's "Unrestricted" battery use)? */
+    fun unrestricted(context: Context): Boolean =
+        context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+}
+
+class BuzzService : Service() {
+    @Volatile private var running = false
+    private var worker: Thread? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Buzz.channels(this)
+        startForeground(Buzz.LISTENING_ID, Buzz.listening(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (!running) {
+            running = true
+            worker = Thread(::listen, "boss-ok-buzz").apply { start() }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        worker?.interrupt()
+        super.onDestroy()
+    }
+
+    private fun listen() {
+        val saved = Saved(this)
+        val laptop = Laptop(this, saved)
+        var seen = ""
+        var pause = 0L
+        var lastFind = 0L
+        while (running) {
+            if (!saved.isSetUp || !saved.buzz) return stopSelf()
+            try {
+                val body = laptop.call("GET", "/app/wait?seen=$seen", timeoutMs = 5000, readMs = 35_000)
+                pause = 0
+                val request = Waiting.list(body).firstOrNull()
+                when {
+                    request == null -> Buzz.clear(this)
+                    request.id != seen -> {
+                        Buzz.ask(this, request)
+                        seen = request.id
+                    }
+                }
+            } catch (error: LaptopError) {
+                if (error.notAPhone) { // removed on the PC: nothing to listen for
+                    saved.buzz = false
+                    Buzz.clear(this)
+                    return stopSelf()
+                }
+                // Not there: where it was, else (now and then, it costs battery) the whole Wi-Fi.
+                if (error.unreachable && SystemClock.elapsedRealtime() - lastFind > FIND_EVERY_MS) {
+                    lastFind = SystemClock.elapsedRealtime()
+                    try { laptop.find(); continue } catch (ignored: LaptopError) { }
+                }
+                pause = (pause * 2).coerceIn(5_000L, 60_000L)
+                try { Thread.sleep(pause) } catch (stopped: InterruptedException) { return }
+            }
+        }
+    }
+
+    private companion object {
+        const val FIND_EVERY_MS = 10 * 60_000L
+    }
+}
+
+/** After the phone restarts, or Boss OK is updated: the buzz goes on again if it was on. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val saved = Saved(context)
+        if (saved.buzz && saved.isSetUp) Buzz.start(context)
+    }
+}

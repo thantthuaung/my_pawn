@@ -1,0 +1,91 @@
+// Pawn Shop Counter, made by Thant Thu Aung (Teddy).
+// Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
+package com.thantthuaung.pawnshop.boss
+
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.Base64
+
+/**
+ * What the app and the laptop agree on (PHONE_APP_PLAN.md, "B1: what the laptop answers the
+ * app"; pawnshop/phone/signin.py on the laptop). No phone needed: the tests on the Mac check it.
+ */
+object Protocol {
+    fun b64u(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+    fun unb64u(text: String): ByteArray = Base64.getUrlDecoder().decode(text)
+
+    /** What the app signs when it is added: the one-time code. */
+    fun addMessage(code: String): ByteArray = "boss-ok:add:$code".toByteArray()
+
+    /** What the app signs to approve: that one request and its own challenge. */
+    fun approveMessage(id: String, challenge: ByteArray): ByteArray = "boss-ok:approve:$id:".toByteArray() + challenge
+
+    /** The laptop key's pin: base64url SHA-256 of its SubjectPublicKeyInfo (Java's PublicKey.encoded). */
+    fun pin(spki: ByteArray): String = b64u(MessageDigest.getInstance("SHA-256").digest(spki))
+
+    /**
+     * Where to look for the laptop when it is not where it was: every other address of the
+     * phone's own /24 on the Wi-Fi (a shop router's network), nearest number first.
+     */
+    fun neighbours(own: String): List<String> {
+        val parts = own.split(".").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4 || parts.any { it !in 0..255 }) return emptyList()
+        val base = parts.take(3).joinToString(".")
+        return (1..254).filter { it != parts[3] }.sortedBy { kotlin.math.abs(it - parts[3]) }.map { "$base.$it" }
+    }
+}
+
+/** Admin's Add a phone QR code: `https://<page>:<port>/add/<code>#boss-ok&k=<pin>&a=<ip>,<ip>&p=<port>`. */
+data class SetupLink(val code: String, val pin: String, val addresses: List<String>, val port: Int) {
+    companion object {
+        private val CODE = Regex("^[A-Za-z0-9_-]{8,64}$")
+        private val PIN = Regex("^[A-Za-z0-9_-]{43}$")
+        private val IP = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+        /** None: not the shop's QR code (or a web page's only). */
+        fun parse(text: String): SetupLink? {
+            val page = text.trim().substringBefore('#')
+            val parts = text.trim().substringAfter('#', "").split('&')
+            if (parts.firstOrNull() != "boss-ok") return null
+            val fields = parts.drop(1).mapNotNull { part ->
+                part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] }
+            }.toMap()
+            val code = page.substringAfterLast("/add/", "").takeIf { CODE.matches(it) } ?: return null
+            val pin = fields["k"]?.takeIf { PIN.matches(it) } ?: return null
+            val port = fields["p"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            val host = page.substringAfter("://").substringBefore('/').substringBeforeLast(':')
+            val addresses = (fields["a"].orEmpty().split(',') + host).map { it.trim() }
+                .filter { ip -> IP.matches(ip) && ip.split('.').all { it.toInt() in 0..255 } }.distinct()
+            return SetupLink(code, pin, addresses, port)
+        }
+    }
+}
+
+/** A request waiting for the boss. */
+data class Waiting(val id: String, val action: String, val computer: String, val seconds: Int, val challenge: ByteArray) {
+    companion object {
+        fun list(body: JSONObject): List<Waiting> {
+            val items = body.optJSONArray("requests") ?: return emptyList()
+            return (0 until items.length()).map { i ->
+                val r = items.getJSONObject(i)
+                Waiting(r.getString("id"), r.getString("action"), r.optString("computer"), r.optInt("seconds"),
+                    Protocol.unb64u(r.getString("challenge")))
+            }
+        }
+    }
+}
+
+/** One of the boss's recent OKs (from the laptop's change log). */
+data class PastOk(val at: String, val status: String, val action: String, val phone: String, val how: String) {
+    companion object {
+        fun list(body: JSONObject): List<PastOk> {
+            val items = body.optJSONArray("requests") ?: return emptyList()
+            return (0 until items.length()).map { i ->
+                val r = items.getJSONObject(i)
+                PastOk(r.optString("at"), r.optString("status"), r.optString("action"), r.optString("phone"),
+                    r.optString("how"))
+            }
+        }
+    }
+}

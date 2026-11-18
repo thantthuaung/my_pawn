@@ -1,9 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Boss OK (PHONE_APP_PLAN.md). Stage B0: one screen, no network yet. -->
+<!-- Boss OK (PHONE_APP_PLAN.md): the boss's OK for the shop's PC, over the shop Wi-Fi. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- To ask whether a strong fingerprint is ready (B2 uses it to unlock the app's key). -->
+    <!-- The shop's laptop, over the Wi-Fi (never the internet). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The fingerprint (or the phone's PIN) that unlocks the app's key. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Once, to read Admin's QR code. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- The buzz (a switch, off to start): a service that waits on the laptop and buzzes. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Nothing of the app is copied to Google's backup or to a new phone: a new phone is
          added in Admin, as a phone of its own. -->
@@ -17,11 +30,28 @@
         android:theme="@style/Theme.BossOk">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".BuzzService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits on the shop's own laptop over the shop Wi-Fi (no internet, no push service) to buzz when the PC asks for the boss's OK." />
+        </service>
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -57,6 +57,7 @@ NAME_PATTERN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\
 DEFAULT_PORT = 8443
 CERT_PORT = 8080
 HISTORY = 20  # the recent boss's OKs the app shows
+WAIT_LONGEST = 25  # seconds the app's buzz waits on the laptop for a request (then it asks again)
 
 
 class SigninError(Exception):
@@ -267,6 +268,7 @@ class Signin:
                  now: Callable[[], datetime] = datetime.now):
         self.storage, self.clock, self.now = storage, clock, now
         self.lock = threading.RLock()
+        self.changed = threading.Condition(self.lock)  # a new request: the app's buzz is told at once
         self.gate = Gate(clock)
         self.requests: dict[str, Request] = {}
         self.adding: dict[str, _Adding] = {}
@@ -539,6 +541,7 @@ class Signin:
                 secrets.token_urlsafe(12), action, self.computer, self.clock(), secrets.token_bytes(32), loan_id
             )
             self.requests[request.id] = request
+            self.changed.notify_all()
         self.log("request", action=action, request=request.id)
         return request
 
@@ -607,6 +610,19 @@ class Signin:
                                   "seconds": self.seconds_left(request),
                                   "challenge": bytes_to_base64url(request.challenge)})
             return shown
+
+    def wait_for_request(self, token: str | None, seen: str = "", timeout: float = WAIT_LONGEST) -> list[dict]:
+        """The app's buzz (B3): the requests waiting, as soon as there is one it has not
+        seen yet, or after `timeout` seconds (at most WAIT_LONGEST) the list as it is then."""
+        self.phone_for(token)
+        deadline = time.monotonic() + max(0.0, min(timeout, WAIT_LONGEST))
+        with self.changed:
+            while True:
+                shown = self.waiting(token)
+                left = deadline - time.monotonic()
+                if any(request["id"] != seen for request in shown) or left <= 0:
+                    return shown
+                self.changed.wait(left)
 
     def history(self, token: str | None, limit: int = HISTORY) -> list[dict]:
         """What a registered phone sees of the boss's recent OKs, newest first."""
