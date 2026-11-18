@@ -21,7 +21,9 @@ from helpers import LAPTOP_ADDRESS, PASSWORD
 from test_phones_app import add_phone, phone_rows, phones_section
 
 from pawnshop.phone import certs as certs_module
-from pawnshop.phone.signin import HISTORY, REQUEST_SECONDS, SigninError, app_add_message, app_approve_message
+from pawnshop.phone.signin import (
+    HISTORY, REQUEST_SECONDS, SigninError, app_add_message, app_approve_message, request_kind,
+)
 from pawnshop.ui import strings as s
 from pawnshop.ui.admin import log_cells
 from pawnshop.ui.widgets import Chip
@@ -307,6 +309,21 @@ def test_the_app_sees_the_boss_recent_oks(shop):
         signin.cancel(signin.ask("Open Admin").id)
     assert len(app.call("GET", "/app/history")[1]["requests"]) == HISTORY  # the newest 20
     assert app.call("GET", "/app/history", token=None)[0] == 403
+
+
+def test_the_phone_is_given_the_kind_of_request_with_no_name_or_amount(shop):
+    """For the phone's lock screen and Android's own boxes (drawn in the phone's own font,
+    maybe Zawgyi): only the kind of request. The full action shows inside the app."""
+    app = add_app(shop)
+    shop.phones.signin.ask("Turn on the special rate · W-21 · ဦးကျော်မင်း")
+    [request] = waiting(app)
+    assert request["action"] == "Turn on the special rate · W-21 · ဦးကျော်မင်း"
+    assert request["kind"] == "Turn on the special rate"
+    # Every request the PC can send: its kind never has a loan, a name or an amount in it.
+    for name in dir(s):
+        if name.startswith("ACTION_"):
+            kind = request_kind(getattr(s, name))
+            assert not any(part in kind for part in ("{loan}", "{money}", "{total}", "Ks")), name
 
 
 def test_the_buzz_is_told_as_soon_as_the_pc_asks(shop):

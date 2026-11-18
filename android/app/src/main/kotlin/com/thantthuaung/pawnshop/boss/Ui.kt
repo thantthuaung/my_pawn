@@ -4,7 +4,6 @@ package com.thantthuaung.pawnshop.boss
 
 import android.app.Activity
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
@@ -32,7 +31,7 @@ class Ui(private val activity: Activity) {
             text = value
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             setTextColor(color(color))
-            if (bold) typeface = Typeface.DEFAULT_BOLD
+            typeface = Fonts.of(activity, bold) // Burmese names, whatever the phone's own font
             setLineSpacing(0f, 1.1f)
         }
 
@@ -47,7 +46,7 @@ class Ui(private val activity: Activity) {
         text = label
         isAllCaps = false
         setTextSize(TypedValue.COMPLEX_UNIT_SP, if (kind == Kind.QUIET) 17f else 20f)
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = Fonts.of(activity, bold = true)
         stateListAnimator = null
         minHeight = dp(if (kind == Kind.QUIET) 48 else 64)
         val (fill, stroke, ink) = when (kind) {
@@ -68,7 +67,7 @@ class Ui(private val activity: Activity) {
         setSingleLine()
         inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-        typeface = Typeface.DEFAULT // Android sets a typewriter font for password boxes
+        typeface = Fonts.of(activity) // Burmese typed in, too (and not the typewriter font of password boxes)
         background = rounded(color(R.color.card), color(R.color.border), 12)
         setPadding(dp(16), dp(14), dp(16), dp(14))
         minHeight = dp(60)

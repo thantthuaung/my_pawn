@@ -940,7 +940,10 @@ app already on the phone, so the key is kept carefully and never in the project:
 ## Fonts
 
 The app uses the Inter font, bundled in `pawnshop/ui/fonts/` with its licence
-(SIL Open Font License 1.1, which allows it to be shipped with the app).
+(SIL Open Font License 1.1, which allows it to be shipped with the app). The boss's
+phone app, Boss OK, brings Noto Sans Myanmar v2.107 (the same licence, its text in
+`android/app/src/main/assets/fonts/`), so Burmese names show right even on a phone
+with a Zawgyi system font.
 `pawnshop.spec` copies the fonts into the Windows build. Inter has no Burmese
 letters, so Burmese names use Myanmar Text on Windows and Myanmar Sangam MN on
 the Mac.

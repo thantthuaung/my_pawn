@@ -4,9 +4,10 @@
 
 Built and tested overnight on the virtual phone; this is its first time on a real one.
 About 20 minutes, then the battery overnight. Your Samsung has Boss OK 0.0.2 (B0); this
-updates it to **0.1.0** and keeps nothing else.
+updates it to **0.1.1** (0.1.0 with Burmese names in its own font, and no names on the
+lock screen).
 
-**A. Install 0.1.0 (by Wi-Fi; your phone is still paired with the Mac)**
+**A. Install 0.1.1 (by Wi-Fi; your phone is still paired with the Mac)**
 1. Phone: Settings → Security and privacy → **Auto Blocker → Off**.
 2. Phone: Settings → Developer options → **Wireless debugging → On** (same Wi-Fi as the Mac).
 3. Mac, Terminal: `cd ~/Projects/shwe-tha-min && venv/bin/python scripts/install_boss_app.py --wireless`
@@ -187,7 +188,11 @@ cookie never works there.
 - `POST /app/add` `{code, name, key, proof}` → `{phone, token}`. `key`: the app's
   EC P-256 public key, SubjectPublicKeyInfo DER, base64url. `proof`: its ECDSA
   (SHA-256, DER) signature over `boss-ok:add:<code>`. The code works once, 5 minutes.
-- `GET /app/requests` → `{phone, requests: [{id, action, computer, seconds, challenge}]}`.
+- `GET /app/requests` → `{phone, requests: [{id, action, kind, computer, seconds, challenge}]}`.
+  `kind`: the action up to its first " · ", with no name or amount, for the lock screen
+  and Android's own boxes (0.1.1).
+- `GET /app/wait?seen=<id>` (the buzz): the same list, as soon as there is a request it has
+  not seen, or after 25 seconds.
 - `POST /app/approve` `{id, signature}`: the signature over
   `boss-ok:approve:<id>:` followed by the request's challenge (32 bytes, base64url in
   the list). → `{status}`.

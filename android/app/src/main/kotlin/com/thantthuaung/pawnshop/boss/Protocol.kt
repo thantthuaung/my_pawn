@@ -62,15 +62,20 @@ data class SetupLink(val code: String, val pin: String, val addresses: List<Stri
     }
 }
 
-/** A request waiting for the boss. */
-data class Waiting(val id: String, val action: String, val computer: String, val seconds: Int, val challenge: ByteArray) {
+/**
+ * A request waiting for the boss. `kind`: what sort of request, with no names or amounts
+ * ("Turn on the special rate"), for the lock screen and Android's own boxes.
+ */
+data class Waiting(val id: String, val action: String, val computer: String, val seconds: Int, val challenge: ByteArray,
+                   val kind: String = action.substringBefore(" · ")) {
     companion object {
         fun list(body: JSONObject): List<Waiting> {
             val items = body.optJSONArray("requests") ?: return emptyList()
             return (0 until items.length()).map { i ->
                 val r = items.getJSONObject(i)
-                Waiting(r.getString("id"), r.getString("action"), r.optString("computer"), r.optInt("seconds"),
-                    Protocol.unb64u(r.getString("challenge")))
+                val action = r.getString("action")
+                Waiting(r.getString("id"), action, r.optString("computer"), r.optInt("seconds"),
+                    Protocol.unb64u(r.getString("challenge")), r.optString("kind").ifEmpty { action.substringBefore(" · ") })
             }
         }
     }

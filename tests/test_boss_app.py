@@ -145,6 +145,32 @@ def test_the_apps_project_pins_exact_versions_and_checks_gradles_download():
             assert re.fullmatch(r"\d+(\.\d+)*", version), f"{name}: {version} is not an exact version"
 
 
+def test_the_app_brings_its_own_burmese_font_and_its_licence():
+    """Phones in Myanmar may have a Zawgyi system font: the app draws Unicode Burmese with its
+    own Noto Sans Myanmar (SIL Open Font License 1.1, whose text must go with it)."""
+    fonts = ANDROID / "app" / "src" / "main" / "res" / "font"
+    for name in ("noto_sans_myanmar_regular.ttf", "noto_sans_myanmar_bold.ttf"):
+        assert (fonts / name).read_bytes()[:4] == b"\x00\x01\x00\x00", name  # a TrueType font
+    licence = (ANDROID / "app" / "src" / "main" / "assets" / "fonts" / "NotoSansMyanmar-OFL.txt").read_text(encoding="utf-8")
+    assert "SIL Open Font License, Version 1.1" in licence and "Noto Project Authors" in licence
+    ui = (ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss" / "Ui.kt").read_text(
+        encoding="utf-8")
+    assert ui.count("Fonts.of(") >= 3  # every text, button and box
+
+
+def test_the_buzz_shows_only_the_kind_and_is_private():
+    """No customer's name or amount on the phone's screen or lock screen (checked on the
+    virtual phone; this guards the code): the notification says the request's kind, is
+    private, and its lock-screen version says only that the PC asks."""
+    boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
+    buzz = (boss / "Buzz.kt").read_text(encoding="utf-8")
+    ask = buzz[buzz.index("fun ask("):buzz.index("fun clear(")]
+    assert ".setContentText(request.kind)" in ask and "request.action" not in ask
+    assert ".setVisibility(Notification.VISIBILITY_PRIVATE)" in ask and ".setPublicVersion(locked)" in ask
+    main = (boss / "MainActivity.kt").read_text(encoding="utf-8")
+    assert "getString(R.string.approve_prompt, request.kind)" in main  # Android's own box: the phone's font
+
+
 def test_the_apps_package_name_never_changes():
     """A phone takes another package name for another app: it would lose its setup."""
     gradle = (ANDROID / "app" / "build.gradle.kts").read_text(encoding="utf-8")

@@ -208,6 +208,13 @@ def check_address(address: str) -> str:
     return str(parsed)
 
 
+def request_kind(action: str) -> str:
+    """What sort of request, with no customer's name or amount: the action up to its first
+    " · " ("Turn on the special rate · W-21 · ဦးကျော်မင်း" → "Turn on the special rate").
+    The phone's lock screen and Android's own boxes show only this."""
+    return action.split(" · ", 1)[0]
+
+
 def app_add_message(code: str) -> bytes:
     """What the app signs when it is added: the one-time code (PHONE_APP_PLAN.md)."""
     return f"boss-ok:add:{code}".encode()
@@ -606,8 +613,8 @@ class Signin:
             for request_id in list(self.requests):
                 request = self.status(request_id)
                 if request.status == "waiting":
-                    shown.append({"id": request.id, "action": request.action, "computer": request.computer,
-                                  "seconds": self.seconds_left(request),
+                    shown.append({"id": request.id, "action": request.action, "kind": request_kind(request.action),
+                                  "computer": request.computer, "seconds": self.seconds_left(request),
                                   "challenge": bytes_to_base64url(request.challenge)})
             return shown
 

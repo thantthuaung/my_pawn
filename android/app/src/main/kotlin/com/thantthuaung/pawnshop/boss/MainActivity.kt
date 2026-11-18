@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
             text = getString(R.string.buzz_switch)
             textSize = 20f
             setTextColor(ui.color(R.color.text))
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            typeface = Fonts.of(this@MainActivity, bold = true)
             isChecked = saved.buzz
             minHeight = ui.dp(56)
             setOnCheckedChangeListener { _, on -> if (on) buzzOn() else buzzOff() }
@@ -422,7 +422,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun approve(request: Waiting) {
-        Keys.confirmAndSign(this, getString(R.string.approve_prompt, request.action),
+        // Android draws this box in the phone's own font: only the kind, no Burmese name.
+        Keys.confirmAndSign(this, getString(R.string.approve_prompt, request.kind),
             getString(R.string.request_on, request.computer), Protocol.approveMessage(request.id, request.challenge)) { signature, problem ->
             if (signature == null) {
                 result = (problem ?: getString(R.string.error_refused)) to false
@@ -580,6 +581,7 @@ class MainActivity : ComponentActivity() {
             Triple(R.string.b0_secure_chip, getString(
                 if (packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)) R.string.b0_strongbox
                 else R.string.b0_no_strongbox), null),
+            Triple(R.string.about_font, getString(R.string.about_font_value), null),
             Triple(R.string.about_laptop, if (saved.isSetUp) getString(R.string.about_laptop_value, saved.computer, saved.address, saved.port)
                 else getString(R.string.about_not_set_up), null),
             Triple(R.string.b0_signed_by, signer?.let { Facts.inLines(Facts.sha256Fingerprint(it)) } ?: getString(R.string.b0_unknown), null),

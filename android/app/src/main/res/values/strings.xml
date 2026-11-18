@@ -76,6 +76,8 @@
     <!-- This phone -->
     <string name="about_title">About this phone</string>
     <string name="about_subtitle">What Boss OK uses on this phone</string>
+    <string name="about_font">Burmese letters</string>
+    <string name="about_font_value">Noto Sans Myanmar, in the app (SIL Open Font License 1.1)</string>
     <string name="about_laptop">The shop\'s laptop</string>
     <string name="about_laptop_value">%1$s at %2$s, port %3$d</string>
     <string name="about_not_set_up">Not set up yet</string>
@@ -97,6 +99,7 @@
     <string name="buzz_listening">Boss OK is listening for the shop\'s PC</string>
     <string name="buzz_listening_detail">It buzzes when the PC asks for your OK. Turn it off in Boss OK.</string>
     <string name="buzz_asks">The PC asks for your OK</string>
+    <string name="buzz_asks_locked">Unlock the phone and open Boss OK.</string>
 
     <!-- What went wrong -->
     <string name="error_unreachable">The shop\'s laptop does not answer. Is this phone on the shop\'s Wi-Fi, and the app open on the PC?</string>

@@ -66,5 +66,12 @@ class ProtocolTest {
             "action": "Open History", "phone": "Boss's Samsung", "how": "the app"}]}"""))
         assertEquals(PastOk("2026-11-18 03:13:05", "approved", "Open History", "Boss's Samsung", "the app"), past.single())
         assertEquals(emptyList<Waiting>(), Waiting.list(JSONObject("{}")))
+        assertEquals("Open History", waiting.single().kind) // no kind sent: the action up to its first " · "
+        val special = Waiting.list(JSONObject("""{"requests": [{"id": "r2", "action": "Turn on the special rate · W-21 · ဦးကျော်မင်း",
+            "kind": "Turn on the special rate", "computer": "SHOP-PC", "seconds": 60, "challenge": "AQID"}]}""")).single()
+        assertEquals("Turn on the special rate", special.kind) // for the lock screen: no name
+        assertEquals("Turn on the special rate · W-21 · ဦးကျော်မင်း", special.action)
+        assertEquals("Cancel the Add money", Waiting.list(JSONObject("""{"requests": [{"id": "r3",
+            "action": "Cancel the Add money · W-3 · ဒေါ်နီနီဝင်း · 300,000 Ks", "challenge": "AQID"}]}""")).single().kind)
     }
 }

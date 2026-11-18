@@ -52,12 +52,23 @@ object Buzz {
         .setContentIntent(open(context))
         .build()
 
-    /** The PC asks: the phone buzzes, and a tap opens the request. */
+    /**
+     * The PC asks: the phone buzzes, and a tap opens the request. Only its kind ("Turn on the
+     * special rate"): no customer's name or amount on the phone's screen (they show in the
+     * app). Private: on a locked phone, Android shows only "The PC asks for your OK".
+     */
     fun ask(context: Context, request: Waiting) {
+        val locked = Notification.Builder(context, ASKS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.buzz_asks))
+            .setContentText(context.getString(R.string.buzz_asks_locked))
+            .build()
         manager(context).notify(ASK_ID, Notification.Builder(context, ASKS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.buzz_asks))
-            .setContentText(request.action)
+            .setContentText(request.kind)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(locked)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setTimeoutAfter(request.seconds * 1000L)
