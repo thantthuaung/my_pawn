@@ -91,6 +91,13 @@ def parse_devices(text: str) -> list[Device]:
     return found
 
 
+def connected_by_wifi(devices: list[Device]) -> Device | None:
+    """The one phone already connected by Wi-Fi (Wireless debugging, paired before), if any:
+    then no pairing or address is needed."""
+    ready = [device for device in devices if device.wireless and device.state == "device"]
+    return ready[0] if len(ready) == 1 else None
+
+
 def parse_mdns(text: str, ip: str | None) -> str | None:
     """`adb mdns services`: the phone's Wireless debugging address to connect to (ip:port),
     for the phone just paired at `ip`; or, for one paired before (`ip` None), the only one.

@@ -22,8 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from boss_app import (  # noqa: E402
-    APP_NAME, Device, adb_path, check_address, install_args, install_problem, newest_apk, open_args, parse_devices,
-    parse_mdns,
+    APP_NAME, Device, adb_path, check_address, connected_by_wifi, install_args, install_problem, newest_apk, open_args,
+    parse_devices, parse_mdns,
 )
 
 WAIT_SECONDS = 90
@@ -131,7 +131,10 @@ def main() -> None:
         fail("adb is not found. It comes with the Android SDK (platform-tools).")
     adb = Adb(found)
     adb.run("start-server", timeout=60)
-    serial = connect_wireless(adb) if options.wireless else options.serial
+    serial = options.serial
+    if options.wireless and serial is None:
+        already = connected_by_wifi(adb.devices())  # paired before and still connected: nothing to type
+        serial = already.serial if already else connect_wireless(adb)
     phone = wait_for_phone(adb, serial, options.wireless)
     say(f"Installing {apk.name} on {phone.model or phone.serial}…")
     problem = install_problem(adb.run(*install_args(phone.serial, apk), timeout=300))

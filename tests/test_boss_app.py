@@ -38,6 +38,15 @@ emulator-5554          offline transport_id:3
     assert boss_app.parse_devices("* daemon started successfully\nList of devices attached\n\n") == []
 
 
+def test_a_phone_already_connected_by_wifi_is_used_as_it_is():
+    phone = boss_app.Device("adb-R5CT20M82MW-LdJyFX._adb-tls-connect._tcp", "device", "SM S908E")
+    cable = boss_app.Device("R5CT20M82MW", "device", "SM S908E")
+    assert boss_app.connected_by_wifi([phone, cable]) == phone
+    assert boss_app.connected_by_wifi([cable]) is None  # a cable: not Wi-Fi
+    assert boss_app.connected_by_wifi([phone, boss_app.Device("192.168.1.40:5555", "device", "")]) is None  # which one?
+    assert boss_app.connected_by_wifi([boss_app.Device("192.168.1.40:5555", "unauthorized", "")]) is None
+
+
 def test_the_wireless_address_is_the_paired_phones():
     text = """List of discovered mdns services
 adb-R5CT123ABC-xYz12\t_adb-tls-pairing._tcp\t192.168.1.23:37145
