@@ -801,6 +801,16 @@ Added 17 Nov 2026 (the plan, the phone tests and the risks are in `PHONE_SIGNIN_
 - **Admin → Boss's phones** says for each phone: **Boss OK app** or **Web page**.
 - **The phone page stops at once when the last phone is removed** (it starts again for Add a phone or Check).
 
+**The Boss OK app itself** (B2 and B3, 18 Nov 2026; `android/`, `PHONE_APP_PLAN.md`):
+- **Setting up:** the boss's name for the phone, then **Scan the QR code** (the camera, once). The app makes its key in the phone's secure chip (StrongBox when the phone has one), usable only after the fingerprint or the phone's PIN; a new fingerprint on the phone voids it (the phone is set up again). It finds the laptop at the QR code's addresses, else anywhere on the Wi-Fi, and only a laptop whose key has the QR code's pin counts.
+- **Home:** the request the PC is waiting for: what is asked, on which PC, the time left, and big buttons **Approve** (the fingerprint or the phone's PIN), **Use password** and **Refuse**; else "Nothing to approve now". It asks the laptop every 1.5 seconds while it is open. A line says whether the laptop answers.
+- **Recent OKs** (the newest 20), **Change the boss password** (with the app's own rules, from the laptop), **About this phone** (its version, the phone, Android, fingerprint and screen lock, the secure chip, the laptop, and the key that signed the app), and **Set this phone up again**.
+- **The laptop moved** (a new router, a power cut): the app looks for it on the Wi-Fi (its own /24, nearest addresses first) and checks it by the pin; then it remembers the new address. A fixed address on the router is nice to have, not required.
+- **The traffic stays on the Wi-Fi** even when the Wi-Fi has no internet and mobile data is on.
+- **Removed on the PC:** the app says so and goes back to setting up.
+- **The buzz** (B3): the switch **Buzz when the PC asks**, off to start. While it is on, a background service with a quiet notification waits on the laptop (`/app/wait`: the laptop answers the moment the PC asks, or after 25 seconds), and the phone buzzes with what is asked; a tap opens it. It asks for notifications and to run in the background, starts again after a restart or an update, and away from the shop tries less and less often (every 5 minutes at most, looking over the Wi-Fi at most once an hour).
+- Built and tested on the Mac (Kotlin tests, and the virtual phone against the PC side on a copy of the sample data); installed with adb (`scripts/install_boss_app.py`), for the phone's own user only.
+
 **Change log → Boss's OKs only** (18 Nov 2026): a switch above the change log that shows only the boss's OKs: every request's end (approved, refused, no answer, cancelled, a failed fingerprint check), newest first.
 
 **Backups and restore:** everything is in the database (section 5), so every backup carries it. A restore keeps this computer's phones if it has any, so a phone removed since the backup stays removed. A laptop with none (a new laptop) takes the backup's phones, certificate and settings, so the phones keep working.
@@ -898,3 +908,4 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 27. Changed (18 Nov 2026): "Use your phone" has no QR code and says **Stop asking** instead of Cancel; the Boss screen shows the request waiting for the boss's OK, with the time left (6.12, 6.3).
 28. Decided (18 Nov 2026): the boss approves in our own Android app, set up by scanning Admin's QR code once: no certificate in the phone's settings, no shop name on the router; it finds the laptop on the Wi-Fi if its address changes, keeps a list of recent requests, and can buzz (a switch, off to start). Built in stages B0–B5, stopping after each; the web page stays until the app passes the shop test (`PHONE_APP_PLAN.md`, 6.12, 8).
 29. New (18 Nov 2026, B1): the laptop's side of the Boss OK app (6.12): the same Add a phone QR for the app or the web page, the phones list says which, the change log's "Boss's OKs only", and the phone page stops when the last phone is removed.
+30. New (18 Nov 2026, B2 and B3): the Boss OK app itself, and its buzz (a switch, off to start) (6.12). The web page stays until the app passes the shop test (B5 removes it, only on the owner's word).

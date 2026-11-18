@@ -873,12 +873,24 @@ phone_signin_test` on Windows. The steps are in the plan.
 
 ### The boss's phone app, "Boss OK" (being built)
 
-The boss will approve in our own Android app instead of the web page: no certificate
-in the phone's settings, no shop name on the router (**PHONE_APP_PLAN.md**, stages
-B0–B5). Until it passes the shop test, the web page above stays. Stage B0 is a test app
-that only shows it installs, updates and opens. It needs Android 11 or newer. The
-laptop's side is ready (B1): Add a phone's QR code, the app's requests on the phone
-page (the plan lists them), and the app's recent OKs.
+The boss approves in our own Android app instead of the web page: no certificate in
+the phone's settings, no shop name on the router (**PHONE_APP_PLAN.md**, stages
+B0–B5). Until it passes the shop test, the web page above stays. It needs Android 11
+or newer, a screen lock and a fingerprint.
+
+- **Setting a phone up:** Admin → Boss's phones → **Add a phone**; on the phone, Boss OK
+  → **Scan the QR code** → the fingerprint. Nothing else on the phone or the router.
+- **Using it:** when the PC asks, Boss OK shows what is asked and the time left, with
+  **Approve** (fingerprint or the phone's PIN), **Use password** and **Refuse**. Also
+  **Recent OKs**, **Change the boss password** and **About this phone**.
+- **The laptop's address changed?** Boss OK finds it on the Wi-Fi by itself, and
+  checks it is the same laptop.
+- **The buzz:** the switch **Buzz when the PC asks** (off to start). On, the phone
+  buzzes when the PC asks, even with the screen off, on the shop Wi-Fi; it keeps a
+  quiet notification and uses a little battery. It needs the battery setting
+  "Unrestricted" (WINDOWS_CHECKLIST.md, part 7, has each phone's menus).
+- At the shop: **WINDOWS_CHECKLIST.md, part 7** (installing from the laptop, Auto
+  Blocker, one Boss OK icon only, the battery settings, the shop test).
 
 **Building it (Mac).** The code is in `android/` (Kotlin). It needs the Android SDK in
 `~/Library/Android/sdk` and Java 17 (`brew install openjdk@17`); no Android Studio.

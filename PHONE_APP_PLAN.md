@@ -1,5 +1,83 @@
 # The boss's phone app: plan
 
+## Thant's home test (morning of 18 Nov 2026): B2 and B3 on the Samsung
+
+Built and tested overnight on the virtual phone; this is its first time on a real one.
+About 20 minutes, then the battery overnight. Your Samsung has Boss OK 0.0.2 (B0); this
+updates it to **0.1.0** and keeps nothing else.
+
+**A. Install 0.1.0 (by Wi-Fi; your phone is still paired with the Mac)**
+1. Phone: Settings → Security and privacy → **Auto Blocker → Off**.
+2. Phone: Settings → Developer options → **Wireless debugging → On** (same Wi-Fi as the Mac).
+3. Mac, Terminal: `cd ~/Projects/shwe-tha-min && venv/bin/python scripts/install_boss_app.py --wireless`
+   → press **Enter** (paired before). If it asks for an address instead: on the phone tap
+   the words Wireless debugging → **Pair device with pairing code**, and type what it shows.
+   (Or the cable: USB debugging on, plug in, and the same command without `--wireless`.)
+4. Boss OK opens on **Set up this phone**. Phone: Wireless debugging **Off**, Auto Blocker **On**.
+
+**B. Set it up (the Mac's sample app)**
+5. Mac: open the app (`venv/bin/python -m pawnshop.app --sample`) → **Admin** → **Type the
+   password here instead** → `1234` → **Boss's phones** → **Add a phone** → **Type the
+   password here instead** → `1234`. A QR code shows.
+6. Phone, Boss OK: name it (e.g. "Boss's Samsung app") → **Scan the QR code** → allow the
+   camera → point at the Mac's screen → fingerprint. It says **"Added: …"**. The Mac's list
+   shows it as **Boss OK app**. *(Reading a real QR code with the camera is the one thing
+   the virtual phone could not try.)*
+
+**C. Try it**
+7. Mac: **Lock** → open **History**. Within ~2 seconds Boss OK shows "The PC asks for your
+   OK · Open History" → **Approve** → fingerprint → History opens on the Mac.
+8. Do the same with **Use password** (`1234`), with **Refuse**, with one left to run out
+   (60 seconds), and with **Stop asking** on the Mac.
+9. Boss OK → **Recent OKs**: all of them. Mac: Admin → Change log → **Boss's OKs only**: the same.
+10. Boss OK → **Change the boss password**: `1234` → `5678` twice; then back to `1234`.
+11. Boss OK → **About this phone**: "Signed by" starts **70:36:E4:5C**, Secure chip **Yes (StrongBox)**.
+
+**D. The buzz**
+12. Boss OK → **Buzz when the PC asks → On** → allow notifications → "Let app always run in
+    background?" → **Allow**. It says "Battery: allowed to run in the background".
+13. Samsung: Settings → Apps → Boss OK → Battery → **Unrestricted**; Settings → Battery →
+    Background usage limits → **Never sleeping apps** → + → Boss OK.
+14. Press Home, turn the screen off, wait 2 minutes. Mac: Lock → open History. The phone
+    **buzzes** ("The PC asks for your OK · Open History"); unlock, tap it → Approve.
+
+**E. The overnight battery check**
+15. Evening: note the battery % and the time. Leave the buzz **on**, the phone on your home
+    Wi-Fi, and the Mac's app **closed** (like the shop at night: it tries quietly, at most
+    every 5 minutes).
+16. Morning: Settings → Battery → **View details** (battery usage since the last full
+    charge): Boss OK's % and the phone's total. If Boss OK is more than about 3% for the
+    night, tell me; then decide whether the buzz stays on.
+
+Send me photos of anything odd, and the two battery numbers.
+
+## Decisions for Thant (made overnight, 18 Nov 2026: the safer choice each time)
+
+1. **B2 and B3 are one commit** (`e8787f4`): the buzz lives in the same files as the app.
+2. **The QR code on the virtual phone** came from a test build (debuggable) that takes the
+   QR code's text from the test, as the virtual phone has no camera to point at the Mac.
+   The real app (signed with the Boss OK key) ignores it. The camera itself opened on the
+   virtual phone; reading a real QR code is first tried on your Samsung (step 6).
+3. **A new fingerprint on the phone voids the app's key** (Android's setting): then that
+   phone is set up again. Safer than letting a new finger approve.
+4. **Android 16 (API 36) as the target**, not 17: no extra "local network" question on the
+   phone. When we move to 17, the app must ask for it.
+5. **The token stays in the app's private storage** (Android keeps other apps out; never in
+   a backup). It alone can't approve with the fingerprint (that needs the key in the chip);
+   with it, the password still has to be typed.
+6. **The buzz away from the shop** tries at most every 5 minutes and looks over the Wi-Fi at
+   most once an hour (battery). At the shop it is told at once.
+7. **The buzz is a normal high-priority notification** (Android's own sound and a vibration),
+   not a full-screen alarm.
+8. **The app is 14 MB** (mostly the camera library). Not shrunk: shrinking can break camera
+   code, and 14 MB installs fine from the laptop.
+9. **When I remake the zip** (when you say you're going to the shop): it will bring
+   `dist/boss-ok-<version>.apk` and adb for Windows (Google's platform-tools) in
+   `tools/platform-tools/`, so the shop laptop needs no download.
+10. **Not done, as you said:** nothing installed on your Samsung tonight; no B5.
+
+## The plan
+
 Decided 18 Nov 2026. The boss approves on **our own Android app** ("Boss OK"), not on a
 web page: he opens the app, sees the waiting request, and approves with his fingerprint
 (or the password), or refuses. Setting a phone up happens inside the app: open it, scan
@@ -61,14 +139,14 @@ the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2)
   the password, the recent requests. Tests with a pretend app (as the pretend phone
   now). Admin's QR for the app; the change log's "Boss's OKs only" filter; the page
   stops when the last phone is removed.
-- **B2 — the app.** Scan the QR, the camera and local-network permissions, the
+- **B2 — the app (built and tested on the virtual phone, 18 Nov 2026).** Scan the QR, the camera and local-network permissions, the
   fingerprint key, the waiting request with Approve, Use password and Refuse, Change
   the boss password, the recent requests, and finding the laptop on the Wi-Fi when its
   address changed (checked by fingerprint). Then the owner's home test.
-- **B3 — the buzz (a switch, off to start).** A background service holds a connection to
+- **B3 — the buzz (a switch, off to start; built and tested on the virtual phone, 18 Nov 2026).** A background service holds a connection to
   the laptop over the Wi-Fi; a request buzzes with a notification. Battery steps for
   Samsung, Xiaomi and Pixel. Then an overnight battery test at home.
-- **B4 — the docs and the shop.** Spec, README, WINDOWS_CHECKLIST (adb in the zip,
+- **B4 — the docs (done 18 Nov 2026) and the shop.** Spec, README, WINDOWS_CHECKLIST part 7 (adb in the zip,
   installing from the laptop by Wireless debugging), then the shop test. The checklist
   must say (learned on the owner's Samsung in B0): turn **Auto Blocker** off while
   installing (Settings → Security and privacy → Auto Blocker) and on again after; the

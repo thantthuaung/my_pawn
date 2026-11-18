@@ -302,6 +302,105 @@ Menus differ between makes and Android versions. If a menu below isn't there,
   remove the phone and add it again.
 - **No phone at hand:** **Type the password here instead** always works.
 
+## 7. The Boss OK app on the boss's phones (instead of the web page)
+
+The boss approves in our own app, **Boss OK**: no certificate on the phone, no name on
+the router (`PHONE_APP_PLAN.md`). Part 6's web page stays as a fallback until this has
+passed at the shop. Each phone needs **Android 11 or newer**, a screen lock and a
+fingerprint. The zip brings `dist\boss-ok-<version>.apk` and adb for Windows in
+`tools\platform-tools\`.
+
+### Router and laptop
+
+- [ ] As in part 6: the same **main Wi-Fi** (no guest network), **client isolation
+  off**, the laptop's network **Private**, **Sleep: Never**, and the firewall rule for
+  port 8443. A fixed address for the laptop is **nice to have, not required**: Boss
+  OK finds the laptop on the Wi-Fi by itself and checks it is the same laptop.
+- [ ] The pawn shop app open on the laptop.
+
+### Each phone: install Boss OK (once, about 5 minutes)
+
+- [ ] **Auto Blocker off** (Samsung): Settings → Security and privacy → **Auto
+  Blocker** → Off. It blocks installing from the laptop. (Xiaomi and Pixel have none.)
+- [ ] **Developer options on:**
+  - Samsung: Settings → About phone → Software information → tap **Build number**
+    7 times → the phone's PIN.
+  - Xiaomi: Settings → About phone → tap **OS version** (HyperOS/MIUI) 7 times. Then
+    Settings → Additional settings → Developer options → **Install via USB: On**
+    (it asks for the Mi account).
+  - Pixel: Settings → About phone → tap **Build number** 7 times.
+  - Any phone: search Settings for "Build number".
+- [ ] **Install, by Wi-Fi** (the phone on the shop Wi-Fi): Developer options →
+  **Wireless debugging** → On → Allow → tap the words **Wireless debugging** → **Pair
+  device with pairing code**. On the laptop, in the project folder (as in step 3):
+  `venv\Scripts\python scripts\install_boss_app.py --wireless`, then type the
+  "IP address & Port" and the 6-digit code the phone shows.
+- [ ] **Or by USB cable:** Developer options → **USB debugging** → On. Plug the phone
+  into the laptop, then `venv\Scripts\python scripts\install_boss_app.py`. On the
+  phone: "Allow USB debugging?" → tick **Always allow from this computer** → Allow.
+- [ ] If Google Play Protect asks: **Don't send** / **Install anyway**.
+- [ ] **One Boss OK only:** open the phone's app list (swipe up) and search "Boss OK":
+  exactly one icon. Not in Samsung's **Dual Messenger / Dual Apps**, not in **Secure
+  Folder** (the script installs only for the phone's own user; a second copy would be
+  an empty Boss OK).
+- [ ] Afterwards: Developer options → **Wireless debugging Off** and **USB debugging
+  Off** (Developer options may be switched off too; Boss OK stays). **Auto Blocker
+  back On.**
+
+### Each phone: set Boss OK up
+
+- [ ] On the laptop: Admin → Boss's phones → **Add a phone** (the first phone: the boss
+  password once; after that the boss's OK, or **Type the password here instead**).
+- [ ] On the phone: open **Boss OK**, check its name, **Scan the QR code**, allow the
+  camera once, point it at the laptop's QR code, then the fingerprint. It says
+  **"Added: …"**; the laptop's list shows the phone as **Boss OK app**.
+
+### The buzz (optional: Boss OK's switch, off to start)
+
+- [ ] In Boss OK: **Buzz when the PC asks** → On → allow notifications → "Let app
+  always run in background?" → **Allow**. Boss OK then says "Battery: allowed to run
+  in the background".
+- [ ] The phone's own battery settings, or it may stop the buzz:
+  - Samsung: Settings → Apps → Boss OK → Battery → **Unrestricted**. And Settings →
+    Battery → Background usage limits → **Never sleeping apps** → + → Boss OK (and
+    make sure it is not under Sleeping or Deep sleeping apps).
+  - Xiaomi: Settings → Apps → Manage apps → Boss OK → **Autostart: On** and Battery
+    saver → **No restrictions**. In Recents, pull Boss OK down to lock it.
+  - Pixel: Settings → Apps → Boss OK → App battery usage → **Unrestricted**.
+  - Any phone: search Settings for "Unrestricted" or "battery optimisation".
+- [ ] A quiet notification "Boss OK is listening for the shop's PC" stays while it is
+  on: that is how Android lets it run.
+
+### The shop test
+
+- [ ] Press **Lock**, open **Admin**: within a few seconds Boss OK shows "The PC asks
+  for your OK · Open Admin" → **Approve** → fingerprint: Admin opens. The Boss
+  screen's banner goes.
+- [ ] **Use password**, **Refuse**, one left to run out (60 seconds), and **Stop
+  asking** on the PC: each is right in Boss OK and on the PC.
+- [ ] With **mobile data on** (the shop Wi-Fi has no internet): still works.
+- [ ] **Recent OKs** in Boss OK, and Admin → Change log → **Boss's OKs only**: the same.
+- [ ] **The laptop's address changes:** restart the router (or give the laptop another
+  address): Boss OK says "Looking for the shop's laptop…", then "Connected" by itself.
+- [ ] **The buzz** (if on): the phone's screen off for 10 minutes; then Lock and open
+  Admin on the PC: the phone buzzes; tap it → Approve.
+- [ ] **Remove** a phone in Admin (with another phone still added): Boss OK on it says
+  "This phone was removed on the PC".
+- [ ] Admin → Backup → **Back up now**.
+
+### If Boss OK doesn't work
+
+- **"The shop's laptop does not answer":** the same Wi-Fi? The app open on the laptop?
+  The laptop awake? Firewall (Private)? Client isolation off?
+- **The install says "signed with another key":** uninstall Boss OK on the phone,
+  install again, and add the phone again in Admin.
+- **"This phone's key no longer works":** a new fingerprint was added on the phone.
+  Boss OK → About this phone → **Set this phone up again**; remove the old entry in
+  Admin; add the phone again.
+- **No buzz:** the battery settings above; Settings → Apps → Boss OK → Notifications
+  on; and the buzz only works on the shop Wi-Fi.
+- **No phone at hand:** **Type the password here instead** always works on the PC.
+
 ## If something goes wrong
 
 - `'py' is not recognized`: run the Python installer again → **Modify**, and
