@@ -604,6 +604,25 @@ def _v14_boss_ok_app_only(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM settings WHERE key IN ('phone_ca', 'phone_ca_key', 'phone_laptop')")
 
 
+def _v15_items_to_fetch(conn: sqlite3.Connection) -> None:
+    # 19 Nov 2026 (spec 6.12): Boss OK's Items to fetch. A row for each redeemed item the
+    # boss fetches, added with the redeem (while a phone is added); done by a phone, or not.
+    conn.execute(
+        """
+        CREATE TABLE fetch_items (
+            id             INTEGER PRIMARY KEY,
+            transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions (id),
+            business_date  TEXT    NOT NULL,
+            came_out_at    TEXT    NOT NULL,
+            done_at        TEXT,
+            done_by        TEXT
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_fetch_items_day ON fetch_items (business_date)")
+    conn.execute("CREATE INDEX idx_fetch_items_not_done ON fetch_items (done_at) WHERE done_at IS NULL")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -621,6 +640,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v12_add_money,
     _v13_cancelled_receipt_numbers,
     _v14_boss_ok_app_only,
+    _v15_items_to_fetch,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

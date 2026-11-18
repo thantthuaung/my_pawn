@@ -46,7 +46,7 @@ def add_loan(repo, pawn_date, amount, code="B-14", name="U Aung Kyaw"):
 
 
 def test_new_database_has_schema_and_default_settings(repo):
-    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 14
+    assert db.schema_version(repo.conn) == db.SCHEMA_VERSION == 15
     settings = repo.rate_settings()
     assert (settings.rate_low, settings.rate_high, settings.threshold) == (D("3"), D("2.5"), 2_000_000)
     assert repo.partial_resets_forfeit()

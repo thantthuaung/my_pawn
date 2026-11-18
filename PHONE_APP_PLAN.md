@@ -190,6 +190,24 @@ refused, and a cookie never works.
 - Refusals: `{error, not_a_phone, wait?}` with 403 (not an added phone, or a web
   page) or 400.
 
+**API 2 (Boss OK 0.2.0, 19 Nov 2026): Items to fetch and Look up.** `/app/hello` says
+`"api": 2`. Every answer's words, dates and amounts are as the PC shows them.
+
+- `GET /app/items` → `{today, latest, items: [{id, code, type, done, earlier, day}]}`:
+  today's items and earlier ones not done yet (those first, `earlier: true`), newest
+  first in each. Only the item number and its type: no name, no amount.
+- `GET /app/items/<id>` → `{id, code, type, description, name, address, paid, loan,
+  interest, came_out, done, done_by, done_at}`.
+- `POST /app/items/done` `{id, done}` → the item as above. Logged in the change log
+  (`what = fetch`); the same again changes nothing.
+- `GET /app/lookup?code=W-21` (or `21`: this year's letter) → `{found: false, code}` or
+  `{found: true, code, type, name, address, description, pawn_date, original, amount,
+  rate, status, active, notes: […], forfeit, closed, total?, interest?, months?}`
+  (`total`: today's total to redeem, an active loan only). Nothing is saved.
+- `GET /app/wait?seen=<id>&items=<latest>`: also answers at once when an item newer than
+  `items` comes; the answer adds `items: {latest, new: [{id, code, type}]}` (without
+  `items=`, it gives `latest` to start from, and waits for requests only).
+
 ## The signing key
 
 Android only installs an update signed by the same key as the app already on the phone.

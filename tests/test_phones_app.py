@@ -203,7 +203,7 @@ def test_the_upgrade_removes_web_page_phones_with_a_copy_first_and_a_row_each(tm
         before = sqlite3.connect(copy)
         assert len(json.loads(before.execute("SELECT value FROM settings WHERE key = 'phones'").fetchone()[0])) == 3
         before.close()
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 14
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 15
         [kept] = json.loads(repo.phone_value("phones"))
         assert kept == {"id": "b2", "name": "Boss's Samsung", "added": "2026-11-18 09:00:00",
                         "token_hash": hashlib.sha256(b"the app's token").hexdigest(), "app_key": app.public,
@@ -323,7 +323,7 @@ def test_the_phone_link_runs_once_a_phone_is_added_and_stops_with_the_app(shop):
     service.start_if_phones()
     assert service.running
     port = service.server.port
-    assert app.call("GET", "/app/hello") == (200, {"app": "pawnshop", "api": 1, "computer": service.signin.computer})
+    assert app.call("GET", "/app/hello") == (200, {"app": "pawnshop", "api": 2, "computer": service.signin.computer})
     service.signin.ask("Open Admin")
     service.close()
     assert ("cancelled", {"action": "Open Admin"}) in phone_rows(shop.repo)  # nothing left waiting

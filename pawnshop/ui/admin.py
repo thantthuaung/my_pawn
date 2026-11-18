@@ -35,6 +35,7 @@ from pawnshop.phone.signin import SigninError, Waiting
 from pawnshop.repo import (
     ADD_MONEY_CANCELLED,
     APP_SIZE_FIT,
+    FETCH_LOG,
     LATE_ENTRY,
     PAST_FORFEIT_PAYMENT,
     PHONE_LOG,
@@ -181,6 +182,8 @@ def log_cells(entry: AuditEntry) -> list[Text]:
         change = s.add_cancel_text(entry.old_value, entry.new_value)
     elif entry.what == PHONE_LOG:
         change = s.phone_log_text(entry.old_value, entry.new_value)
+    elif entry.what == FETCH_LOG:
+        change = s.fetch_log_text(entry.old_value, entry.new_value)
     else:
         change = f"{log_value(entry.what, entry.old_value)} → {log_value(entry.what, entry.new_value)}"
     what = s.PHONE_LOG_WHAT.get(entry.old_value, entry.what) if entry.what == PHONE_LOG else entry.what

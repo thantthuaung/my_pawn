@@ -39,6 +39,7 @@ WAIT_SECONDS = 60
 DEFAULT_PORT = 8443
 HISTORY = 20  # the recent boss's OKs the app shows
 WAIT_LONGEST = 25  # seconds the app's buzz waits on the laptop for a request (then it asks again)
+ITEM_CHECK_SECONDS = 0.5  # while it waits, how often it looks for a new item to fetch (spec 6.12)
 
 
 class SigninError(Exception):
@@ -73,6 +74,13 @@ class Storage(Protocol):
     def set_password(self, password: str, by: str = "") -> None: ...  # `by`: the phone it was changed on
     def log(self, event: str, details: dict) -> None: ...
     def recent(self, limit: int) -> list[dict]: ...  # the boss's OKs, newest first: at, status, action, phone, how
+    # Boss OK's Items to fetch and Look up (spec 6.12), as the phone shows them.
+    def fetch_list(self) -> dict: ...
+    def fetch_detail(self, item_id: int) -> dict | None: ...
+    def set_fetch_done(self, item_id: int, done: bool, phone: str) -> dict | None: ...
+    def latest_fetch(self) -> int: ...
+    def fetch_after(self, item_id: int) -> list[dict]: ...
+    def lookup(self, typed: str) -> dict: ...
 
 
 def b64u(data: bytes) -> str:
@@ -413,18 +421,53 @@ class Signin:
                                   "challenge": b64u(request.challenge)})
             return shown
 
-    def wait_for_request(self, token: str | None, seen: str = "", timeout: float = WAIT_LONGEST) -> list[dict]:
+    def wait_for_request(self, token: str | None, seen: str = "", timeout: float = WAIT_LONGEST,
+                         items_after: int | None = None) -> tuple[list[dict], int]:
         """The app's buzz (B3): the requests waiting, as soon as there is one it has not
-        seen yet, or after `timeout` seconds (at most WAIT_LONGEST) the list as it is then."""
+        seen yet, or a new item to fetch (after `items_after`, if given), or after
+        `timeout` seconds (at most WAIT_LONGEST); with the newest item's id."""
         self.phone_for(token)
         deadline = time.monotonic() + max(0.0, min(timeout, WAIT_LONGEST))
         with self.changed:
             while True:
                 shown = self.waiting(token)
+                latest = self.storage.latest_fetch()
                 left = deadline - time.monotonic()
-                if any(request["id"] != seen for request in shown) or left <= 0:
-                    return shown
-                self.changed.wait(left)
+                new_item = items_after is not None and latest > items_after
+                if any(request["id"] != seen for request in shown) or new_item or left <= 0:
+                    return shown, latest
+                self.changed.wait(min(left, ITEM_CHECK_SECONDS))
+
+    # ------------------------------------------------------------ Items to fetch, Look up (spec 6.12)
+
+    def items(self, token: str | None) -> dict:
+        self.phone_for(token)
+        return self.storage.fetch_list()
+
+    def items_after(self, token: str | None, item_id: int) -> list[dict]:
+        self.phone_for(token)
+        return self.storage.fetch_after(item_id)
+
+    def item(self, token: str | None, item_id: int) -> dict:
+        self.phone_for(token)
+        found = self.storage.fetch_detail(item_id)
+        if found is None:
+            raise SigninError("This item is not in the list")
+        return found
+
+    def item_done(self, token: str | None, item_id: int, done: bool) -> dict:
+        """Done (or undone, after a mistake) on this phone: every phone sees it, and the
+        change log has it."""
+        phone = self.phone_for(token)
+        found = self.storage.set_fetch_done(item_id, bool(done), phone.name)
+        if found is None:
+            raise SigninError("This item is not in the list")
+        return found
+
+    def lookup(self, token: str | None, typed: str) -> dict:
+        """A loan by its item number, read-only."""
+        self.phone_for(token)
+        return self.storage.lookup(typed)
 
     def history(self, token: str | None, limit: int = HISTORY) -> list[dict]:
         """What an added phone sees of the boss's recent OKs, newest first."""

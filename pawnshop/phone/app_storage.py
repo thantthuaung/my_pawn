@@ -11,14 +11,16 @@ time (each waits up to 10 seconds for the other).
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from pawnshop import security
-from pawnshop.repo import PHONE_PEMS, PHONE_SETTINGS, PHONES, Repo
+from pawnshop import calc, security
+from pawnshop.repo import PHONE_PEMS, PHONE_SETTINGS, PHONES, FetchItem, Loan, NotFound, Repo, Status
+from pawnshop.ui import strings as s
 
 # Signin's events as the change log names them; None: not a row of its own (the request
 # itself is logged once it ends; a new password is logged as the password change).
@@ -115,6 +117,123 @@ class RepoStorage:
             found.append({"at": entry.at, "status": entry.old_value, "action": details.get("action", ""),
                           "phone": details.get("phone", ""), "how": details.get("how", "")})
         return found
+
+    # ------------------------------------------------------------ Items to fetch and Look up (spec 6.12)
+
+    def _today(self):
+        return self.repo.now().date()
+
+    @staticmethod
+    def _line(item: FetchItem) -> dict:
+        return {"id": item.id, "code": item.item_code, "type": s.ITEM_TYPE_NAMES[item.item_type]}
+
+    def fetch_list(self) -> dict:
+        """What the phone's Items page shows: today's, and earlier ones not done yet first."""
+        today = self._today()
+        with self.lock:
+            items, latest = self.repo.fetch_items(today), self.repo.latest_fetch_id()
+        return {
+            "today": s.today_header(today),
+            "latest": latest,
+            "items": [
+                {**self._line(item), "done": item.done, "earlier": item.business_date < today,
+                 "day": calc.format_date(item.business_date)}
+                for item in items
+            ],
+        }
+
+    def fetch_detail(self, item_id: int) -> dict | None:
+        with self.lock:
+            try:
+                item = self.repo.fetch_item(item_id)
+            except NotFound:
+                return None
+        return {
+            **self._line(item),
+            "description": item.description,
+            "name": item.customer_name,
+            "address": item.address,
+            "paid": calc.format_ks(item.total_paid),
+            "loan": calc.format_ks(item.principal_paid),
+            "interest": calc.format_ks(item.interest),
+            "came_out": s.log_time(item.came_out_at),
+            "done": item.done,
+            "done_by": item.done_by or "",
+            "done_at": s.log_time(item.done_at) if item.done_at else "",
+        }
+
+    def set_fetch_done(self, item_id: int, done: bool, phone: str) -> dict | None:
+        with self.lock:
+            try:
+                self.repo.set_fetch_done(item_id, done, phone)
+            except NotFound:
+                return None
+        return self.fetch_detail(item_id)
+
+    def latest_fetch(self) -> int:
+        with self.lock:
+            return self.repo.latest_fetch_id()
+
+    def fetch_after(self, item_id: int) -> list[dict]:
+        with self.lock:
+            return [self._line(item) for item in self.repo.fetch_items_after(item_id)][-5:]
+
+    def lookup(self, typed: str) -> dict:
+        """A loan by its item number (21 alone: this year's letter), as the Counter shows
+        it, with today's total to redeem. Nothing is saved."""
+        today = self._today()
+        with self.lock:
+            code = self._wanted_code(typed, today.year)
+            loan = self.repo.loan_by_item_code(typed) or self.repo.loan_by_item_code(code)
+            if loan is None:
+                return {"found": False, "code": code}
+            with_boss = bool(self.repo.open_jobs_for_loan(loan.id))
+            quote = self.repo.quote_redeem(loan, today) if loan.status is Status.ACTIVE else None
+        return {"found": True, **self._loan_facts(loan, with_boss, quote, today)}
+
+    def _wanted_code(self, typed: str, year: int) -> str:
+        """W-21, w21 or w 21 → W-21; 21 → this year's letter and 21."""
+        raw = re.sub(r"\s+", "", typed).upper()
+        if raw.isdigit():
+            letter = self.repo.year_letter(year)
+            return f"{letter}-{int(raw)}" if letter else raw
+        match = re.fullmatch(r"([A-Z]+)-?(\d+)", raw)
+        return f"{match.group(1)}-{int(match.group(2))}" if match else raw
+
+    @staticmethod
+    def _loan_facts(loan: Loan, with_boss: bool, quote, today) -> dict:
+        notes = []
+        if with_boss:
+            notes.append(s.CHIP_WITH_BOSS)
+        if loan.count_number is not None:
+            notes.append(s.CHIP_WAITING_COUNT.format(n=loan.count_number))
+        if loan.reported_lost:
+            notes.append(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number))
+        if loan.redeemed_without_receipt:
+            notes.append(s.CHIP_DONE_NO_RECEIPT)
+        if loan.status is Status.ACTIVE and calc.can_forfeit(loan.forfeit_from_date, today):
+            notes.append(s.PAST_YEAR_NEXT)
+        rate = calc.format_rate(loan.current_rate)
+        facts = {
+            "code": loan.item_code,
+            "type": s.ITEM_TYPE_NAMES[loan.item_type],
+            "name": loan.customer_name,
+            "address": loan.address,
+            "description": loan.description,
+            "pawn_date": calc.format_date(loan.pawn_date),
+            "original": calc.format_ks(loan.original_amount),
+            "amount": calc.format_ks(loan.current_amount),
+            "rate": s.CHIP_SPECIAL.format(rate=rate) if loan.special_rate else rate,
+            "status": s.STATUS_NAMES[loan.status],
+            "active": loan.status is Status.ACTIVE,
+            "notes": notes,
+            "forfeit": calc.format_date(loan.forfeit_date),
+            "closed": calc.format_date(loan.done_date) if loan.done_date else "",
+        }
+        if quote is not None:
+            facts.update(total=calc.format_ks(quote.total), interest=calc.format_ks(quote.interest.collected),
+                         months=s.months_text(quote.owed.months))
+        return facts
 
     # ------------------------------------------------------------ the laptop's key and certificate (certs.ensure)
 

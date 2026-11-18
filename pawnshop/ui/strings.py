@@ -19,7 +19,8 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    PHONE_LOG, CaseStatus, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction, TxType,
+    FETCH_LOG, PHONE_LOG, CaseStatus, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
+    TxType,
 )
 
 # ------------------------------------------------------------ main window
@@ -1000,6 +1001,22 @@ def phone_log_text(event: str | None, details: str | None) -> str:
     }
     return texts.get(event, f"{event}: {details}")
 
+def fetch_log_text(event: str | None, details: str | None) -> str:
+    """Boss OK's Items to fetch in the change log: W-21 · Normal: done on Boss's Samsung"""
+    try:
+        d = json.loads(details or "{}")
+    except ValueError:
+        d = {}
+    try:
+        kind = ITEM_TYPE_NAMES[ItemType(d.get("type", "normal"))]
+    except ValueError:
+        kind = d.get("type", "")
+    item = f"{d.get('code', '')} · {kind}"
+    if event == "done":
+        return f"{item}: done on {d.get('phone', '')}"
+    return f"{item}: not done after all (undone on {d.get('phone', '')})"
+
+
 BACKUP_TITLE = "Backup"
 BACKUP_HINT = "All the shop's records are in one file. Back up to a USB drive regularly."
 LAST_BACKUP = "Last backup (Back up now)"
@@ -1064,6 +1081,7 @@ LOG_WHAT = {
     "late_entry": "Late item",
     "past_forfeit_payment": "Payment past the 1-year date",
     "add_money_cancelled": "Add money cancelled",
+    FETCH_LOG: "Item to fetch",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -1168,6 +1186,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return f"{name}: {add_cancel_text(old, new)}"
     if what == PHONE_LOG:
         return f"{PHONE_LOG_WHAT.get(old, name)}: {phone_log_text(old, new)}"
+    if what == FETCH_LOG:
+        return f"{name}: {fetch_log_text(old, new)}"
     return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
 
 

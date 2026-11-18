@@ -22,7 +22,7 @@ from pathlib import Path
 from pawnshop.phone.certs import Certs
 from pawnshop.phone.signin import WAIT_LONGEST, NotAPhone, Signin, SigninError, Waiting
 
-APP_API = 1  # the Boss OK app's requests, as PHONE_APP_PLAN.md describes them
+APP_API = 2  # the Boss OK app's requests, as PHONE_APP_PLAN.md describes them (2: Items to fetch, Look up)
 NOT_HERE = b"Not here. Scan Admin's QR code in the Boss OK app."
 
 
@@ -86,12 +86,25 @@ def _handler(signin: Signin,
                 elif method == "GET" and path == "/app/requests":
                     phone = signin.phone_for(token)
                     self._json(200, {"phone": phone.name, "requests": signin.waiting(token)})
-                elif method == "GET" and path == "/app/wait":  # the buzz (B3): answered when a request comes
+                elif method == "GET" and path == "/app/wait":  # the buzz: answered when a request or an item comes
                     phone = signin.phone_for(token)
                     query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                     seen = query.get("seen", [""])[0]
                     timeout = float(query.get("timeout", [WAIT_LONGEST])[0])
-                    self._json(200, {"phone": phone.name, "requests": signin.wait_for_request(token, seen, timeout)})
+                    after = int(query["items"][0]) if query.get("items", [""])[0].strip() else None
+                    requests, latest = signin.wait_for_request(token, seen, timeout, after)
+                    new = signin.items_after(token, after) if after is not None and latest > after else []
+                    self._json(200, {"phone": phone.name, "requests": requests, "items": {"latest": latest, "new": new}})
+                elif method == "GET" and path == "/app/items":
+                    self._json(200, signin.items(token))
+                elif method == "GET" and path.startswith("/app/items/") and path[len("/app/items/"):].isdigit():
+                    self._json(200, signin.item(token, int(path[len("/app/items/"):])))
+                elif method == "POST" and path == "/app/items/done":
+                    body = self._body()
+                    self._json(200, signin.item_done(token, int(body["id"]), bool(body.get("done", True))))
+                elif method == "GET" and path == "/app/lookup":
+                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    self._json(200, signin.lookup(token, query.get("code", [""])[0]))
                 elif method == "GET" and path == "/app/history":
                     self._json(200, {"requests": signin.history(token)})
                 elif method == "POST" and path == "/app/add":

@@ -12,10 +12,12 @@ import time
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from helpers import LAPTOP_ADDRESS, PASSWORD, Pinned, SoftApp, add_app, app_call, b64u, unb64u
+from helpers import LAPTOP_ADDRESS, PASSWORD, TODAY, Pinned, SoftApp, add_app, app_call, b64u, unb64u, visible_texts
 from test_phones_app import phone_rows, phones_section
 
+from pawnshop import calc
 from pawnshop.phone.signin import HISTORY, REQUEST_SECONDS, SigninError, app_add_message, request_kind
+from pawnshop.repo import ItemType, NewLoan
 from pawnshop.ui import strings as s
 from pawnshop.ui.admin import log_cells
 from pawnshop.ui.widgets import Chip
@@ -228,7 +230,7 @@ def test_the_buzz_is_told_as_soon_as_the_pc_asks(shop):
     timer.join()
     assert [r["action"] for r in data["requests"]] == ["Open Admin"] and 0.3 < time.monotonic() - started < 3
     assert app.call("GET", "/app/wait?timeout=0.1", token=None)[0] == 403
-    assert signin.wait_for_request(app.token, timeout=999) == waiting(app)  # never longer than 25 s: here at once
+    assert signin.wait_for_request(app.token, timeout=999)[0] == waiting(app)  # never longer than 25 s: here at once
 
 
 # ============================================================== Admin
@@ -284,3 +286,189 @@ def test_the_phone_link_stops_when_the_last_phone_is_removed(shop):
     section.first_password.setText(PASSWORD)
     section.first_button.click()
     assert service.running and section.add_box.isVisible()
+
+
+# ============================================================== Items to fetch, Look up (Boss OK 0.2.0)
+
+
+def pawned(shop, day, amount, code, name="U Aung Kyaw", item_type=ItemType.NORMAL):
+    [loan] = shop.repo.add_loans([NewLoan(day, code, name, "No. 12, Bogyoke Road", amount, "Gold necklace, 1 kyattha",
+                                          item_type)])
+    return loan
+
+
+def redeem_at_counter(shop, loan):
+    """Redeem at the Counter, as staff do: the Counter then says "Fetch the item"."""
+    c = shop.find(loan)
+    c.mode_control.buttons["redeem"].click()
+    shop.collect()
+    assert s.FETCH_ITEM in visible_texts(c)
+    return c
+
+
+def items(app):
+    status, data = app.call("GET", "/app/items")
+    assert status == 200, data
+    return data
+
+
+def test_items_to_fetch_come_from_every_redeem_once_a_phone_is_added(shop):
+    from datetime import date
+
+    from test_lost_receipts import new_case
+
+    before = shop.add_loan(date(2026, 9, 10), 455_000, code="W-1", name="ဦးအောင်ကျော်")
+    redeem_at_counter(shop, before)
+    assert shop.repo.latest_fetch_id() == 0  # no phone yet: nothing is recorded, nothing changes
+    app = add_app(shop)
+    counter = shop.add_loan(date(2026, 9, 11), 300_000, code="W-2", name="ဒေါ်ခင်မာ")
+    redeem_at_counter(shop, counter)
+    renewed = shop.add_loan(date(2026, 9, 12), 400_000, code="W-3")
+    c = shop.find(renewed)
+    c.mode_control.buttons["renew"].click()
+    shop.collect()  # a renewal: nothing to fetch
+    counted = pawned(shop, date(2026, 9, 13), 1_500_000, "W-4", item_type=ItemType.SMALL_BOX)
+    c = shop.find(counted)
+    c.mode_control.buttons["redeem"].click()
+    c.send_button.click()
+    shop.settle()
+    assert [line["code"] for line in items(app)["items"]] == ["W-2"]  # sent to count: not yet
+    [card] = [card for card in c.count_strip.cards if card.counted_button is not None]
+    card.counted_button.click()
+    shop.settle()
+    lost = pawned(shop, date(2026, 9, 14), 455_000, "W-5", item_type=ItemType.PACKAGE)
+    case = shop.repo.open_lost_case(new_case(loan=lost.id), today=TODAY)
+    total = shop.repo.quote_redeem(shop.repo.get_loan(lost.id), TODAY).total
+    shop.repo.redeem_without_receipt(case.id, today=TODAY, expected_total=total, proof_checked=True)
+    data = items(app)
+    assert [(line["code"], line["type"], line["done"], line["earlier"]) for line in data["items"]] == [
+        ("W-5", "Package", False, False), ("W-4", "Small box", False, False), ("W-2", "Normal", False, False),
+    ]  # newest first, and only the item number and its type
+    assert data["latest"] == shop.repo.latest_fetch_id() == 3 and data["today"] == "Wed 21 Oct 2026"
+    assert set(data["items"][0]) == {"id", "code", "type", "done", "earlier", "day"}  # no name, no amount
+    assert app.call("GET", "/app/items", token=None)[0] == 403
+
+
+def test_an_item_shows_everything_and_done_shows_on_every_phone(shop):
+    from datetime import date
+
+    app, other = add_app(shop, "Boss's Samsung"), add_app(shop, "Boss's Redmi")
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="W-1", name="ဦးမြ")
+    redeem_at_counter(shop, loan)
+    [line] = items(app)["items"]
+    status, item = app.call("GET", f"/app/items/{line['id']}")
+    quote = shop.repo.quote_redeem(loan, TODAY)
+    assert status == 200 and item == {
+        "id": line["id"], "code": "W-1", "type": "Normal", "description": loan.description, "name": "ဦးမြ",
+        "address": loan.address, "paid": "482,500", "loan": "455,000", "interest": "27,500",
+        "came_out": "21 Oct 2026 · 10:00 AM", "done": False, "done_by": "", "done_at": "",
+    }
+    assert quote.total == 482_500
+    status, done = app.call("POST", "/app/items/done", {"id": line["id"], "done": True})
+    assert status == 200 and done["done"] and done["done_by"] == "Boss's Samsung"
+    assert items(other)["items"][0]["done"] is True  # the other phone sees it at once
+    app.call("POST", "/app/items/done", {"id": line["id"], "done": True})  # again: nothing more
+    status, undone = other.call("POST", "/app/items/done", {"id": line["id"], "done": False})
+    assert status == 200 and not undone["done"] and items(app)["items"][0]["done"] is False
+    rows = [e for e in shop.repo.audit_entries() if e.what == "fetch"]
+    assert [(e.old_value, e.loan_id) for e in rows] == [("not_done", loan.id), ("done", loan.id)]
+    assert [log_cells(e)[2].text for e in rows] == ["Item to fetch"] * 2
+    assert [log_cells(e)[3].text for e in rows] == [
+        "W-1 · Normal: not done after all (undone on Boss's Redmi)", "W-1 · Normal: done on Boss's Samsung",
+    ]
+    assert s.change_text("fetch", "done", rows[1].new_value) == "Item to fetch: W-1 · Normal: done on Boss's Samsung"
+    assert app.call("GET", "/app/items/999")[0] == 400
+    assert app.call("POST", "/app/items/done", {"id": line["id"]}, token=None)[0] == 403
+    assert not shop.repo.audit_entries(boss_oks_only=True)  # not a boss's OK
+
+
+def test_a_new_day_keeps_only_what_is_not_done(shop):
+    from datetime import date, timedelta
+
+    app = add_app(shop)
+    yesterday = TODAY - timedelta(days=1)
+    repo = shop.repo
+    for code, day in (("W-1", yesterday), ("W-2", yesterday), ("W-3", TODAY), ("W-4", TODAY)):
+        loan = shop.add_loan(date(2026, 9, 10), 300_000, code=code)
+        repo.redeem(loan.id, today=day, expected_total=repo.quote_redeem(loan, day).total)
+    data = items(app)
+    first = next(line for line in data["items"] if line["code"] == "W-1")
+    app.call("POST", "/app/items/done", {"id": first["id"], "done": True})
+    lines = items(app)["items"]
+    assert [(line["code"], line["earlier"], line["day"]) for line in lines] == [
+        ("W-2", True, "20 Oct 2026"),  # not done from before: at the top until it is done
+        ("W-4", False, "21 Oct 2026"), ("W-3", False, "21 Oct 2026"),
+    ]
+
+
+def test_the_buzz_is_told_as_soon_as_an_item_comes(shop):
+    from datetime import date
+
+    app = add_app(shop)
+    status, data = app.call("GET", "/app/wait?timeout=0")
+    assert data["items"] == {"latest": 0, "new": []}  # where the buzz starts: no buzz for old items
+    loan = pawned(shop, date(2026, 9, 10), 455_000, "W-1", item_type=ItemType.SMALL_BOX)
+    answer = {}
+    thread = threading.Thread(target=lambda: answer.update(
+        reply=app.call("GET", "/app/wait?items=0&timeout=5"), at=time.monotonic()))
+    started = time.monotonic()
+    thread.start()
+    time.sleep(0.3)
+    shop.repo.redeem(loan.id, today=TODAY, expected_total=shop.repo.quote_redeem(loan, TODAY).total)
+    thread.join(10)
+    status, data = answer["reply"]
+    assert status == 200 and answer["at"] - started < 2.5
+    assert data["items"]["latest"] == 1 and data["items"]["new"] == [{"id": 1, "code": "W-1", "type": "Small box"}]
+    started = time.monotonic()
+    status, data = app.call("GET", "/app/wait?items=1&timeout=0.6")  # nothing new: it waits its time
+    assert data["items"]["new"] == [] and time.monotonic() - started >= 0.6
+
+
+def test_look_up_a_loan_by_its_item_number(shop):
+    from datetime import date
+
+    app = add_app(shop)
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="W-1", name="ဦးကျော်မင်း")
+    rows = len(shop.repo.audit_entries())
+    for typed in ("W-1", "w1", "w 1", "1"):
+        status, data = app.call("GET", f"/app/lookup?code={typed.replace(' ', '%20')}")
+        assert status == 200 and data["found"] and data["code"] == "W-1", typed
+    quote = shop.repo.quote_redeem(loan, TODAY)  # worked out as the Counter does
+    assert data == {
+        "found": True, "code": "W-1", "type": "Normal", "name": "ဦးကျော်မင်း", "address": loan.address,
+        "description": loan.description, "pawn_date": "10 Sep 2026", "original": "455,000", "amount": "455,000",
+        "rate": "3%", "status": "Active", "active": True, "notes": [], "forfeit": calc.format_date(loan.forfeit_date),
+        "closed": "", "total": "482,500", "interest": "27,500", "months": "2 months",
+    }
+    assert quote.total == 482_500
+    assert app.call("GET", "/app/lookup?code=999")[1] == {"found": False, "code": "W-999"}
+    c = shop.find(loan)  # the receipt with the boss, and the special rate: as the Counter says
+    c.mode_control.buttons["renew"].click()
+    shop.collect()
+    shop.repo.set_special_rate(loan.id, True, "Test")
+    assert len(shop.repo.audit_entries()) > rows
+    rows = len(shop.repo.audit_entries())
+    data = app.call("GET", "/app/lookup?code=W-1")[1]
+    assert data["notes"] == ["Receipt with boss"] and data["rate"] == "Special 2.5%"
+    assert app.call("GET", "/app/lookup?code=W-1", token=None)[0] == 403
+    assert len(shop.repo.audit_entries()) == rows  # looking up saves nothing
+    assert shop.repo.latest_fetch_id() == 0
+
+
+def test_the_list_is_kept_by_the_laptop_through_a_restart(tmp_path, qapp):
+    from datetime import date
+
+    from helpers import Shop
+
+    first = Shop(tmp_path, qapp)
+    app = add_app(first)
+    loan = first.add_loan(date(2026, 9, 10), 455_000, code="W-1")
+    first.repo.redeem(loan.id, today=TODAY, expected_total=first.repo.quote_redeem(loan, TODAY).total)
+    first.close()
+    again = Shop(tmp_path, qapp)
+    try:
+        again.phones.start_if_phones()
+        app.port = again.phones.server.port  # (a new free port in the tests)
+        assert [line["code"] for line in items(app)["items"]] == ["W-1"]
+    finally:
+        again.close()

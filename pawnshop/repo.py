@@ -42,6 +42,7 @@ PHONE_KEYS = (PHONE_SETTINGS, PHONES, *PHONE_PEMS.values())
 PHONE_LOG = "phone"  # the change log's name for phone sign-in rows (old_value: what happened; new_value: JSON)
 # The boss's OKs: how each request ended (Admin → Change log → Boss's OKs only; the app's recent OKs).
 PHONE_OKS = ("approved", "refused", "expired", "cancelled", "check_failed")
+FETCH_LOG = "fetch"  # the change log's name for Boss OK's Items to fetch: done or not_done (spec 6.12)
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP, *PHONE_KEYS,
 }
@@ -476,6 +477,31 @@ class ActionResult:
     transaction: Transaction
     write_job: WriteJob | None  # None for redeem
     closed_jobs: tuple[WriteJob, ...] = ()  # redeem: jobs closed while with the boss
+
+
+@dataclass(frozen=True)
+class FetchItem:
+    """A redeemed item for the boss to fetch (Boss OK's Items to fetch, spec 6.12): the
+    redeem's own snapshot of the item and customer, and whether a phone marked it done."""
+
+    id: int
+    loan_id: int
+    item_code: str
+    item_type: ItemType
+    description: str
+    customer_name: str
+    address: str
+    total_paid: int
+    principal_paid: int
+    interest: int
+    business_date: date
+    came_out_at: str
+    done_at: str | None
+    done_by: str | None
+
+    @property
+    def done(self) -> bool:
+        return self.done_at is not None
 
 
 @dataclass(frozen=True)
@@ -1052,6 +1078,69 @@ class Repo:
         """Has the boss added a phone? Until then the password is typed on the PC, as before."""
         return _has_phones(self.get_setting(PHONES))
 
+    # ------------------------------------------------------------ Boss OK's Items to fetch (spec 6.12)
+
+    _FETCH_SELECT = (
+        "SELECT f.id, f.business_date, f.came_out_at, f.done_at, f.done_by, t.loan_id, t.snap_item_code,"
+        " t.snap_item_type, t.snap_customer_name, t.snap_address, t.total_paid, t.principal_paid,"
+        " t.interest_collected, l.description"
+        " FROM fetch_items f JOIN transactions t ON t.id = f.transaction_id JOIN loans l ON l.id = t.loan_id"
+    )
+
+    @staticmethod
+    def _fetch_item(row: sqlite3.Row) -> FetchItem:
+        return FetchItem(
+            row["id"], row["loan_id"], row["snap_item_code"], ItemType(row["snap_item_type"]), row["description"],
+            row["snap_customer_name"], row["snap_address"], row["total_paid"] or 0, row["principal_paid"] or 0,
+            row["interest_collected"] or 0, date.fromisoformat(row["business_date"]), row["came_out_at"],
+            row["done_at"], row["done_by"],
+        )
+
+    def fetch_items(self, today: date) -> list[FetchItem]:
+        """The list on the boss's phone: today's items, and any from earlier not done yet,
+        those first. Newest first in each."""
+        rows = self.conn.execute(
+            f"{self._FETCH_SELECT} WHERE f.business_date >= ? OR f.done_at IS NULL"
+            " ORDER BY CASE WHEN f.business_date < ? THEN 0 ELSE 1 END, f.id DESC",
+            (today.isoformat(), today.isoformat()),
+        )
+        return [self._fetch_item(row) for row in rows]
+
+    def fetch_item(self, item_id: int) -> FetchItem:
+        row = self.conn.execute(f"{self._FETCH_SELECT} WHERE f.id = ?", (item_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"item to fetch {item_id} not found")
+        return self._fetch_item(row)
+
+    def fetch_items_after(self, item_id: int) -> list[FetchItem]:
+        """Items added since `item_id` (the buzz), oldest first."""
+        rows = self.conn.execute(f"{self._FETCH_SELECT} WHERE f.id > ? ORDER BY f.id", (item_id,))
+        return [self._fetch_item(row) for row in rows]
+
+    def latest_fetch_id(self) -> int:
+        return self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM fetch_items").fetchone()[0]
+
+    def set_fetch_done(self, item_id: int, done: bool, phone: str) -> bool:
+        """A phone marks an item fetched (or not, after a mistake), in the change log.
+        False if it already was."""
+        with transaction(self.conn):
+            item = self.fetch_item(item_id)
+            if item.done == bool(done):
+                return False
+            self.conn.execute(
+                "UPDATE fetch_items SET done_at = ?, done_by = ? WHERE id = ?",
+                (self._stamp() if done else None, phone if done else None, item_id),
+            )
+            details = {"code": item.item_code, "type": item.item_type.value, "phone": phone}
+            self._audit(item.loan_id, FETCH_LOG, "done" if done else "not_done",
+                        json.dumps(details, ensure_ascii=False), None)
+        return True
+
+    def loan_by_item_code(self, code: str) -> Loan | None:
+        """The loan with this item number (any capitals), for Boss OK's Look up."""
+        row = self.conn.execute("SELECT id FROM loans WHERE item_code = ? COLLATE NOCASE", (code.strip(),)).fetchone()
+        return None if row is None else self.get_loan(row["id"])
+
     def log_phone(self, event: str, details: dict, loan_id: int | None = None) -> None:
         """One change-log row of the boss's phone sign-in: what happened (approved, refused,
         expired, cancelled, wrong_password, added, removed, …) and its details."""
@@ -1603,6 +1692,11 @@ class Repo:
             past_year_ok=past_year_ok,
         )
         self._write_loan(loan.id, _convert({"status": Status.DONE, "done_date": today}))
+        if _has_phones(self.get_setting(PHONES)):  # Boss OK's Items to fetch: only while a phone is added
+            self.conn.execute(
+                "INSERT INTO fetch_items (transaction_id, business_date, came_out_at) VALUES (?, ?, ?)",
+                (tx_id, today.isoformat(), self._stamp()),
+            )
         closed_ids = [job.id for job in self.open_jobs_for_loan(loan.id)]
         self.conn.execute(
             "UPDATE write_jobs SET given_back_at = ?, close_reason = ?"
