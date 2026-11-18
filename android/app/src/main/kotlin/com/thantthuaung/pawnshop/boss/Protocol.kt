@@ -94,3 +94,66 @@ data class PastOk(val at: String, val status: String, val action: String, val ph
         }
     }
 }
+
+/** One line of Items to fetch (0.2.0): only the item number and its type, never a name or amount. */
+data class FetchLine(val id: Int, val code: String, val type: String, val done: Boolean = false,
+                     val earlier: Boolean = false, val day: String = "") {
+    companion object {
+        fun of(r: JSONObject) = FetchLine(r.getInt("id"), r.getString("code"), r.optString("type"),
+            r.optBoolean("done"), r.optBoolean("earlier"), r.optString("day"))
+    }
+}
+
+/** The Items page: today's date (as the PC writes it), the newest item's id, and the lines. */
+data class FetchList(val today: String, val latest: Int, val lines: List<FetchLine>) {
+    companion object {
+        fun parse(body: JSONObject): FetchList {
+            val items = body.optJSONArray("items")
+            val lines = if (items == null) emptyList() else (0 until items.length()).map { FetchLine.of(items.getJSONObject(it)) }
+            return FetchList(body.optString("today"), body.optInt("latest"), lines)
+        }
+    }
+}
+
+/** Everything about one item to fetch, as the PC words it. */
+data class FetchDetail(val id: Int, val code: String, val type: String, val description: String, val name: String,
+                       val address: String, val paid: String, val loan: String, val interest: String,
+                       val cameOut: String, val done: Boolean, val doneBy: String, val doneAt: String) {
+    companion object {
+        fun parse(r: JSONObject) = FetchDetail(r.getInt("id"), r.getString("code"), r.optString("type"),
+            r.optString("description"), r.optString("name"), r.optString("address"), r.optString("paid"),
+            r.optString("loan"), r.optString("interest"), r.optString("came_out"), r.optBoolean("done"),
+            r.optString("done_by"), r.optString("done_at"))
+    }
+}
+
+/** What the buzz is told with each answer: the newest item, and the ones new since it asked (none from an older PC app). */
+data class NewItems(val latest: Int, val new: List<FetchLine>) {
+    companion object {
+        fun parse(body: JSONObject): NewItems? {
+            val items = body.optJSONObject("items") ?: return null
+            val new = items.optJSONArray("new")
+            return NewItems(items.optInt("latest"),
+                if (new == null) emptyList() else (0 until new.length()).map { FetchLine.of(new.getJSONObject(it)) })
+        }
+    }
+}
+
+/** A loan looked up by its item number (read-only), as the Counter shows it. */
+data class Lookup(val found: Boolean, val code: String, val type: String = "", val name: String = "",
+                  val address: String = "", val description: String = "", val pawnDate: String = "",
+                  val original: String = "", val amount: String = "", val rate: String = "", val status: String = "",
+                  val active: Boolean = false, val notes: List<String> = emptyList(), val forfeit: String = "",
+                  val closed: String = "", val total: String = "", val interest: String = "", val months: String = "") {
+    companion object {
+        fun parse(r: JSONObject): Lookup {
+            val notes = r.optJSONArray("notes")
+            return Lookup(r.optBoolean("found"), r.optString("code"), r.optString("type"), r.optString("name"),
+                r.optString("address"), r.optString("description"), r.optString("pawn_date"), r.optString("original"),
+                r.optString("amount"), r.optString("rate"), r.optString("status"), r.optBoolean("active"),
+                if (notes == null) emptyList() else (0 until notes.length()).map { notes.getString(it) },
+                r.optString("forfeit"), r.optString("closed"), r.optString("total"), r.optString("interest"),
+                r.optString("months"))
+        }
+    }
+}

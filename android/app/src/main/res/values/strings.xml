@@ -101,6 +101,58 @@
     <string name="buzz_asks">The PC asks for your OK</string>
     <string name="buzz_asks_locked">Unlock the phone and open Boss OK.</string>
 
+    <!-- 0.2.0: the pages -->
+    <string name="tab_items">Items</string>
+    <string name="tab_approve">Approve</string>
+    <string name="tab_lookup">Look up</string>
+    <string name="tab_more">More</string>
+    <string name="ask_bar">The PC asks for your OK  ›</string>
+
+    <!-- 0.2.0: Items to fetch -->
+    <string name="items_title">Items to fetch</string>
+    <string name="items_earlier">Not done from before</string>
+    <string name="items_today">Today</string>
+    <string name="items_none">Nothing to fetch yet today</string>
+    <string name="items_none_hint">When the Counter redeems an item, its number shows here at once.</string>
+    <string name="items_old_pc">The PC\'s app is older: it has no list of items to fetch yet. Approve still works.</string>
+    <string name="item_done">Done</string>
+    <string name="item_undo">Undo</string>
+    <string name="item_number">Item number</string>
+    <string name="item_description">Description and weight</string>
+    <string name="item_customer">Customer</string>
+    <string name="item_address">Address</string>
+    <string name="item_paid">Paid</string>
+    <string name="item_paid_value">%1$s Ks (loan %2$s + interest %3$s)</string>
+    <string name="item_came_out">Came out</string>
+    <string name="item_fetched">Fetched</string>
+    <string name="item_done_by">Done on %1$s · %2$s</string>
+    <string name="item_not_done">Not done yet</string>
+    <string name="item_back">Back to the list</string>
+    <string name="buzz_channel_items">Items to fetch</string>
+    <string name="item_notify_title">Item to fetch</string>
+    <string name="item_notify_text">%1$s · %2$s</string>
+
+    <!-- 0.2.0: Look up a loan -->
+    <string name="lookup_title">Look up a loan</string>
+    <string name="lookup_subtitle">Read-only: nothing is saved</string>
+    <string name="lookup_hint">Item number, e.g. W-21 or 21</string>
+    <string name="lookup_button">Look up</string>
+    <string name="lookup_type_first">Type an item number first.</string>
+    <string name="lookup_none">No loan has the item number %1$s.</string>
+    <string name="lookup_old_pc">The PC\'s app is older: it can\'t look up loans yet.</string>
+    <string name="lookup_pawned">Pawned (first line)</string>
+    <string name="lookup_pawned_value">%1$s · %2$s</string>
+    <string name="lookup_amount">Current amount</string>
+    <string name="lookup_amount_value">%1$s Ks at %2$s</string>
+    <string name="lookup_status">Status</string>
+    <string name="lookup_forfeit">1-year date</string>
+    <string name="lookup_total">Total to redeem today</string>
+    <string name="lookup_total_value">%1$s Ks (interest %2$s Ks, %3$s)</string>
+    <string name="lookup_closed">Closed</string>
+
+    <!-- 0.2.0: More -->
+    <string name="more_title">More</string>
+
     <!-- What went wrong -->
     <string name="error_unreachable">The shop\'s laptop does not answer. Is this phone on the shop\'s Wi-Fi, and the app open on the PC?</string>
     <string name="error_not_found">The shop\'s laptop is not on this Wi-Fi. Is this phone on the shop\'s Wi-Fi, and the app open on the PC?</string>

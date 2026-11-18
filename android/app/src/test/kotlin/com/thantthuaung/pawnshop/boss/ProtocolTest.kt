@@ -74,4 +74,40 @@ class ProtocolTest {
         assertEquals("Cancel the Add money", Waiting.list(JSONObject("""{"requests": [{"id": "r3",
             "action": "Cancel the Add money · W-3 · ဒေါ်နီနီဝင်း · 300,000 Ks", "challenge": "AQID"}]}""")).single().kind)
     }
+
+    @Test
+    fun theItemsToFetchAreRead() {
+        val list = FetchList.parse(JSONObject("""{"today": "Thu 19 Nov 2026", "latest": 3, "items": [
+            {"id": 1, "code": "W-2", "type": "Normal", "done": false, "earlier": true, "day": "18 Nov 2026"},
+            {"id": 3, "code": "W-21", "type": "Small box", "done": true, "earlier": false, "day": "19 Nov 2026"}]}"""))
+        assertEquals("Thu 19 Nov 2026", list.today)
+        assertEquals(3, list.latest)
+        assertEquals(listOf(FetchLine(1, "W-2", "Normal", false, true, "18 Nov 2026"),
+            FetchLine(3, "W-21", "Small box", true, false, "19 Nov 2026")), list.lines)
+        val item = FetchDetail.parse(JSONObject("""{"id": 3, "code": "W-21", "type": "Small box", "description": "Gold ring, 4 pe",
+            "name": "ဦးမြ", "address": "ပြည်လမ်း", "paid": "482,500", "loan": "455,000", "interest": "27,500",
+            "came_out": "19 Nov 2026 · 10:42 AM", "done": true, "done_by": "Boss's Samsung", "done_at": "19 Nov 2026 · 10:45 AM"}"""))
+        assertEquals(listOf("W-21", "ဦးမြ", "482,500", "455,000", "27,500", "Boss's Samsung"),
+            listOf(item.code, item.name, item.paid, item.loan, item.interest, item.doneBy))
+        assertEquals(true, item.done)
+    }
+
+    @Test
+    fun theBuzzIsToldOfNewItemsOnlyByANewerPcApp() {
+        val told = NewItems.parse(JSONObject("""{"requests": [], "items": {"latest": 4, "new": [{"id": 4, "code": "W-22", "type": "Package"}]}}"""))
+        assertEquals(NewItems(4, listOf(FetchLine(4, "W-22", "Package"))), told)
+        assertNull(NewItems.parse(JSONObject("""{"requests": []}"""))) // the PC app before 0.2.0
+    }
+
+    @Test
+    fun aLoanLookedUpIsRead() {
+        val found = Lookup.parse(JSONObject("""{"found": true, "code": "W-8", "type": "Normal", "name": "ဦးအောင်ကျော်",
+            "address": "စမ်းချောင်း", "description": "Gold necklace", "pawn_date": "20 Oct 2026", "original": "455,000",
+            "amount": "455,000", "rate": "3%", "status": "Active", "active": true, "notes": ["Receipt with boss"],
+            "forfeit": "20 Oct 2027", "closed": "", "total": "468,500", "interest": "13,500", "months": "1 month"}"""))
+        assertEquals(listOf("W-8", "ဦးအောင်ကျော်", "468,500", "13,500", "1 month", "20 Oct 2027"),
+            listOf(found.code, found.name, found.total, found.interest, found.months, found.forfeit))
+        assertEquals(listOf("Receipt with boss"), found.notes)
+        assertEquals(Lookup(false, "W-999"), Lookup.parse(JSONObject("""{"found": false, "code": "W-999"}""")))
+    }
 }

@@ -4,6 +4,7 @@ package com.thantthuaung.pawnshop.boss
 
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
@@ -14,6 +15,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -105,6 +107,77 @@ class Ui(private val activity: Activity) {
     fun column(): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.TOP
+    }
+
+    /** The red bar at the top of every page while the PC asks for an OK (0.2.0): a tap opens Approve. */
+    fun askBar(label: String, onClick: () -> Unit): TextView = text(label, 19f, android.R.color.white, bold = true).apply {
+        setBackgroundColor(color(R.color.bad))
+        setPadding(dp(20), dp(14), dp(20), dp(14))
+        minHeight = dp(52)
+        gravity = Gravity.CENTER_VERTICAL
+        setOnClickListener { onClick() }
+    }
+
+    /**
+     * The bottom bar: one big tab for each page, the chosen one navy with a line above it.
+     * Gives the bar, and the red dot of tab `dotOn` (Approve's badge), to show or hide.
+     */
+    fun tabBar(tabs: List<Triple<String, Boolean, () -> Unit>>, dotOn: Int): Pair<View, View> {
+        lateinit var dot: View
+        val bar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(color(R.color.card))
+            elevation = dp(8).toFloat()
+        }
+        tabs.forEachIndexed { index, (label, chosen, onClick) ->
+            val cell = FrameLayout(activity).apply {
+                minimumHeight = dp(64)
+                background = RippleDrawable(ColorStateList.valueOf(0x22000000), null, rounded(0xFF000000.toInt(), radius = 0))
+                setOnClickListener { onClick() }
+            }
+            if (chosen) cell.addView(View(activity).apply { setBackgroundColor(color(R.color.navy)) },
+                FrameLayout.LayoutParams(MATCH_PARENT, dp(4), Gravity.TOP))
+            cell.addView(text(label, 16f, if (chosen) R.color.navy else R.color.secondary, bold = chosen).apply {
+                gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply { topMargin = dp(4) })
+            if (index == dotOn) {
+                dot = View(activity).apply { background = rounded(color(R.color.bad), radius = 7) }
+                cell.addView(dot, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP or Gravity.END).apply {
+                    topMargin = dp(10)
+                    rightMargin = dp(14)
+                })
+            }
+            bar.addView(cell, LinearLayout.LayoutParams(0, dp(64), 1f))
+        }
+        return bar to dot
+    }
+
+    /** One item to fetch: its number (big) and type, and its button; done: struck through and grey. */
+    fun itemLine(code: String, type: String, done: Boolean, button: Button, onClick: () -> Unit): LinearLayout {
+        val ink = if (done) R.color.secondary else R.color.text
+        val words = column().apply {
+            add(text(code, 32f, ink, bold = true).apply { if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG })
+            add(text(type, 18f, R.color.secondary).apply { if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG },
+                top = dp(2))
+        }
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = RippleDrawable(ColorStateList.valueOf(0x22000000),
+                rounded(color(if (done) R.color.page else R.color.card), color(R.color.border), 18), null)
+            setPadding(dp(20), dp(14), dp(14), dp(14))
+            addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(button, LinearLayout.LayoutParams(dp(128), dp(60)).apply { leftMargin = dp(12) })
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /** A card of facts: a small grey label over each value. */
+    fun facts(rows: List<Pair<String, View>>): LinearLayout = card(gap = 0).apply {
+        rows.forEachIndexed { index, (label, value) ->
+            add(text(label, 14f, R.color.secondary), top = if (index == 0) 0 else dp(14))
+            add(value, top = dp(2))
+        }
     }
 }
 

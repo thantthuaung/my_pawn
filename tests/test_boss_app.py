@@ -186,3 +186,22 @@ def test_the_apps_package_name_never_changes():
     assert 'namespace = "com.thantthuaung.pawnshop.boss"' in gradle
     assert 'applicationId = "com.thantthuaung.pawnshop.boss"' in gradle
     assert boss_app.PACKAGE == "com.thantthuaung.pawnshop.boss"
+
+
+def test_the_item_buzz_and_list_show_only_the_item_number_and_its_type():
+    """Boss OK 0.2.0 (spec 6.12): an item to fetch on the lock screen and in the list is
+    only "W-21 · Normal": no customer's name, no amount (the details show inside the app)."""
+    boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
+    buzz = (boss / "Buzz.kt").read_text(encoding="utf-8")
+    item = buzz[buzz.index("fun item("):buzz.index("fun clearItems(")]
+    assert ".setContentText(context.getString(R.string.item_notify_text, line.code, line.type))" in item
+    assert ".setContentTitle(context.getString(R.string.item_notify_title))" in item
+    protocol = (boss / "Protocol.kt").read_text(encoding="utf-8")
+    line = protocol[protocol.index("data class FetchLine("):protocol.index("companion object", protocol.index("data class FetchLine("))]
+    assert "name" not in line and "paid" not in line and "address" not in line
+    main = (boss / "MainActivity.kt").read_text(encoding="utf-8")
+    row = main[main.index("private fun itemRow("):main.index("private fun markDone(")]
+    assert "ui.itemLine(line.code, line.type, line.done, toggle)" in row
+    words = (ANDROID / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
+    assert '<string name="item_notify_title">Item to fetch</string>' in words
+    assert '<string name="item_notify_text">%1$s · %2$s</string>' in words
