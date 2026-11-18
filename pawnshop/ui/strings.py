@@ -854,98 +854,51 @@ FORGOTTEN_PASSWORD = (
 
 PHONES_TITLE = "Boss's phones"
 PHONES_HINT = (
-    "The boss approves on his phone, so staff never see the password typed. "
+    "The boss approves in the Boss OK app on his phone, so staff never see the password typed. "
     "Until a phone is added, the password is typed on the PC, as now."
 )
 PHONES_EMPTY = "No phone yet. The password is typed on the PC, as now."
-PHONE_PASSKEY = "Fingerprint or face"
-PHONE_PASSWORD_ONLY = "Password only"
-PHONE_ELSEWHERE = "Add it again"
+PHONE_APP_CHECK = "Fingerprint or PIN"
 REMOVE_PHONE = "Remove"
 ADD_PHONE = "Add a phone"
-ADD_PHONE_HINT = (
-    "The boss's OK, then scan the QR code in the Boss OK app. A phone without the app: install the "
-    "shop certificate first (below), then scan the QR code with the phone's camera, for the web page."
-)
+ADD_PHONE_HINT = "The boss's OK, then scan the QR code in the Boss OK app on the new phone."
 ADD_PHONE_FIRST = "The boss password, once. After this phone, the boss approves on his phone."
 SHOW_ADD_QR = "Show the QR code"
-ADD_PHONE_QR = "Scan this in the Boss OK app. Or with the phone's camera: the web page opens in Chrome."
+ADD_PHONE_QR = "On the new phone, open Boss OK → Scan the QR code, and point the camera here."
 ADD_PHONE_EXPIRES = "Works once, for 5 minutes."
 HIDE_QR = "Hide the QR code"
 ACTION_ADD_PHONE = "Add a phone"
 ACTION_REMOVE_PHONE = "Remove the phone {name}"
-PHONE_ADDED_RESULT = "Added: {name}. On the phone, Chrome menu ⋮ → Add to Home screen."
 PHONE_ADDED_IN_APP = "Added: {name}, in the Boss OK app."
-# Which way each phone approves (the app, or the web page until the app passes the shop test).
-PHONE_WAY_APP = "Boss OK app"
-PHONE_WAY_WEB = "Web page"
-PHONE_APP_CHECK = "Fingerprint or PIN"
 PHONE_REMOVED_RESULT = "Removed: {name}. It opens nothing any more."
 
 
-def phone_detail(added: str, last_used: str | None, origin: str | None) -> str:
-    """Added 17 Nov 2026 · last used 18 Nov 2026 · 9:15 AM · at https://pawnshop.lan:8443"""
+def phone_detail(added: str, last_used: str | None) -> str:
+    """Added 17 Nov 2026 · last used 18 Nov 2026 · 9:15 AM"""
     used = f"last used {log_time(last_used)}" if last_used else "not used yet"
-    where = f" · at {origin}" if origin else ""
-    return f"Added {calc.format_date(datetime.fromisoformat(added).date())} · {used}{where}"
+    return f"Added {calc.format_date(datetime.fromisoformat(added).date())} · {used}"
 
 
-PHONE_PAGE_TITLE = "Phone page"
-PHONE_PAGE_HINT = "Where the phones open the boss's page, on the shop Wi-Fi. Set these after the phone test at the shop."
-PHONE_NAME_FIELD = "Name (for fingerprint or face)"
-PHONE_NAME_HINT = "Passkeys need a name, like pawnshop.lan; the router gives it to this laptop."
-CHECK_NAME = "Check"
-CHECKING_NAME = "Checking {name}…"
-CHECK_NOT_FOUND = "{name} is not found on this network. Give this laptop that name on the router, or try another one."
-CHECK_ELSEWHERE = "{name} leads to {found}, which is not this laptop ({mine})."
-CHECK_NO_ANSWER = (
-    "{name} leads to this laptop ({ip}), but the phone page did not answer ({error}). "
-    "Allow the app through the Windows firewall for private networks."
+LAPTOP_TITLE = "This laptop on the Wi-Fi"
+LAPTOP_HINT = (
+    "Boss OK finds this laptop on the shop Wi-Fi by itself, even when its address changes: "
+    "nothing to set on the router."
 )
-CHECK_OK = "{name} leads to this laptop ({ip}), and the phone page answers there. Now open {url} on the phone."
-PHONE_ADDRESS_FIELD = "This laptop's fixed address"
-PHONE_ADDRESS_HINT = (
-    "Set the router to always give this laptop this address. The page works there too, "
-    "with the password only (passkeys need a name)."
-)
-USE_THIS_ADDRESS = "Use {ip}"
-ADDRESS_NOT_HERE = "This laptop is not at {address} now (it is at {mine})."
+LAPTOP_ADDRESS_FIELD = "Its address now"
 ADDRESS_NO_NETWORK = "This laptop is on no network now."
 PHONE_PORT_FIELD = "Port"
 PORT_NOT_NUMBER = "Type a port from 1024 to 65535, e.g. 8443."
-USE_ADDRESS_SWITCH = "QR codes open the address (password only)"
-USE_ADDRESS_HINT = "If no name works at the shop: phones are added at the address and approve with the password."
-DISCOVERABLE_SWITCH = "Ask for a discoverable passkey"
-DISCOVERABLE_HINT = "Only if adding a phone fails without it (the phone test shows)."
-SAVE_PHONE_PAGE = "Save"
-PHONE_PAGE_SAVED = "Saved."
-PHONE_PAGE_NEW_CA = "Saved. A new shop certificate was made: install it on each phone again."
-NEW_NAME_QUESTION = "Change the name to {name}?"
-NEW_NAME_DETAIL = "Fingerprint and face belong to a name: each phone added at {old} must be added again."
-NEW_CA_QUESTION = "Save, with a new shop certificate?"
-NEW_CA_DETAIL = "It is new to the shop certificate: each phone must install the new one."
+SAVE_PORT = "Save"
+PORT_SAVED = "Saved."
+NEW_PORT_QUESTION = "Change the port to {port}?"
+NEW_PORT_DETAIL = "Each phone saved the port when it was added: each one must be added again."
 YES_SAVE = "Yes, save"
-PAGE_RUNNING = "The phone page is running: {origins}"
-PAGE_NOT_RUNNING = "The phone page starts with the first phone."
-PAGE_FAILED = "The phone page could not start ({error}). The password still works on the PC."
-
-CERT_TITLE = "Shop certificate"
-CERT_HINT = (
-    "Each phone installs it once, so it trusts this laptop's page. "
-    "It can only vouch for the shop's own names and this laptop's address."
-)
-SHOW_CERT_QR = "Show its QR code"
-HIDE_CERT_QR = "Hide it"
-CERT_QR_TEXT = (
-    "Scan with the phone's camera and download it. Then install it: Settings → search "
-    "“CA certificate”. The download works only while this shows."
-)
-CERT_OPENS = "Or type {url} in Chrome."
-CERT_FINGERPRINT = "Fingerprint (the phone shows the same): {fingerprint}"
-CERT_FAILED = "The download could not start ({error})."
+PAGE_RUNNING = "Boss OK reaches this laptop at {addresses}, port {port}."
+PAGE_NOT_RUNNING = "The phone link starts with the first phone."
+PAGE_FAILED = "The phone link could not start ({error}). The password still works on the PC."
 
 USE_YOUR_PHONE = "Use your phone"
-BOSS_CHECK_HINT = "Open the shop page on the boss's phone (its icon) and approve."
+BOSS_CHECK_HINT = "Open Boss OK on the boss's phone and approve."
 STOP_ASKING = "Stop asking"
 BOSS_CHECK_REFUSED = "Refused on {phone}."
 BOSS_CHECK_EXPIRED = "No answer in 60 seconds."
@@ -953,13 +906,13 @@ BOSS_CHECK_CANCELLED = "Asked somewhere else instead."
 ASK_AGAIN = "Ask again"
 PASSWORD_INSTEAD = "Type the password here instead"
 PASSWORD_INSTEAD_OK = "OK"
-BOSS_CHECK_PAGE_DOWN = "The phone page is not running ({error}). Type the password here instead."
+BOSS_CHECK_PAGE_DOWN = "The phone link is not running ({error}). Type the password here instead."
 # A receipt card's one line (spec 6.12), beside Ask again and Stop asking: short. The
 # change log has it in full (and names the phone).
 BOSS_CHECK_REFUSED_SHORT = "Refused on phone."
 BOSS_CHECK_EXPIRED_SHORT = "No answer in 60 s."
 BOSS_CHECK_CANCELLED_SHORT = "Asked elsewhere."
-BOSS_CHECK_PAGE_DOWN_SHORT = "Phone page not running."
+BOSS_CHECK_PAGE_DOWN_SHORT = "Phone link not running."
 BOSS_CHECK_WRONG_SHORT = "Wrong password."
 BOSS_CHECK_WAIT_SHORT = "5 wrong: wait {seconds} s."
 
@@ -978,7 +931,7 @@ ACTION_NOT_FOUND = "Close {case} as not found"
 ACTION_CHANGE_PASSWORD = "Change the password"
 LOCKED_PHONE_HINT = "The boss approves on his phone."
 PASSWORD_ON_PHONE = (
-    "Change it on the boss's phone: open the shop page, then Change the boss password. "
+    "Change it on the boss's phone: open Boss OK, then Change the boss password. "
     "Nobody at the PC sees it typed."
 )
 PASSWORD_CHANGED_ON_PC_REASON = "Changed in Admin, typed on the PC"
@@ -996,7 +949,8 @@ def password_changed_on_phone(phone: str) -> str:
 PHONE_LOG_WHAT = {
     "approved": "Boss's OK", "refused": "Boss's OK", "expired": "Boss's OK", "cancelled": "Boss's OK",
     "check_failed": "Boss's OK", "wrong_password": "Wrong password", "waiting": "Wrong password",
-    "added": "Boss's phones", "removed": "Boss's phones", "add_failed": "Boss's phones",
+    "added": "Boss's phones", "removed": "Boss's phones", "add_failed": "Boss's phones", "port": "Phone link",
+    # From before B5 (18 Nov 2026): the phone web page's settings. The rows stay, and read as before.
     "name": "Phone page", "address": "Phone page", "options": "Phone page",
 }
 
@@ -1006,7 +960,8 @@ def _where(where: str) -> str:
 
 
 def phone_log_text(event: str | None, details: str | None) -> str:
-    """A phone sign-in row of the change log, as people read it."""
+    """A row of the boss's phones in the change log, as people read it. Rows from before
+    B5 (the web page: passkeys, its name, address and options) read as they always did."""
     try:
         d = json.loads(details or "{}")
     except ValueError:
@@ -1031,9 +986,11 @@ def phone_log_text(event: str | None, details: str | None) -> str:
         "check_failed": f"{action}: the passkey check failed on {phone}",
         "wrong_password": f"Wrong password on {_where(d.get('where', ''))}" + (f" ({d['action']})" if action else ""),
         "waiting": f"5 wrong passwords: wait {d.get('seconds', 60)} s ({_where(d.get('where', ''))})",
-        "added": f"Added {phone} ({PHONE_PASSKEY.lower() if d.get('passkey') else PHONE_PASSWORD_ONLY.lower()})",
+        "added": f"Added {phone} ({'fingerprint or face' if d.get('passkey') else 'password only'})",
         "add_failed": f"A phone was not added: {d.get('reason', '')}",
-        "removed": f"Removed {phone}",
+        "removed": f"Removed {phone}" + (" (it used the web page, which is gone: add it again in Boss OK)"
+                                         if d.get("way") == "web page" else ""),
+        "port": f"Port {d.get('old') or '–'} → {d.get('new') or '–'}",
         "name": f"Name {d.get('old') or '–'} → {d.get('new') or '–'}" + (" (new shop certificate)" if d.get("new_certificate") else ""),
         "address": f"Laptop's address {d.get('old') or '–'} → {d.get('new') or '–'}",
         "options": (

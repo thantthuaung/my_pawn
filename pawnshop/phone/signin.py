@@ -1,71 +1,52 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""The rules of the boss's phone sign-in (spec 6.12, PHONE_SIGNIN_PLAN.md), with no
-network and no Qt: the server and the PC both call these, and the tests too.
+"""The rules of the boss's phones (spec 6.12, PHONE_APP_PLAN.md), with no network and no
+Qt: the server and the PC both call these, and the tests too.
 
-- A phone is added with the boss password once (on the PC) and a one-time code (the QR),
-  then, at the shop's name, its passkey. It gets a token of its own (a cookie), which says
-  which phone it is, even if the passkeys sync between the boss's phones through Google.
-  At the laptop's address (when no name works) a phone is added without a passkey: it
-  approves with the password only (passkeys need a name, the password doesn't).
-- A request (an action waiting for the boss) is single-use and lasts 60 seconds. Only a
-  registered phone sees it. Approving needs that phone's token and, at the name, its own
-  passkey with user verification (fingerprint, face or screen lock) for that one request's
-  challenge; or the password, on the phone or (the backup) on the PC: 5 wrong tries,
-  then a 1-minute wait, counted together.
-- Or the Boss OK app (PHONE_APP_PLAN.md): added with the same one-time code, it brings
-  its own key (in the phone's secure chip, usable only after the fingerprint or the
-  phone's PIN) and proves it by signing the code. It approves with a signature over that
-  one request's challenge, and its token says which phone it is.
+- A phone is the Boss OK app on it. It is added with the boss password once (on the PC)
+  and a one-time code (Admin's QR code); it brings its own key (in the phone's secure
+  chip, usable only after the fingerprint or the phone's PIN) and proves it by signing
+  the code. It gets a token of its own, which says which phone it is.
+- A request (an action waiting for the boss) is single-use and lasts 60 seconds. Only an
+  added phone sees it. Approving needs that phone's token and its key's signature over
+  that one request's challenge; or the password, in the app or (the backup) on the PC:
+  5 wrong tries, then a 1-minute wait, counted together.
 - Everything goes to `storage.log`.
 
-Where things are kept is `storage`'s: the app's database, or the test program's folder.
+Where things are kept is `storage`'s: the app's database.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
-import ipaddress
-import json
-import re
 import secrets
 import socket
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from typing import Protocol
 
-import webauthn
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
-from webauthn.helpers.structs import (
-    AuthenticatorAttachment,
-    AuthenticatorSelectionCriteria,
-    PublicKeyCredentialDescriptor,
-    ResidentKeyRequirement,
-    UserVerificationRequirement,
-)
 
 REQUEST_SECONDS = 60
 ADD_CODE_SECONDS = 5 * 60
 WRONG_TRIES = 5  # wrong passwords in a row, then a wait
 WAIT_SECONDS = 60
-NAME_PATTERN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
 DEFAULT_PORT = 8443
-CERT_PORT = 8080
 HISTORY = 20  # the recent boss's OKs the app shows
 WAIT_LONGEST = 25  # seconds the app's buzz waits on the laptop for a request (then it asks again)
 
 
 class SigninError(Exception):
-    """Refused: the message says why (the phone page shows it)."""
+    """Refused: the message says why (the app shows it)."""
 
 
 class NotAPhone(SigninError):
-    """The browser has no token of a registered phone (or it was removed)."""
+    """No token of an added phone (or it was removed)."""
 
 
 class WrongPassword(SigninError):
@@ -94,28 +75,29 @@ class Storage(Protocol):
     def recent(self, limit: int) -> list[dict]: ...  # the boss's OKs, newest first: at, status, action, phone, how
 
 
+def b64u(data: bytes) -> str:
+    """base64url, no padding (as the app sends and reads it)."""
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def unb64u(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
 @dataclass
 class Phone:
+    """A phone with the Boss OK app on it."""
+
     id: str
     name: str
     added: str
     token_hash: str
-    credential_id: str | None = None  # base64url; None: added at the laptop's address, password only
-    public_key: str | None = None  # base64url (COSE)
-    sign_count: int = 0
-    user_id: str | None = None  # base64url: a different one for each phone, so a new passkey never replaces another's
+    app_key: str  # the app's public key (SubjectPublicKeyInfo DER, base64url)
     last_used: str | None = None
-    origin: str | None = None  # where it was added (its cookie and passkey work only there)
-    app_key: str | None = None  # the Boss OK app's public key (SubjectPublicKeyInfo DER, base64url)
 
-    @property
-    def has_passkey(self) -> bool:
-        return self.credential_id is not None
-
-    @property
-    def is_app(self) -> bool:
-        """Added in the Boss OK app (else: the web page)."""
-        return self.app_key is not None
+    @classmethod
+    def load(cls, data: dict) -> Phone:
+        return cls(**{f.name: data[f.name] for f in fields(cls) if f.name in data})
 
 
 @dataclass
@@ -127,7 +109,7 @@ class Request:
     challenge: bytes
     loan_id: int | None = None  # the loan it is about, for the change log
     status: str = "waiting"  # approved, refused, expired, cancelled
-    how: str = ""  # passkey / password on the phone / password on the PC
+    how: str = ""  # the app / password on the phone / password on the PC
     by: str = ""  # which phone
     used: bool = False  # the PC has acted on its approval (once only)
 
@@ -136,76 +118,20 @@ class Request:
 class _Adding:
     code: str
     started: float
-    challenge: bytes | None = None
-    name: str = ""
-    user_id: bytes = b""
 
 
 @dataclass
 class Settings:
-    name: str  # the name the phones open (passkeys need a name)
-    names: list[str] = field(default_factory=list)  # every name the certificate carries
-    address: str = ""  # the laptop's fixed address: the page works there too, password only
-    port: int = DEFAULT_PORT
-    discoverable: bool = False  # ask for a discoverable passkey (if adding a phone fails without)
-    use_address: bool = False  # the QR codes open the address (no name works): password only
+    port: int = DEFAULT_PORT  # where the phone link listens (the app saved it from the QR code)
 
-    def __post_init__(self) -> None:
-        self.names = list(dict.fromkeys([self.name, *self.names]))
-
-    def _origin(self, host: str) -> str:
-        return f"https://{host}" + ("" if self.port == 443 else f":{self.port}")
-
-    @property
-    def origin(self) -> str:
-        """The name's: passkeys and the password."""
-        return self._origin(self.name)
-
-    @property
-    def address_origin(self) -> str | None:
-        """The laptop's address: the password only."""
-        return self._origin(self.address) if self.address else None
-
-    @property
-    def origins(self) -> list[str]:
-        return [self.origin] + ([self.address_origin] if self.address else [])
-
-    @property
-    def qr_origin(self) -> str:
-        """Where the QR codes on the PC point."""
-        return self.address_origin if self.use_address and self.address else self.origin
+    @classmethod
+    def load(cls, data: dict | None) -> Settings:
+        """From the database (older keys, from the web page's time, are left out)."""
+        return cls(**{f.name: data[f.name] for f in fields(cls) if f.name in (data or {})})
 
 
 def computer_name() -> str:
     return socket.gethostname().split(".")[0]
-
-
-def default_names() -> list[str]:
-    """Names to try (PHONE_SIGNIN_PLAN.md): the router's, and this computer's own .local name."""
-    own = f"{computer_name().lower()}.local"
-    names = ["pawnshop.lan", "pawnshop.home", "pawnshop.local", own]
-    return list(dict.fromkeys(name for name in names if NAME_PATTERN.match(name)))
-
-
-def check_name(name: str) -> str:
-    name = name.strip().lower().rstrip(".")
-    if not NAME_PATTERN.match(name):
-        raise SigninError(f"“{name}” is not a usable name: letters, digits and dashes, with at least one dot")
-    return name
-
-
-def check_address(address: str) -> str:
-    """The laptop's fixed address on the shop network (IPv4), or "" for none."""
-    address = address.strip()
-    if not address:
-        return ""
-    try:
-        parsed = ipaddress.ip_address(address)
-    except ValueError as error:
-        raise SigninError(f"“{address}” is not an address like 192.168.1.50") from error
-    if parsed.version != 4 or not parsed.is_private:
-        raise SigninError(f"{address} is not an address on a shop network (like 192.168.1.50)")
-    return str(parsed)
 
 
 def request_kind(action: str) -> str:
@@ -228,7 +154,7 @@ def app_approve_message(request_id: str, challenge: bytes) -> bytes:
 def app_key(text: str) -> ec.EllipticCurvePublicKey:
     """The app's public key: EC P-256, SubjectPublicKeyInfo DER, base64url."""
     try:
-        key = serialization.load_der_public_key(base64url_to_bytes(text))
+        key = serialization.load_der_public_key(unb64u(text))
     except (ValueError, TypeError) as error:
         raise SigninError("The app's key can't be read") from error
     if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
@@ -239,14 +165,14 @@ def app_key(text: str) -> ec.EllipticCurvePublicKey:
 def signed_by(key_text: str, signature: str, message: bytes) -> bool:
     """Did the app's key sign `message` (ECDSA, SHA-256, DER)?"""
     try:
-        app_key(key_text).verify(base64url_to_bytes(signature), message, ec.ECDSA(hashes.SHA256()))
+        app_key(key_text).verify(unb64u(signature), message, ec.ECDSA(hashes.SHA256()))
     except (InvalidSignature, ValueError, TypeError):
         return False
     return True
 
 
 class Gate:
-    """The password: 5 wrong tries in a row, then a 1-minute wait. Shared by the phone page and the PC."""
+    """The password: 5 wrong tries in a row, then a 1-minute wait. Shared by the phones and the PC."""
 
     def __init__(self, clock: Callable[[], float]):
         self.clock = clock
@@ -279,13 +205,8 @@ class Signin:
         self.gate = Gate(clock)
         self.requests: dict[str, Request] = {}
         self.adding: dict[str, _Adding] = {}
-        data = storage.load_settings()
-        if data is None:
-            names = default_names()
-            self.settings = Settings(name=names[0], names=names)
-        else:
-            self.settings = Settings(**data)
-        self.phones: list[Phone] = [Phone(**p) for p in storage.load_phones()]
+        self.settings = Settings.load(storage.load_settings())
+        self.phones: list[Phone] = [Phone.load(p) for p in storage.load_phones() if p.get("app_key")]
         self.computer = computer or computer_name()
 
     def log(self, event: str, **details: object) -> None:
@@ -299,57 +220,16 @@ class Signin:
 
     # ------------------------------------------------------------ settings
 
-    def use_name(self, name: str) -> bool:
-        """The name the phones open from now on. True if the certificate authority must be
-        made again (a name it may not vouch for yet): the phones then install it again."""
-        name = check_name(name)
+    def set_port(self, port: int) -> None:
+        """Where the phone link listens. Each phone added before must be added again (its app
+        saved the port from the QR code): Admin asks first."""
+        if not 1024 <= port <= 65535:
+            raise SigninError("A port from 1024 to 65535")
         with self.lock:
-            new_authority = name not in self.settings.names
-            self.settings.names = list(dict.fromkeys([name, *self.settings.names]))
-            old, self.settings.name = self.settings.name, name
+            old, self.settings.port = self.settings.port, port
             self.save_settings()
-        if old != name:
-            self.log("name", old=old, new=name, new_certificate=new_authority)
-        return new_authority
-
-    def use_address(self, address: str) -> bool:
-        """The laptop's fixed address ("" for none). True if the authority is made again."""
-        address = check_address(address)
-        with self.lock:
-            old = self.settings.address
-            self.settings.address = address
-            if not address:
-                self.settings.use_address = False
-            self.save_settings()
-        if old != address:
-            self.log("address", old=old, new=address, new_certificate=bool(address))
-        return bool(address) and address != old
-
-    def set_options(self, *, discoverable: bool | None = None, use_address: bool | None = None,
-                    port: int | None = None) -> None:
-        with self.lock:
-            if discoverable is not None:
-                self.settings.discoverable = discoverable
-            if use_address is not None:
-                if use_address and not self.settings.address:
-                    raise SigninError("Set the laptop's fixed address first")
-                self.settings.use_address = use_address
-            if port is not None:
-                if not 1024 <= port <= 65535:
-                    raise SigninError("A port from 1024 to 65535")
-                self.settings.port = port
-            self.save_settings()
-        self.log("options", discoverable=self.settings.discoverable, use_address=self.settings.use_address,
-                 port=self.settings.port)
-
-    def _check_origin(self, origin: str) -> str:
-        if origin not in self.settings.origins:
-            raise SigninError(f"Open this page as {self.settings.qr_origin}")
-        return origin
-
-    def passkeys_at(self, origin: str) -> bool:
-        """Passkeys work only at the name, never at an address."""
-        return origin == self.settings.origin
+        if old != port:
+            self.log("port", old=old, new=port)
 
     # ------------------------------------------------------------ the password
 
@@ -409,88 +289,14 @@ class Signin:
     def _phone_name(name: str) -> str:
         return name.strip()[:40] or "Boss's phone"
 
-    def add_options(self, code: str, phone_name: str, origin: str) -> str:
-        """The passkey to make on the phone (JSON for navigator.credentials.create): only at the name."""
-        with self.lock:
-            if not self.passkeys_at(self._check_origin(origin)):
-                raise SigninError("Passkeys need the shop's name: open the page by its name")
-            adding = self._adding(code)
-            adding.name = self._phone_name(phone_name)
-            adding.user_id = secrets.token_bytes(16)
-            options = webauthn.generate_registration_options(
-                rp_id=self.settings.name,
-                rp_name="Pawn shop",
-                user_id=adding.user_id,
-                user_name=f"boss-{adding.name}",
-                user_display_name=f"Boss · {adding.name}",
-                timeout=120_000,
-                authenticator_selection=AuthenticatorSelectionCriteria(
-                    authenticator_attachment=AuthenticatorAttachment.PLATFORM,
-                    resident_key=(
-                        ResidentKeyRequirement.REQUIRED if self.settings.discoverable
-                        else ResidentKeyRequirement.DISCOURAGED
-                    ),
-                    require_resident_key=self.settings.discoverable,
-                    user_verification=UserVerificationRequirement.REQUIRED,
-                ),
-                exclude_credentials=[
-                    PublicKeyCredentialDescriptor(id=base64url_to_bytes(phone.credential_id))
-                    for phone in self.phones if phone.has_passkey
-                ],
-            )
-            adding.challenge = options.challenge
-            return webauthn.options_to_json(options)
-
-    def _new_phone(self, name: str, origin: str, **passkey: object) -> tuple[Phone, str]:
+    def _new_phone(self, name: str, key: str) -> tuple[Phone, str]:
         token = secrets.token_urlsafe(32)
         phone = Phone(
             id=secrets.token_hex(4), name=name, added=self.now().isoformat(sep=" ", timespec="seconds"),
-            token_hash=hashlib.sha256(token.encode()).hexdigest(), origin=origin, **passkey,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(), app_key=key,
         )
         self.phones.append(phone)
         self._save_phones()
-        return phone, token
-
-    def finish_adding(self, code: str, credential: dict | str, origin: str) -> tuple[Phone, str]:
-        """Checks the new passkey; the phone, and its token (the phone keeps it as a cookie)."""
-        with self.lock:
-            if not self.passkeys_at(self._check_origin(origin)):
-                raise SigninError("Passkeys need the shop's name: open the page by its name")
-            adding = self._adding(code)
-            if adding.challenge is None:
-                raise SigninError("Start again on the phone")
-            try:
-                verified = webauthn.verify_registration_response(
-                    credential=credential,
-                    expected_challenge=adding.challenge,
-                    expected_rp_id=self.settings.name,
-                    expected_origin=self.settings.origin,
-                    require_user_verification=True,
-                )
-            except Exception as error:  # noqa: BLE001 - the library's own errors: refused
-                self.log("add a phone: refused", reason=str(error))
-                raise SigninError(f"The passkey was not accepted: {error}") from error
-            del self.adding[code]  # the code is used
-            phone, token = self._new_phone(
-                adding.name,
-                self.settings.origin,
-                credential_id=bytes_to_base64url(verified.credential_id),
-                public_key=bytes_to_base64url(verified.credential_public_key),
-                sign_count=verified.sign_count,
-                user_id=bytes_to_base64url(adding.user_id),
-            )
-        self.log("phone added", phone=phone.name, passkey=True, discoverable=self.settings.discoverable)
-        return phone, token
-
-    def add_without_passkey(self, code: str, phone_name: str, origin: str) -> tuple[Phone, str]:
-        """At the laptop's address (no name works): the phone approves with the password only."""
-        with self.lock:
-            if self.passkeys_at(self._check_origin(origin)):
-                raise SigninError("At the shop's name, the phone is added with its passkey")
-            self._adding(code)
-            del self.adding[code]
-            phone, token = self._new_phone(self._phone_name(phone_name), origin)
-        self.log("phone added", phone=phone.name, passkey=False)
         return phone, token
 
     def add_app(self, code: str, phone_name: str, key: str, proof: str) -> tuple[Phone, str]:
@@ -504,16 +310,9 @@ class Signin:
                 self.log("add a phone: refused", reason="the app's key did not sign the code")
                 raise SigninError("The app's key did not sign the code: scan the QR code again")
             del self.adding[code]  # the code is used
-            phone, token = self._new_phone(self._phone_name(phone_name), None, app_key=key)
+            phone, token = self._new_phone(self._phone_name(phone_name), key)
         self.log("phone added", phone=phone.name, way="app")
         return phone, token
-
-    def app_phone_for(self, token: str | None) -> Phone:
-        """A phone added in the Boss OK app (a web page's phone is not one)."""
-        phone = self.phone_for(token)
-        if not phone.is_app:
-            raise NotAPhone("This phone is not added in the Boss OK app. On the PC: Add a phone, then scan its QR code.")
-        return phone
 
     def phone_for(self, token: str | None) -> Phone:
         if token:
@@ -531,10 +330,6 @@ class Signin:
             self._save_phones()
         self.log("phone removed", phone=phone.name)
         return phone
-
-    def works_here(self, phone: Phone) -> bool:
-        """Added where the page is served now (a name changed since: added again)."""
-        return phone.origin is None or phone.origin in self.settings.origins
 
     # ------------------------------------------------------------ requests
 
@@ -606,7 +401,7 @@ class Signin:
         return None
 
     def waiting(self, token: str | None) -> list[dict]:
-        """What a registered phone sees: the requests still waiting."""
+        """What an added phone sees: the requests still waiting."""
         self.phone_for(token)
         with self.lock:
             shown = []
@@ -615,7 +410,7 @@ class Signin:
                 if request.status == "waiting":
                     shown.append({"id": request.id, "action": request.action, "kind": request_kind(request.action),
                                   "computer": request.computer, "seconds": self.seconds_left(request),
-                                  "challenge": bytes_to_base64url(request.challenge)})
+                                  "challenge": b64u(request.challenge)})
             return shown
 
     def wait_for_request(self, token: str | None, seen: str = "", timeout: float = WAIT_LONGEST) -> list[dict]:
@@ -632,59 +427,14 @@ class Signin:
                 self.changed.wait(left)
 
     def history(self, token: str | None, limit: int = HISTORY) -> list[dict]:
-        """What a registered phone sees of the boss's recent OKs, newest first."""
+        """What an added phone sees of the boss's recent OKs, newest first."""
         self.phone_for(token)
         return self.storage.recent(limit)
-
-    def approve_options(self, token: str | None, request_id: str) -> str:
-        """The passkey check for this one request: its own challenge, this phone's passkey only."""
-        phone = self.phone_for(token)
-        with self.lock:
-            if not phone.has_passkey:
-                raise SigninError("This phone was added without a passkey: use the password")
-            request = self._waiting(request_id)
-            options = webauthn.generate_authentication_options(
-                rp_id=self.settings.name,
-                challenge=request.challenge,
-                timeout=REQUEST_SECONDS * 1000,
-                allow_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(phone.credential_id))],
-                user_verification=UserVerificationRequirement.REQUIRED,
-            )
-            return webauthn.options_to_json(options)
-
-    def approve(self, token: str | None, request_id: str, credential: dict | str) -> Request:
-        phone = self.phone_for(token)
-        with self.lock:
-            request = self._waiting(request_id)
-            data = json.loads(credential) if isinstance(credential, str) else credential
-            if not phone.has_passkey or data.get("id") != phone.credential_id:  # only this phone's own passkey
-                self.log("approve refused: another passkey", action=request.action, phone=phone.name,
-                         loan_id=request.loan_id)
-                raise SigninError("That passkey is not this phone's")
-            try:
-                verified = webauthn.verify_authentication_response(
-                    credential=data,
-                    expected_challenge=request.challenge,
-                    expected_rp_id=self.settings.name,
-                    expected_origin=self.settings.origin,
-                    credential_public_key=base64url_to_bytes(phone.public_key),
-                    credential_current_sign_count=phone.sign_count,
-                    require_user_verification=True,
-                )
-            except Exception as error:  # noqa: BLE001 - the library's own errors: refused
-                self.log("approve refused", action=request.action, phone=phone.name, reason=str(error),
-                         loan_id=request.loan_id)
-                raise SigninError(f"The passkey check failed: {error}") from error
-            phone.sign_count = verified.new_sign_count
-            phone.last_used = self.now().isoformat(sep=" ", timespec="seconds")
-            self._save_phones()
-            self._finish(request, "approved", "passkey", phone.name)
-            return request
 
     def approve_in_app(self, token: str | None, request_id: str, signature: str) -> Request:
         """The Boss OK app: its own key's signature over this one request's challenge (the
         phone asked for the fingerprint or its PIN first: the key works only after that)."""
-        phone = self.app_phone_for(token)
+        phone = self.phone_for(token)
         with self.lock:
             request = self._waiting(request_id)
             if not signed_by(phone.app_key, signature, app_approve_message(request.id, request.challenge)):
@@ -725,7 +475,7 @@ class Signin:
 
     def change_password(self, token: str | None, current: str, new: str, repeat: str,
                         new_password_problem: Callable[[str, str], str | None]) -> None:
-        """From a registered phone, so nobody at the PC sees it typed. `new_password_problem`:
+        """From an added phone, so nobody at the PC sees it typed. `new_password_problem`:
         the app's own rules for a new password."""
         phone = self.phone_for(token)
         with self.lock:

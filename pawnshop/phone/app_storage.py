@@ -1,10 +1,10 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""The app keeps phone sign-in in its own database (spec 6.12): the settings, the phones
-and the certificates in the settings table, so every backup carries them, and what
-happens in the change log.
+"""The app keeps the boss's phones in its own database (spec 6.12): the settings, the
+phones and the laptop's key and certificate in the settings table, so every backup
+carries them, and what happens in the change log.
 
-On a connection of its own: the phone page's server answers in threads of its own, and
+On a connection of its own: the phone link answers in threads of its own, and
 the app's main connection is only for the main thread. SQLite lets both write, one at a
 time (each waits up to 10 seconds for the other).
 """
@@ -29,7 +29,6 @@ EVENTS: dict[str, str | None] = {
     "expired": "expired",
     "cancelled": "cancelled",
     "approve refused": "check_failed",
-    "approve refused: another passkey": "check_failed",
     "wrong password": "wrong_password",
     "password refused: waiting": "waiting",
     "add a phone: QR shown": None,
@@ -37,9 +36,7 @@ EVENTS: dict[str, str | None] = {
     "phone added": "added",
     "phone removed": "removed",
     "password changed": None,
-    "name": "name",
-    "address": "address",
-    "options": "options",
+    "port": "port",
 }
 
 
@@ -91,7 +88,7 @@ class RepoStorage:
         return stored is not None and security.check_password(password, *stored)
 
     def set_password(self, password: str, by: str = "") -> None:
-        """Changed on the phone page (the app's own rules were checked first)."""
+        """Changed in the Boss OK app (the app's own rules were checked first)."""
         with self.lock:
             self.repo.set_password(*security.hash_password(password), self.password_reason(by))
 
@@ -119,7 +116,7 @@ class RepoStorage:
                           "phone": details.get("phone", ""), "how": details.get("how", "")})
         return found
 
-    # ------------------------------------------------------------ the certificates (certs.ensure)
+    # ------------------------------------------------------------ the laptop's key and certificate (certs.ensure)
 
     def load_pem(self, key: str) -> str | None:
         with self.lock:

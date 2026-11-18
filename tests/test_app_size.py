@@ -14,17 +14,13 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from helpers import PASSWORD, TODAY, cut_off, fully_visible
+from helpers import PASSWORD, TODAY, add_app, cut_off, fully_visible
 from pawnshop import db, security
 from pawnshop.repo import APP_SIZE, KEPT_ON_RESTORE, InvalidInput, Repo
 from pawnshop.ui import app_size
 from pawnshop.ui.app_size import MIN_HEIGHT, MIN_WIDTH, fit_percent, percent_for, qt_environment, saved_choice
-from pawnshop.ui.phone_service import NameCheck
-from pawnshop.ui.widgets import set_message
 from test_lost_receipts import new_case, with_loan
 from test_night_entry import type_large
-from test_boss_app_laptop import add_app
-from test_phones_app import add_phone
 from test_reports import mockup_day
 
 # ------------------------------------------------------------ how large
@@ -250,12 +246,10 @@ def every_tab(shop):
         check(f"Admin, {key}")
     admin.show_section("phones")  # Boss's phones, busy (spec 6.12)
     phones = admin.phones
-    phones.cert_button.click()
-    check("Admin, phones, the certificate's QR")
-    phones.hide_certificate()
-    set_message(phones.check_result, *phones.check_text(NameCheck(
-        "pawnshop.lan", ("192.168.77.7",), ("192.168.77.7",), False, "timed out")))  # the longest Check result
-    check("Admin, phones, a name checked")
+    phones.port_input.setText("80")
+    phones.save_button.click()
+    check("Admin, phones, a port that is not one")
+    phones.refresh()
     phones.add_button.click()
     phones.first_password.setText("wrong")
     phones.first_button.click()
@@ -264,8 +258,12 @@ def every_tab(shop):
     phones.first_button.click()
     check("Admin, phones, a new phone's QR")
     phones.stop_adding()
-    add_phone(shop.phones, "Samsung Galaxy A54 5G")
+    add_app(shop, "Samsung Galaxy A54 5G")
     phones.refresh()
+    phones.port_input.setText("8444")
+    phones.save_button.click()
+    check("Admin, phones, a new port asked")
+    phones.port_confirm.no_button.click()
     phones.phone_rows[0].remove_button.click()
     check("Admin, phones, use your phone")
     phones.boss_check.instead_button.click()
@@ -273,9 +271,9 @@ def every_tab(shop):
     phones.boss_check.ok_button.click()
     check("Admin, phones, the password here instead")
     phones.boss_check.cancel()
-    add_app(shop, "Boss's Galaxy S22 Ultra")  # the Boss OK app beside the web page (B1)
+    add_app(shop, "Boss's Galaxy S22 Ultra")
     phones.refresh()
-    check("Admin, phones, the app and the web page")
+    check("Admin, phones, two phones")
     admin.show_section("log")
     admin.change_log.oks_switch.click()
     check("Admin, change log, the boss's OKs only")
@@ -319,7 +317,7 @@ def every_phone_place(shop):
 
     mockup_day(shop)
     add_receipts(shop)
-    phone = add_phone(shop.phones, "Samsung Galaxy A54 5G")
+    phone = add_app(shop, "Samsung Galaxy A54 5G")
     window = shop.window
     for index, name in ((1, "Night entry"), (3, "Admin"), (4, "History")):
         window.tab_bar.setCurrentIndex(index)
@@ -371,9 +369,10 @@ def every_phone_place(shop):
     panel.poll()
     check("Counter, an Add money's cancel: asked somewhere else")
     shop.phones.signin.cancel(other.id)
-    shop.phones.error = "Address already in use"  # as if the phone page could not start
+    shop.phones.error = "Address already in use"  # as if the phone link could not start
     panel.again_button.click()
-    check("Counter, an Add money's cancel: the phone page not running")
+    assert panel.title.text() == "Phone link not running."  # what is looked at (it was wiped once)
+    check("Counter, an Add money's cancel: the phone link not running")
     shop.phones.error = ""
     card.cancel_ok.panel.instead_button.click()
     card.cancel_ok.panel.password_input.setText("wrong")
@@ -649,3 +648,23 @@ def test_a_scale_set_on_the_computer_is_left_to_it(tmp_path):
     result = start_on(tmp_path, [("A laptop", 1920, 1080, 150)], environment={"QT_SCALE_FACTOR": "1"})
     assert not result["made_again"] and result["percent"] is None
     assert result["main"]["ratio"] == 1.5
+
+
+def test_every_time_fits_its_column(qapp):
+    """The change log's and History's times are drawn on one line in a column of their own
+    width: the widest one (a two-digit hour, May) must fit, or its end is cut off (it was:
+    "18 Nov 2026 · 12:26 PⅯ", 18 Nov 2026). The tables' digits are all the same width."""
+    from datetime import datetime
+
+    from PySide6.QtGui import QFontMetrics
+
+    from pawnshop.ui import admin, history
+    from pawnshop.ui import strings as s
+    from pawnshop.ui.fast_table import FastTable
+
+    metrics = QFontMetrics(FastTable([("When", 100, 0)]).font_for("cellSoft", True))
+    moments = [datetime(2026, month, day, hour, minute)
+               for month in range(1, 13) for day in (10, 28) for hour in range(24) for minute in (0, 58)]
+    widest = max(metrics.horizontalAdvance(s.moment_text(moment)) for moment in moments)
+    assert widest <= admin.LOG_COLUMNS[0][0] and widest <= history.LOAN_WIDTHS[0][0]
+    assert max(metrics.horizontalAdvance(s.clock_time(moment)) for moment in moments) <= history.DAY_WIDTHS[0][0]

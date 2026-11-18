@@ -1,56 +1,17 @@
 # The boss's phone app: plan
 
-## Thant's home test (morning of 18 Nov 2026): B2 and B3 on the Samsung
+## Where we are (18 Nov 2026)
 
-Built and tested overnight on the virtual phone; this is its first time on a real one.
-About 20 minutes, then the battery overnight. Your Samsung has Boss OK 0.0.2 (B0); this
-updates it to **0.1.1** (0.1.0 with Burmese names in its own font, and no names on the
-lock screen).
-
-**A. Install 0.1.1 (by Wi-Fi; your phone is still paired with the Mac)**
-1. Phone: Settings → Security and privacy → **Auto Blocker → Off**.
-2. Phone: Settings → Developer options → **Wireless debugging → On** (same Wi-Fi as the Mac).
-3. Mac, Terminal: `cd ~/Projects/shwe-tha-min && venv/bin/python scripts/install_boss_app.py --wireless`
-   → press **Enter** (paired before). If it asks for an address instead: on the phone tap
-   the words Wireless debugging → **Pair device with pairing code**, and type what it shows.
-   (Or the cable: USB debugging on, plug in, and the same command without `--wireless`.)
-4. Boss OK opens on **Set up this phone**. Phone: Wireless debugging **Off**, Auto Blocker **On**.
-
-**B. Set it up (the Mac's sample app)**
-5. Mac: open the app (`venv/bin/python -m pawnshop.app --sample`) → **Admin** → **Type the
-   password here instead** → `1234` → **Boss's phones** → **Add a phone** → **Type the
-   password here instead** → `1234`. A QR code shows.
-6. Phone, Boss OK: name it (e.g. "Boss's Samsung app") → **Scan the QR code** → allow the
-   camera → point at the Mac's screen → fingerprint. It says **"Added: …"**. The Mac's list
-   shows it as **Boss OK app**. *(Reading a real QR code with the camera is the one thing
-   the virtual phone could not try.)*
-
-**C. Try it**
-7. Mac: **Lock** → open **History**. Within ~2 seconds Boss OK shows "The PC asks for your
-   OK · Open History" → **Approve** → fingerprint → History opens on the Mac.
-8. Do the same with **Use password** (`1234`), with **Refuse**, with one left to run out
-   (60 seconds), and with **Stop asking** on the Mac.
-9. Boss OK → **Recent OKs**: all of them. Mac: Admin → Change log → **Boss's OKs only**: the same.
-10. Boss OK → **Change the boss password**: `1234` → `5678` twice; then back to `1234`.
-11. Boss OK → **About this phone**: "Signed by" starts **70:36:E4:5C**, Secure chip **Yes (StrongBox)**.
-
-**D. The buzz**
-12. Boss OK → **Buzz when the PC asks → On** → allow notifications → "Let app always run in
-    background?" → **Allow**. It says "Battery: allowed to run in the background".
-13. Samsung: Settings → Apps → Boss OK → Battery → **Unrestricted**; Settings → Battery →
-    Background usage limits → **Never sleeping apps** → + → Boss OK.
-14. Press Home, turn the screen off, wait 2 minutes. Mac: Lock → open History. The phone
-    **buzzes** ("The PC asks for your OK · Open History"); unlock, tap it → Approve.
-
-**E. The overnight battery check**
-15. Evening: note the battery % and the time. Leave the buzz **on**, the phone on your home
-    Wi-Fi, and the Mac's app **closed** (like the shop at night: it tries quietly, at most
-    every 5 minutes).
-16. Morning: Settings → Battery → **View details** (battery usage since the last full
-    charge): Boss OK's % and the phone's total. If Boss OK is more than about 3% for the
-    night, tell me; then decide whether the buzz stays on.
-
-Send me photos of anything odd, and the two battery numbers.
+- **Thant's home test passed** on his Samsung (Boss OK 0.1.1: setting up with the
+  camera, Approve, Use password, Refuse, Recent OKs, the buzz).
+- **B5 is done:** Boss OK is the only phone way; "Type the password here instead" on
+  the PC stays the backup. The phone web page, passkeys, the shop certificate and its
+  download, the name with Check, the fixed address, the two switches, the Stage 1a
+  test program and `PHONE_SIGNIN_PLAN.md` are gone. Web-page phones in a database are
+  removed when the new version first opens it (each logged), after the usual copy.
+  Boss OK itself did not change: the Samsung's 0.1.1 keeps working.
+- **Next:** the shop test (`WINDOWS_CHECKLIST.md`, part 6), with the zip made when
+  Thant goes to the shop.
 
 ## Decisions for Thant (made overnight, 18 Nov 2026: the safer choice each time)
 
@@ -77,12 +38,32 @@ Send me photos of anything odd, and the two battery numbers.
    `tools/platform-tools/`, so the shop laptop needs no download.
 10. **Not done, as you said:** nothing installed on your Samsung tonight; no B5.
 
+**B5 (18 Nov 2026), the safer choice each time:**
+
+11. **The laptop's certificate is now its own** (self-signed): no certificate authority
+    is left. Its **key stays**, so the pin in Boss OK stays and phones already added
+    keep working; the upgrade deletes the authority and its key, and the laptop makes
+    its certificate again with the same key.
+12. **The QR code keeps its form** (`https://<address>:<port>/add/<code>#boss-ok&…`),
+    now with the laptop's own address, so Boss OK 0.1.1 reads it unchanged: no new app
+    version was needed. A camera (not Boss OK) that opens it gets only "Not here. Scan
+    Admin's QR code in the Boss OK app."
+13. **The port stays a setting** (8443), in "This laptop on the Wi-Fi", for a laptop
+    where another program needs 8443. Each phone saved the port when it was added, so
+    with phones the app asks first ("each one must be added again").
+14. **`PHONE_SIGNIN_PLAN.md` is deleted** (it was the web page's plan; git keeps it).
+    The PC's rules are in the spec (6.12), the app's in this plan.
+15. **Web-page phones are removed with a change-log row each**: "Removed Samsung A54 (it
+    used the web page, which is gone: add it again in Boss OK)", reason "App upgrade:
+    the phone web page is gone". The change log's old rows (passkey approvals, the
+    name, the address) stay and read as before.
+
 ## The plan
 
 Decided 18 Nov 2026. The boss approves on **our own Android app** ("Boss OK"), not on a
 web page: he opens the app, sees the waiting request, and approves with his fingerprint
 (or the password), or refuses. Setting a phone up happens inside the app: open it, scan
-the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2) stays.
+the QR code in Admin once, done. Since B5 it is the only phone way.
 
 ## Why an app, not the web page installed with Chrome
 
@@ -103,29 +84,33 @@ the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2)
 2. **The buzz:** yes, as a switch in the app (B3), **off to start**. The owner tries it at
    home and decides after an overnight battery test.
 3. **The web way stays** (passkeys on the phone page) until the app passes the shop test.
+   *Changed 18 Nov 2026: after the home test passed, B5 removed it.*
 4. **The laptop's address may change** (new router, power cut): the app finds the laptop
    on the Wi-Fi by itself and checks it is the same laptop by its certificate
    fingerprint. A fixed address on the router is then nice to have, not required. (B2)
 5. **Approval history:** in the app, the recent requests (time, what, approved or
    refused, by which phone) (B2); in Admin → Change log, a **"Boss's OKs only"** filter
    (B1).
-6. **When the last phone is removed, the phone page stops straight away** (B1).
+6. **When the last phone is removed, the phone link stops straight away** (B1).
 7. **The app's signing key:** where it is, a second copy outside this Mac (a USB stick
    and Google Drive), and where its password is kept: see "The signing key" below.
 
-## What stays, what changes, what goes
+## What stayed, what changed, what went (done in B5, 18 Nov 2026)
 
-- **Stays (PC):** "Use your phone" in every place; 60-second requests, each used once;
+- **Stayed (PC):** "Use your phone" in every place; 60-second requests, each used once;
   5 wrong passwords then a 1-minute wait; the change log; the Boss screen's banner;
   Admin → Boss's phones (list, Remove, Add); "Type the password here instead"; the
-  phones in the database, backups and restore; the laptop's HTTPS page and certificate
-  (the app checks its fingerprint instead of the phone installing it).
-- **Changes:** Admin's Add a phone shows a QR code for the app. A phone's row says
-  whether it is the app or the web page.
-- **Goes, after the shop test (B5):** the phone's web pages and passkeys (the webauthn
-  and cbor2 packages), the certificate download and its QR, the name with Check, the
-  "QR codes open the address" and "discoverable passkey" switches, the router-name and
-  Chrome steps in WINDOWS_CHECKLIST, and the Stage 1a test program.
+  phones in the database, backups and restore; the laptop's HTTPS link and its key
+  (the app checks its fingerprint).
+- **Changed:** Admin's Add a phone shows a QR code for the app only. "Phone page"
+  became **This laptop on the Wi-Fi**: the laptop's address now (for information) and
+  the port. The laptop's certificate is its own (no certificate authority).
+- **Went:** the phone's web pages and passkeys (the webauthn and cbor2 packages, and
+  pyOpenSSL, pyasn1, pyasn1-modules and typing-extensions, which only they needed),
+  the certificate download and its QR, the name with Check, the fixed address, the
+  "QR codes open the address" and "discoverable passkey" switches, the router-name,
+  certificate and Chrome steps in WINDOWS_CHECKLIST, the Stage 1a test program, and
+  `PHONE_SIGNIN_PLAN.md`.
 
 ## Stages (each ends with tests, a commit, and a stop for the owner)
 
@@ -147,14 +132,15 @@ the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2)
 - **B3 — the buzz (a switch, off to start; built and tested on the virtual phone, 18 Nov 2026).** A background service holds a connection to
   the laptop over the Wi-Fi; a request buzzes with a notification. Battery steps for
   Samsung, Xiaomi and Pixel. Then an overnight battery test at home.
-- **B4 — the docs (done 18 Nov 2026) and the shop.** Spec, README, WINDOWS_CHECKLIST part 7 (adb in the zip,
+- **B4 — the docs (done 18 Nov 2026) and the shop.** Spec, README, WINDOWS_CHECKLIST part 7, part 6 since B5 (adb in the zip,
   installing from the laptop by Wireless debugging), then the shop test. The checklist
   must say (learned on the owner's Samsung in B0): turn **Auto Blocker** off while
   installing (Settings → Security and privacy → Auto Blocker) and on again after; the
   script installs for the phone's own user only, so no second, empty Boss OK appears in
   Samsung's **Dual Apps** or Secure Folder (check there is one Boss OK icon).
-- **B5 — the web way goes.** Its pages and packages are removed, the full test run, the
-  zip.
+- **B5 — the web way goes (done 18 Nov 2026, after the home test).** Its pages and
+  packages are removed, web-page phones are removed at the upgrade (logged), the full
+  test run. The zip when Thant goes to the shop.
 
 ## B0: how it is built
 
@@ -169,20 +155,21 @@ the QR code in Admin once, done. The PC side of `PHONE_SIGNIN_PLAN.md` (Stage 2)
 
 ## B1: what the laptop answers the app
 
-The phone page's HTTPS server (same port as the web page) answers the app under `/app/`.
-JSON in and out. The app's token goes in a header, `Authorization: Bearer <token>`; a
-request with an `Origin` header (from a web page) is refused there, and the web page's
-cookie never works there.
+The laptop's phone link (HTTPS, port 8443, a setting) answers the app under `/app/`,
+and nothing else ("Not here"). JSON in and out. The app's token goes in a header,
+`Authorization: Bearer <token>`; a request with an `Origin` header (from a web page) is
+refused, and a cookie never works.
 
-- **The QR code** (Admin → Add a phone, as before) is one URL for both ways:
-  `https://<the page's name or address>:<port>/add/<code>#boss-ok&k=<pin>&a=<ip>,<ip>&p=<port>`.
-  The phone's camera opens it in Chrome (the web page; the part after `#` never leaves
-  the phone). The app reads the code, `k` (the laptop key's pin), `a` (the laptop's
-  addresses) and `p` (the port).
+- **The QR code** (Admin → Add a phone):
+  `https://<the laptop's address>:<port>/add/<code>#boss-ok&k=<pin>&a=<ip>,<ip>&p=<port>`.
+  The app reads the code, `k` (the laptop key's pin), `a` (the laptop's addresses) and
+  `p` (the port). (The form is from the time the web page shared it; it stays, so Boss
+  OK 0.1.1 reads it unchanged.)
 - **The pin:** base64url (no padding) of the SHA-256 of the laptop certificate's public
   key (SubjectPublicKeyInfo, DER). The app accepts the server only if its certificate's
   key has this pin; it does not check the name or address in the certificate. The
-  laptop keeps this key when its certificate is made again.
+  laptop keeps this key when its certificate is made again (its own, self-signed since
+  B5; before, a shop certificate authority made it).
 - `GET /app/hello` → `{"app": "pawnshop", "api": 1, "computer": "…"}`: for finding the
   laptop on the Wi-Fi (B2); no token.
 - `POST /app/add` `{code, name, key, proof}` → `{phone, token}`. `key`: the app's
@@ -200,7 +187,7 @@ cookie never works there.
 - `POST /app/change-password` `{current, new, repeat}` → `{changed: true}`.
 - `GET /app/history` → `{requests: [{at, status, action, phone, how}]}`: the last 20
   boss's OKs from the change log, newest first.
-- Refusals: `{error, not_a_phone, wait?}` with 403 (not a registered phone, or a web
+- Refusals: `{error, not_a_phone, wait?}` with 403 (not an added phone, or a web
   page) or 400.
 
 ## The signing key

@@ -40,7 +40,7 @@ from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import ButtonRow, Card, Chip, Notice, button, clear_layout, keyboard_links, label, page_scroll, set_prop
 
 # (width without the cell padding, stretch), like Reports' table.
-DAY_WIDTHS = [(70, 0), (140, 0), (250, 10), (320, 14), (100, 0)]
+DAY_WIDTHS = [(76, 0), (140, 0), (250, 10), (320, 14), (100, 0)]  # the time: "12:00 AM" fits (71)
 LOAN_WIDTHS = [(190, 0), (140, 0), (220, 8), (320, 14), (100, 0)]
 COLLECTED_COLUMN = 4
 DAY, LOAN, TABLE = 0, 1, 2  # the pages

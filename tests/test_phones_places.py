@@ -4,16 +4,14 @@
 asked for the password asks his phone ("Use your phone"), with the password on the PC
 behind "Type the password here instead". Until then, nothing changes (the other tests
 check each place with the password, as before)."""
-import json
 import time
 from datetime import date, timedelta
 
 import pytest
-from helpers import PASSWORD, TODAY, Shop
+from helpers import PASSWORD, TODAY, Shop, add_app, app_approves
 from PySide6.QtWidgets import QLabel
 from test_lost_receipts import new_case, open_lost, with_loan
-from test_phone_signin import call
-from test_phones_app import add_phone, approve, ca_context, phone_rows
+from test_phones_app import phone_rows
 from test_reports import choose_file, mockup_day, open_reports
 
 from pawnshop import night_draft, security
@@ -26,16 +24,16 @@ from pawnshop.ui.customer_screen import CustomerScreen
 
 
 def boss_approves(shop, phone, panel):
-    """On his phone the boss presses Approve, with his fingerprint, for the request the panel shows."""
+    """In Boss OK the boss presses Approve, with his fingerprint, for the request the panel shows."""
     assert panel.isVisible() and panel.request is not None
-    approve(shop.phones.signin, phone, panel.request.id)
+    app_approves(shop.phones.signin, phone, panel.request.id)
     panel.poll()
     shop.settle()
 
 
 @pytest.fixture
 def phone(shop):
-    return add_phone(shop.phones)
+    return add_app(shop, "Samsung A54")
 
 
 # ============================================================== no phone: as before
@@ -229,8 +227,8 @@ def test_the_change_log_names_the_loan_of_a_request_about_it(shop, phone):
     panel.ok_button.click()
     signin = shop.phones.signin
     request = panel.request
-    with pytest.raises(SigninError):  # no fingerprint: the check fails
-        signin.approve(phone.token, request.id, phone.get(signin.approve_options(phone.token, request.id), uv=False))
+    with pytest.raises(SigninError):  # not signed for this request: the check fails
+        signin.approve_in_app(phone.token, request.id, phone.signature(request.id, b"another request's challenge"))
     boss_approves(shop, phone, panel)
     rows = [entry for entry in shop.repo.audit_entries() if entry.what == "phone"][:3]
     assert [entry.old_value for entry in rows] == ["approved", "check_failed", "wrong_password"]
@@ -334,18 +332,14 @@ def test_admins_password_is_changed_on_the_phone_or_behind_the_link(shop, phone)
     assert not section.form.isVisible()  # back behind the link
 
 
-# ============================================================== the phone page
+# ============================================================== Boss OK
 
 
-def test_the_password_is_changed_on_the_phone_page_with_the_apps_rules(shop, phone):
+def test_the_password_is_changed_in_boss_ok_with_the_apps_rules(shop, phone):
     service = shop.phones
-    name, port = service.signin.settings.name, service.server.port
-    context, cookie = ca_context(service), f"boss_phone={phone.token}"
 
     def change(current, new, repeat):
-        response, data = call(context, port, "POST", "/api/change-password",
-                              {"current": current, "new": new, "repeat": repeat}, cookie=cookie, host=name)
-        return response.status, json.loads(data)
+        return phone.call("POST", "/app/change-password", {"current": current, "new": new, "repeat": repeat})
 
     assert change(PASSWORD, "abc", "abc") == (400, {"error": s.PASSWORD_TOO_SHORT.format(n=security.MIN_LENGTH),
                                                     "not_a_phone": False})
@@ -369,7 +363,7 @@ def test_a_tab_the_app_opens_as_it_starts_asks_no_phone(tmp_path, qapp):
     """Night entry's unsaved list brought back opens its tab: the lock page waits for the
     boss to press "Use your phone", rather than asking a phone nobody is looking at."""
     first = Shop(tmp_path, qapp)
-    add_phone(first.phones)
+    add_app(first)
     first.close()
     entry = NewLoan(TODAY - timedelta(days=1), "B-16", "Daw Su Su", "89 Anawrahta Road", 500_000, "Gold chain")
     night_draft.save(tmp_path / "pawnshop_night_draft.json", [entry], TODAY - timedelta(days=1))

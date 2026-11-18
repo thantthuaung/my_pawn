@@ -90,7 +90,7 @@ log = logging.getLogger("pawnshop")
 
 MAX_MATCHES = 8  # loan cards shown for a search
 LOG_PAGE = 100  # change-log rows shown at a time
-LOG_COLUMNS = [(172, 0), (120, 11), (112, 0), (160, 15), (160, 15)]
+LOG_COLUMNS = [(190, 0), (120, 11), (112, 0), (160, 15), (160, 15)]  # When: "10 May 2026 · 12:00 AM" fits (180)
 AMOUNT_FIELDS, RATE_FIELDS = s.AMOUNT_FIELDS, s.RATE_FIELDS
 DATE_FIELDS = s.DATE_FIELDS - {"go_live_date"}  # the loan's own dates
 

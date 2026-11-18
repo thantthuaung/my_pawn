@@ -4,9 +4,9 @@
 
 Shown only once a phone is added (until then each place asks for the password on the
 PC, as before). The PC shows what is asking, a 60-second countdown, Stop asking, and the
-link "Type the password here instead", which always works: the phone page down, no phone
-at hand, the 60 seconds over. No QR code: the boss opens the shop page on his phone (QR
-codes are only in Admin, to set a phone up). The Boss screen shows the request too.
+link "Type the password here instead", which always works: the phone link down, no phone
+at hand, the 60 seconds over. No QR code: the boss opens Boss OK on his phone (QR codes
+are only in Admin, to set a phone up). The Boss screen shows the request too.
 Everything is logged (Signin): approved (on which phone, how), refused, expired,
 cancelled, every wrong password.
 
@@ -157,6 +157,7 @@ class BossCheck(QFrame):
         service.start()
         self.request = service.signin.ask(action, loan_id)
         self.what.setText(action)
+        self._say_error("")  # first: on a receipt card it is the same line as the state
         if service.error:
             self._say_state(s.BOSS_CHECK_PAGE_DOWN_SHORT if self.compact else
                             s.BOSS_CHECK_PAGE_DOWN.format(error=service.error))
@@ -164,7 +165,6 @@ class BossCheck(QFrame):
             self._say_state("")
         self.password_row.hide()
         self.password_input.clear()
-        self._say_error("")
         self.again_button.hide()
         self.instead_button.show()
         self.show()

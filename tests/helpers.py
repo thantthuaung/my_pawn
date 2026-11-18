@@ -1,7 +1,16 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""A test shop for the screen tests: a fresh database with the windows open (drawn off screen)."""
+"""A test shop for the screen tests: a fresh database with the windows open (drawn off screen).
+And a pretend Boss OK app, for the boss's phones (spec 6.12)."""
+import base64
+import http.client
+import json
+import ssl
 from datetime import date, datetime
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
@@ -17,6 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 from pawnshop import db, security
+from pawnshop.phone import certs as certs_module
+from pawnshop.phone.signin import app_add_message, app_approve_message
 from pawnshop.repo import CaseStep, NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.fast_table import FastTable
@@ -40,6 +51,113 @@ class PhoneClock:
         return self.t
 
 
+def b64u(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def unb64u(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+class SoftApp:
+    """A pretend Boss OK app, doing what the real one does (PHONE_APP_PLAN.md): it reads
+    Admin's QR code, trusts the laptop only by its key's pin (no certificate authority,
+    name or address), keeps an EC P-256 key of its own (the phone keeps it in its secure
+    chip and uses it only after the fingerprint or its PIN) and signs with it."""
+
+    def __init__(self, name: str = "Boss's Samsung"):
+        self.name = name
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        self.token: str | None = None
+        self.pin = self.port = None
+        self.addresses: list[str] = []
+
+    @property
+    def public(self) -> str:
+        return b64u(self.key.public_key().public_bytes(serialization.Encoding.DER,
+                                                       serialization.PublicFormat.SubjectPublicKeyInfo))
+
+    def sign(self, message: bytes) -> str:
+        return b64u(self.key.sign(message, ec.ECDSA(hashes.SHA256())))
+
+    def scan(self, qr: str) -> str:
+        """Reads Admin's QR code as the app does: the code, the pin, the addresses, the port."""
+        page, _, extra = qr.partition("#")
+        parts = extra.split("&")
+        assert parts[0] == "boss-ok"
+        fields = dict(part.split("=", 1) for part in parts[1:])
+        self.pin, self.port, self.addresses = fields["k"], int(fields["p"]), fields["a"].split(",")
+        return page.rsplit("/add/", 1)[1]
+
+    def add_body(self, code: str) -> dict:
+        return {"code": code, "name": self.name, "key": self.public, "proof": self.sign(app_add_message(code))}
+
+    def signature(self, request_id: str, challenge: bytes) -> str:
+        """After the fingerprint (or the phone's PIN): the key signs that one request."""
+        return self.sign(app_approve_message(request_id, challenge))
+
+    def approval(self, request: dict) -> dict:
+        return {"id": request["id"], "signature": self.signature(request["id"], unb64u(request["challenge"]))}
+
+    def call(self, method: str, path: str, body: dict | None = None, token: str | None = "mine",
+             origin: str | None = None) -> tuple[int, dict]:
+        token = self.token if token == "mine" else token
+        return app_call(self.port, self.pin, method, path, body, token, origin)
+
+
+class Pinned(http.client.HTTPSConnection):
+    """Connects as the app does: the laptop is trusted only if its certificate's key has the
+    QR code's pin (not by any certificate authority, name or address)."""
+
+    def __init__(self, port: int, pin: str):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE  # the pin is the check
+        super().__init__("127.0.0.1", port, context=context, timeout=5)
+        self.pin = pin
+
+    def connect(self) -> None:
+        super().connect()
+        cert = x509.load_der_x509_certificate(self.sock.getpeercert(binary_form=True))
+        if certs_module.key_pin(cert.public_key()) != self.pin:
+            self.sock.close()
+            raise ssl.SSLError("not the shop's laptop: its key has another pin")
+
+
+def app_call(port, pin, method, path, body=None, token=None, origin=None, raw=False):
+    """One call to the phone link, as the app makes it: (status, its JSON); `raw`: its bytes."""
+    connection = Pinned(port, pin)
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if origin:
+        headers["Origin"] = origin
+    connection.request(method, path, json.dumps(body) if body is not None else None, headers)
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, data if raw else json.loads(data or b"{}")
+
+
+def add_app(shop_or_service, name: str = "Boss's Samsung") -> SoftApp:
+    """The app added with a one-time code, as from Admin's QR code (the boss said yes),
+    with the phone link running."""
+    service = getattr(shop_or_service, "phones", shop_or_service)
+    assert service.start()
+    app = SoftApp(name)
+    code = app.scan(service.add_url(service.signin.new_add_code()))
+    status, data = app.call("POST", "/app/add", app.add_body(code), token=None)
+    assert status == 200, data
+    app.token = data["token"]
+    return app
+
+
+def app_approves(signin, app: SoftApp, request_id: str):
+    """On his phone the boss presses Approve, with his fingerprint: the app's signature."""
+    request = signin.requests[request_id]
+    return signin.approve_in_app(app.token, request_id, app.signature(request_id, request.challenge))
+
+
 class Shop:
     """A test database with the main window (at its minimum, 1366×690) and the Boss screen open.
 
@@ -53,13 +171,12 @@ class Shop:
         if password and self.repo.password() is None:
             self.repo.set_password(*security.hash_password(PASSWORD), "Set for the test")
         self.today = TODAY
-        # The boss's phones (spec 6.12): their pages only on this computer, on free ports;
-        # a clock the tests move (a request lasts 60 seconds of it).
+        # The boss's phones (spec 6.12): the phone link only on this computer, on a free
+        # port; a clock the tests move (a request lasts 60 seconds of it).
         self.phone_clock = PhoneClock()
         self.phones = PhoneService(
-            self.db_path, lambda: self.repo.now(), host="127.0.0.1", port=0, cert_port=0, clock=self.phone_clock,
+            self.db_path, lambda: self.repo.now(), host="127.0.0.1", port=0, clock=self.phone_clock,
             new_password_problem=new_password_problem, addresses=lambda: [LAPTOP_ADDRESS],
-            resolve=lambda name: [LAPTOP_ADDRESS],
         )
         self.store = Store(self.repo, today=lambda: self.today, db_path=self.db_path, phones=self.phones)
         self.boss = BossScreen(self.store)

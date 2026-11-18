@@ -6,6 +6,7 @@ No Qt here, so the database can be tested on its own.
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -556,6 +557,53 @@ def _v13_cancelled_receipt_numbers(conn: sqlite3.Connection) -> None:
     )
 
 
+V14_REMOVED_REASON = "App upgrade: the phone web page is gone"
+V14_PHONE_FIELDS = ("id", "name", "added", "token_hash", "app_key", "last_used")
+
+
+def _v14_boss_ok_app_only(conn: sqlite3.Connection) -> None:
+    # 18 Nov 2026 (spec 6.12, B5): the Boss OK app is the only phone way. A phone added on
+    # the web page (it has no app key) is removed, with a change-log row of its own; the
+    # others keep only what the app uses. The settings keep only the port; the shop
+    # certificate authority goes, with its key and the laptop's certificate it made. The
+    # laptop's own key stays (the app trusts it by its pin), and the app makes its
+    # certificate again (pawnshop.phone.certs).
+    def setting(key: str) -> str | None:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def put(key: str, value: str) -> None:
+        conn.execute("UPDATE settings SET value = ? WHERE key = ?", (value, key))
+
+    now = datetime.now().isoformat(sep=" ", timespec="seconds")
+    saved = setting("phones")
+    try:
+        phones = json.loads(saved) if saved else []
+    except ValueError:
+        phones = None  # unreadable: left as it is (the app reads it as no phones)
+    if phones:
+        kept = []
+        for phone in phones:
+            if phone.get("app_key"):
+                kept.append({key: phone.get(key) for key in V14_PHONE_FIELDS})
+                continue
+            conn.execute(
+                "INSERT INTO audit_log (at, loan_id, what, old_value, new_value, reason)"
+                " VALUES (?, NULL, 'phone', 'removed', ?, ?)",
+                (now, json.dumps({"phone": phone.get("name", ""), "way": "web page"}, ensure_ascii=False),
+                 V14_REMOVED_REASON),
+            )
+        put("phones", json.dumps(kept, ensure_ascii=False))
+    settings = setting("phone_settings")
+    if settings:
+        try:
+            port = json.loads(settings).get("port")
+        except (ValueError, AttributeError):
+            port = None
+        put("phone_settings", json.dumps({"port": port} if isinstance(port, int) else {}))
+    conn.execute("DELETE FROM settings WHERE key IN ('phone_ca', 'phone_ca_key', 'phone_laptop')")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -572,6 +620,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v11_past_year_oks,
     _v12_add_money,
     _v13_cancelled_receipt_numbers,
+    _v14_boss_ok_app_only,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

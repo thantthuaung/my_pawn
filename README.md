@@ -238,7 +238,11 @@ venv\Scripts\python -m pip install -r requirements-build.txt
 ```
 
 `requirements-build.txt` is the app's own list plus PyInstaller, the tool that
-builds the `.exe`, at the exact versions used on the Mac.
+builds the `.exe`, at the exact versions used on the Mac. The app's own list is Qt,
+openpyxl (Excel), pytest (the tests), cryptography (the boss's phones) and segno (their
+QR code). Since 18 Nov 2026 it is shorter: the phone web page's packages (webauthn and
+its own needs) are gone. A `venv` folder from an older zip still has them: delete the
+folder and make it again with the two lines above.
 
 ### 5. Run the tests
 
@@ -812,85 +816,82 @@ Where the authorship shows:
 
 ## The boss's phones
 
-The boss approves boss-only actions on his own phone, so staff never see the
-password typed (spec 6.12; the plan, the tests with a real phone and the risks are
-in **PHONE_SIGNIN_PLAN.md**). **Until a phone is added, nothing changes:** the
-password is typed on the PC, as before.
+The boss approves boss-only actions in our own Android app, **Boss OK**, on his
+phone, so staff never see the password typed (spec 6.12; the plan and the risks are
+in **PHONE_APP_PLAN.md**). **Until a phone is added, nothing changes:** the password
+is typed on the PC, as before. Boss OK needs Android 11 or newer, a screen lock and a
+fingerprint. Nothing is set on the router, and no certificate goes into the phone's
+settings.
 
 **Using it.** Once a phone is added, wherever the password was asked, the PC shows
 **Use your phone**: what is asking ("Open Admin"), a 60-second countdown,
 **Stop asking**, and the link **Type the password here instead** (no QR code: QR codes
-are only in Admin, to set a phone up). On his phone the boss taps the shop icon and
-presses **Approve**, with his fingerprint, face or screen lock; or **Use password**, or
-**Refuse**. The PC goes on by itself. "Refused" or "No answer in 60 seconds" offer
-**Ask again**. The Boss screen shows "Waiting for your OK on your phone", what is asked
-and the time left, until it ends; the Customer screen shows nothing of it.
+are only in Admin, to set a phone up). The boss opens Boss OK and presses **Approve**,
+with his fingerprint or the phone's PIN; or **Use password**, or **Refuse**. The PC
+goes on by itself. "Refused" or "No answer in 60 seconds" offer **Ask again**. The Boss
+screen shows "Waiting for your OK on your phone", what is asked and the time left,
+until it ends; the Customer screen shows nothing of it.
 
 - It asks for: opening Night entry, Admin and History; Night entry's Change date;
   Reports' eyes and Export; the Counter's Special rate, Boss allows this payment,
   and Cancel on an Add money card; Lost receipts' Redeem without receipt and Close
   as not found; adding and removing a phone in Admin.
-- **Type the password here instead** always works (the phone page not running, no
+- **Type the password here instead** always works (the phone link not running, no
   phone at hand). Five wrong passwords in a row, on the PC or the phone, then a
   1-minute wait. Every wrong one is in the change log.
 - **Every phone lost:** open Admin with the link, then Boss's phones → **Remove** on
   each phone, the link, and the password. With none left, the password is typed on
   the PC again, as before.
-- **Changing the password:** on the phone page, **Change the boss password**.
-  Admin → Password has the PC's form behind the link.
+- **Changing the password:** in Boss OK, **Change the boss password**. Admin →
+  Password has the PC's form behind the link.
 - Every request is in **Admin → Change log**: approved (on which phone, and how),
   refused, no answer, cancelled. One about a loan is in that loan's History too.
   The switch **Boss's OKs only** above the change log shows just those.
 
-**Admin → Boss's phones.**
-
-- The phones, each marked **Boss OK app** or **Web page**, with **Remove** (for a
-  lost phone: the boss approves on his other phone, or the password). A removed
-  phone opens nothing any more. With the last one removed, the phone page stops.
-- **Add a phone:** the first with the boss password once; after that, the boss
-  approves on a phone he already has. Then a QR code (works once, 5 minutes): scanned
-  in the **Boss OK app**, the app is added; scanned with the phone's camera, the web
-  page opens in Chrome, as before.
-- **Shop certificate:** its QR code. Each phone installs it once, so it trusts the
-  laptop's page. It can vouch only for the shop's own names and the laptop's
-  address. The download runs only while its QR code shows.
-- **Phone page:** the name the phones open (with **Check**: does it lead to this
-  laptop, and does the page answer there?), the laptop's fixed address, the port,
-  **QR codes open the address (password only)** for a shop where no name works, and
-  **Ask for a discoverable passkey**. Whatever the shop's phone test finds is set
-  here: nothing to rebuild.
-
-**Setting it up at the shop** (router, laptop, each phone, with Samsung, Xiaomi and
-Pixel menus): **WINDOWS_CHECKLIST.md, part 6**.
-
-**Backups:** the phones, the certificate and the settings are in the database, so
-every backup has them. A restore keeps this computer's phones if it has any; a new
-laptop with none takes the backup's, and the phones keep working.
-
-**The test program** (Stage 1, kept for trying a phone without the shop's records):
-`venv/bin/python -m phone_signin_test` on the Mac, `venv\Scripts\python -m
-phone_signin_test` on Windows. The steps are in the plan.
-
-### The boss's phone app, "Boss OK" (being built)
-
-The boss approves in our own Android app instead of the web page: no certificate in
-the phone's settings, no shop name on the router (**PHONE_APP_PLAN.md**, stages
-B0–B5). Until it passes the shop test, the web page above stays. It needs Android 11
-or newer, a screen lock and a fingerprint.
+**In Boss OK.**
 
 - **Setting a phone up:** Admin → Boss's phones → **Add a phone**; on the phone, Boss OK
-  → **Scan the QR code** → the fingerprint. Nothing else on the phone or the router.
+  → **Scan the QR code** → the fingerprint.
 - **Using it:** when the PC asks, Boss OK shows what is asked and the time left, with
   **Approve** (fingerprint or the phone's PIN), **Use password** and **Refuse**. Also
   **Recent OKs**, **Change the boss password** and **About this phone**.
 - **The laptop's address changed?** Boss OK finds it on the Wi-Fi by itself, and
-  checks it is the same laptop.
+  checks it is the same laptop (by its key's fingerprint, from the QR code).
 - **The buzz:** the switch **Buzz when the PC asks** (off to start). On, the phone
   buzzes when the PC asks, even with the screen off, on the shop Wi-Fi; it keeps a
   quiet notification and uses a little battery. It needs the battery setting
-  "Unrestricted" (WINDOWS_CHECKLIST.md, part 7, has each phone's menus).
-- At the shop: **WINDOWS_CHECKLIST.md, part 7** (installing from the laptop, Auto
-  Blocker, one Boss OK icon only, the battery settings, the shop test).
+  "Unrestricted" (WINDOWS_CHECKLIST.md, part 6, has each phone's menus). On the lock
+  screen it says only the kind of request ("Turn on the special rate"), never a name
+  or amount.
+
+**Admin → Boss's phones.**
+
+- Whether the phone link is running, and where Boss OK reaches this laptop.
+- The phones, each with **Remove** (for a lost phone: the boss approves on his other
+  phone, or the password). A removed phone opens nothing any more. With the last one
+  removed, the phone link stops.
+- **Add a phone:** the first with the boss password once; after that, the boss
+  approves on a phone he already has. Then a QR code (works once, 5 minutes), scanned
+  in Boss OK.
+- **This laptop on the Wi-Fi:** its address now (for information only: Boss OK finds
+  the laptop by itself), and the **Port** (8443). Change the port only if another
+  program needs 8443: each phone must then be added again (it asks first).
+
+**At the shop:** **WINDOWS_CHECKLIST.md, part 6** (the Wi-Fi and the firewall,
+installing Boss OK from the laptop, Auto Blocker, one Boss OK icon only, the battery
+settings, the shop test).
+
+**Backups:** the phones, the laptop's key and the port are in the database, so every
+backup has them. A restore keeps this computer's phones if it has any; a new laptop
+with none takes the backup's, and the phones keep working.
+
+**The upgrade that removed the web page (18 Nov 2026).** The phone web page, its
+passkeys and the shop certificate are gone. A phone that was added on the web page is
+removed when this version first opens the records (each is in the change log: "it
+used the web page, which is gone: add it again in Boss OK"). A copy of the records is
+saved first, as before every upgrade. A phone added in Boss OK keeps working.
+
+### Building and installing Boss OK
 
 **Building it (Mac).** The code is in `android/` (Kotlin). It needs the Android SDK in
 `~/Library/Android/sdk` and Java 17 (`brew install openjdk@17`); no Android Studio.

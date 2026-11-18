@@ -1,125 +1,24 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 """The Boss OK app, the laptop's side (PHONE_APP_PLAN.md, B1; spec 6.12), with a pretend app
-that does what the real one will: it reads Admin's QR code, trusts the laptop only by its
-key's pin (no certificate authority, name or address), keeps its own key and signs with
-it. And: the phones list says app or web page, the change log's "Boss's OKs only", and
-the phone page stops with the last phone. The web way's own tests are unchanged."""
-import base64
-import http.client
-import json
+(helpers.SoftApp) that does what the real one does: it reads Admin's QR code, trusts the
+laptop only by its key's pin (no certificate authority, name or address), keeps its own
+key and signs with it. And: the change log's "Boss's OKs only", and the phone link stops
+with the last phone."""
 import ssl
 import threading
 import time
-from datetime import datetime, timedelta, timezone
 
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from helpers import LAPTOP_ADDRESS, PASSWORD
-from test_phones_app import add_phone, phone_rows, phones_section
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from helpers import LAPTOP_ADDRESS, PASSWORD, Pinned, SoftApp, add_app, app_call, b64u, unb64u
+from test_phones_app import phone_rows, phones_section
 
-from pawnshop.phone import certs as certs_module
-from pawnshop.phone.signin import (
-    HISTORY, REQUEST_SECONDS, SigninError, app_add_message, app_approve_message, request_kind,
-)
+from pawnshop.phone.signin import HISTORY, REQUEST_SECONDS, SigninError, app_add_message, request_kind
 from pawnshop.ui import strings as s
 from pawnshop.ui.admin import log_cells
 from pawnshop.ui.widgets import Chip
-
-
-def b64u(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-def unb64u(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-class SoftApp:
-    """A pretend Boss OK app: an EC P-256 key of its own (the phone keeps it in its secure
-    chip and uses it only after the fingerprint or its PIN), and the token it was given."""
-
-    def __init__(self, name: str = "Boss's Samsung"):
-        self.name = name
-        self.key = ec.generate_private_key(ec.SECP256R1())
-        self.token: str | None = None
-        self.pin = self.port = None
-
-    @property
-    def public(self) -> str:
-        return b64u(self.key.public_key().public_bytes(serialization.Encoding.DER,
-                                                       serialization.PublicFormat.SubjectPublicKeyInfo))
-
-    def sign(self, message: bytes) -> str:
-        return b64u(self.key.sign(message, ec.ECDSA(hashes.SHA256())))
-
-    def scan(self, qr: str) -> str:
-        """Reads Admin's QR code as the app does: the code, the pin, the addresses, the port."""
-        page, _, extra = qr.partition("#")
-        parts = extra.split("&")
-        assert parts[0] == "boss-ok"
-        fields = dict(part.split("=", 1) for part in parts[1:])
-        self.pin, self.port, self.addresses = fields["k"], int(fields["p"]), fields["a"].split(",")
-        return page.rsplit("/add/", 1)[1]
-
-    def add_body(self, code: str) -> dict:
-        return {"code": code, "name": self.name, "key": self.public, "proof": self.sign(app_add_message(code))}
-
-    def approval(self, request: dict) -> dict:
-        return {"id": request["id"],
-                "signature": self.sign(app_approve_message(request["id"], unb64u(request["challenge"])))}
-
-    def call(self, method: str, path: str, body: dict | None = None, token: str | None = "mine",
-             origin: str | None = None) -> tuple[int, dict]:
-        token = self.token if token == "mine" else token
-        return app_call(self.port, self.pin, method, path, body, token, origin)
-
-
-class Pinned(http.client.HTTPSConnection):
-    """Connects as the app does: the laptop is trusted only if its certificate's key has the
-    QR code's pin (not by any certificate authority, name or address)."""
-
-    def __init__(self, port: int, pin: str):
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE  # the pin is the check
-        super().__init__("127.0.0.1", port, context=context, timeout=5)
-        self.pin = pin
-
-    def connect(self) -> None:
-        super().connect()
-        cert = x509.load_der_x509_certificate(self.sock.getpeercert(binary_form=True))
-        if certs_module.key_pin(cert.public_key()) != self.pin:
-            self.sock.close()
-            raise ssl.SSLError("not the shop's laptop: its key has another pin")
-
-
-def app_call(port, pin, method, path, body=None, token=None, origin=None) -> tuple[int, dict]:
-    connection = Pinned(port, pin)
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    if origin:
-        headers["Origin"] = origin
-    connection.request(method, path, json.dumps(body) if body is not None else None, headers)
-    response = connection.getresponse()
-    data = json.loads(response.read() or b"{}")
-    connection.close()
-    return response.status, data
-
-
-def add_app(shop, name: str = "Boss's Samsung") -> SoftApp:
-    """The app added with a one-time code, as from Admin's QR code (the boss said yes)."""
-    service = shop.phones
-    assert service.start()
-    app = SoftApp(name)
-    code = app.scan(service.add_url(service.signin.new_add_code()))
-    status, data = app.call("POST", "/app/add", app.add_body(code), token=None)
-    assert status == 200, data
-    app.token = data["token"]
-    return app
 
 
 def waiting(app: SoftApp) -> list[dict]:
@@ -138,11 +37,9 @@ def test_the_app_is_added_with_admins_qr_code_and_its_own_key(shop):
     section.first_button.click()  # the first phone: the boss password once
     qr = section.add_qr_text
     service = shop.phones
-    settings = service.signin.settings
-    # One QR code for both ways: the camera opens the web page in Chrome (nothing after # is
-    # sent); the app reads the laptop key's pin, the laptop's addresses and the port.
+    # The app reads the one-time code, the laptop key's pin, the laptop's addresses and the port.
     code = qr.split("#")[0].rsplit("/add/", 1)[1]
-    assert qr.split("#")[0] == f"{settings.qr_origin}/add/{code}" == section.add_url.text()
+    assert qr.split("#")[0] == f"https://{LAPTOP_ADDRESS}:{service.server.port}/add/{code}"
     app = SoftApp()
     assert app.scan(qr) == code
     assert app.pin == service.certs().laptop_pin and LAPTOP_ADDRESS in app.addresses
@@ -155,7 +52,7 @@ def test_the_app_is_added_with_admins_qr_code_and_its_own_key(shop):
     section._watch_adding()
     assert section.result.text() == "Added: Boss's Samsung, in the Boss OK app." and not section.add_box.isVisible()
     [row] = section.phone_rows
-    assert [chip.text() for chip in row.findChildren(Chip)] == ["Boss OK app", "Fingerprint or PIN"]
+    assert [chip.text() for chip in row.findChildren(Chip)] == ["Fingerprint or PIN"]
     other = SoftApp("Another")  # a code works once
     other.scan(qr)
     assert other.call("POST", "/app/add", other.add_body(code), token=None)[0] == 400
@@ -176,7 +73,7 @@ def test_the_app_must_prove_its_key_and_a_code_runs_out(shop):
     with pytest.raises(SigninError, match="can't be read"):
         signin.add_app(code, "x", "not a key", "")
     phone, _ = signin.add_app(code, "Boss's Samsung", app.public, app.sign(app_add_message(code)))  # still good
-    assert phone.is_app and phone.origin is None and not phone.has_passkey
+    assert phone.app_key == app.public
     with pytest.raises(SigninError, match="run out or was used"):  # used: even with the QR still showing
         signin.add_app(code, "Twice", stranger.public, stranger.sign(app_add_message(code)))
     again = signin.new_add_code()
@@ -193,18 +90,6 @@ def test_the_app_trusts_the_laptop_only_by_its_keys_pin(shop):
     assert app.call("GET", "/app/hello")[0] == 200
     with pytest.raises(ssl.SSLError, match="another pin"):  # another laptop on the Wi-Fi, or a fake one
         app_call(app.port, b64u(bytes(32)), "GET", "/app/hello")
-
-
-def test_the_laptop_keeps_its_key_so_the_app_keeps_trusting_it():
-    keys = {}
-    now = datetime(2026, 11, 18, 9, 0, tzinfo=timezone.utc)
-    first = certs_module.ensure(keys.get, keys.__setitem__, ["pawnshop.lan"], "192.168.1.50", now)
-    pin = first.laptop_pin
-    renewed = certs_module.ensure(keys.get, keys.__setitem__, ["pawnshop.lan"], "192.168.1.50",
-                                  now + timedelta(days=380))  # a new laptop certificate
-    assert renewed.laptop.serial_number != first.laptop.serial_number and renewed.laptop_pin == pin
-    other = certs_module.ensure(keys.get, keys.__setitem__, ["shop.example"], "10.0.0.9", now)  # a new authority
-    assert other.ca != first.ca and other.laptop_pin == pin
 
 
 # ============================================================== approving
@@ -253,7 +138,7 @@ def test_the_app_uses_the_password_refuses_and_changes_the_password(shop):
         status, data = app.call("POST", "/app/password", {"id": request.id, "password": "wrong"})
         assert status == 400 and data["error"] == "That is not the password. Try again."
     status, data = app.call("POST", "/app/password", {"id": request.id, "password": "wrong"})
-    assert data["wait"] == 60  # 5 wrong in a row, counted with the PC and the web page
+    assert data["wait"] == 60  # 5 wrong in a row, counted with the PC
     shop.phone_clock.t += 61
     request = signin.ask("Open Admin")
     status, data = app.call("POST", "/app/password", {"id": request.id, "password": PASSWORD})
@@ -268,16 +153,15 @@ def test_the_app_uses_the_password_refuses_and_changes_the_password(shop):
 
 def test_only_the_app_with_its_token_and_never_a_web_page(shop):
     app = add_app(shop)
-    web = add_phone(shop.phones)  # a phone on the web page: its token is not the app's
     shop.phones.signin.ask("Open History")
     assert app.call("GET", "/app/requests", token=None)[1]["not_a_phone"] is True
-    status, data = app.call("GET", "/app/requests", token=web.token)
-    assert status == 403 and "not added in the Boss OK app" in data["error"]
-    origin = f"https://{shop.phones.signin.settings.name}:{app.port}"
+    status, data = app.call("GET", "/app/requests", token="someone else's")
+    assert status == 403 and "not added" in data["error"]
+    origin = f"https://{LAPTOP_ADDRESS}:{app.port}"
     status, data = app.call("GET", "/app/requests", origin=origin)  # from a web page, even with the token
     assert status == 403 and data["error"] == "Only the Boss OK app"
     assert app.call("POST", "/app/refuse", {"id": "x"}, origin=origin)[0] == 403
-    # The app's token as the web page's cookie: the web page's requests are its own, as before.
+    # The app's token as a cookie (as a web page would keep it): nothing.
     connection = Pinned(app.port, app.pin)
     connection.request("GET", "/app/requests", headers={"Cookie": f"boss_phone={app.token}"})
     assert connection.getresponse().status == 403
@@ -350,14 +234,6 @@ def test_the_buzz_is_told_as_soon_as_the_pc_asks(shop):
 # ============================================================== Admin
 
 
-def test_the_phones_list_says_app_or_web_page(shop):
-    add_phone(shop.phones, "Samsung A54")  # the web page, with its passkey
-    add_app(shop, "Boss's Samsung")
-    section = phones_section(shop)
-    chips = [[chip.text() for chip in row.findChildren(Chip)] for row in section.phone_rows]
-    assert chips == [["Web page", "Fingerprint or face"], ["Boss OK app", "Fingerprint or PIN"]]
-
-
 def test_the_change_log_shows_only_the_boss_oks(shop):
     admin = shop.open_tab(3)  # an OK: Open Admin (no phone yet: not a phone row)
     app = add_app(shop)
@@ -388,7 +264,7 @@ def test_the_change_log_says_when_there_are_no_oks_yet(shop):
     assert admin.change_log.empty.isVisible() and admin.change_log.empty.text() == "No boss's OKs yet."
 
 
-def test_the_phone_page_stops_when_the_last_phone_is_removed(shop):
+def test_the_phone_link_stops_when_the_last_phone_is_removed(shop):
     service = shop.phones
     first = add_app(shop, "Boss's Samsung")
     add_app(shop, "Boss's Redmi")

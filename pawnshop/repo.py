@@ -35,9 +35,9 @@ LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it 
 DEFAULT_LARGE_AMOUNT = 20_000_000
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
 # The boss's phones (spec 6.12): kept in the database, so every backup carries them. JSON
-# (the settings, the phones) and PEM texts (the shop certificate authority, the laptop's).
+# (the settings, the phones) and PEM texts (the laptop's key and certificate).
 PHONE_SETTINGS, PHONES = "phone_settings", "phones"
-PHONE_PEMS = {"ca": "phone_ca", "ca_key": "phone_ca_key", "laptop": "phone_laptop", "laptop_key": "phone_laptop_key"}
+PHONE_PEMS = {"laptop": "phone_laptop", "laptop_key": "phone_laptop_key"}
 PHONE_KEYS = (PHONE_SETTINGS, PHONES, *PHONE_PEMS.values())
 PHONE_LOG = "phone"  # the change log's name for phone sign-in rows (old_value: what happened; new_value: JSON)
 # The boss's OKs: how each request ended (Admin → Change log → Boss's OKs only; the app's recent OKs).
@@ -1015,7 +1015,7 @@ class Repo:
 
         The boss's phones (spec 6.12): this computer's stay if it has any phone, so a phone
         removed since the backup stays removed. On a computer with none (a new laptop), the
-        backup's phones, certificates and settings come with it, if it has any."""
+        backup's phones, the laptop's key and the settings come with it, if it has any."""
         take_backups_phones = self.has_phones() and not _has_phones(kept.get(PHONES))
         with transaction(self.conn):
             for key, value in kept.items():
@@ -1036,7 +1036,7 @@ class Repo:
     # ------------------------------------------------------------ the boss's phones
 
     def phone_value(self, key: str) -> str | None:
-        """Phone sign-in's settings, phones or certificates (PHONE_KEYS), as saved."""
+        """The boss's phones' settings, phones, or the laptop's key or certificate (PHONE_KEYS), as saved."""
         if key not in PHONE_KEYS:
             raise InvalidInput(f"{key} is not a phone sign-in setting")
         return self.get_setting(key)

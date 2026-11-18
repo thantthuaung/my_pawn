@@ -31,6 +31,9 @@ venv\Scripts\python scripts\seed_sample_data.py
 ```
 
 - `--version` says `Python 3.12.10`.
+- `pip install` brings the app's packages (a shorter list since 18 Nov 2026: the
+  phone web page's packages are gone). If `C:\PawnShop\shwe-tha-min` already had a
+  `venv` folder from an older zip, delete that folder first, then type the lines again.
 - `pytest` ends with `passed` and no `failed`. **If anything fails, stop** and
   take a photo of the screen.
 - PyInstaller ends with `Build complete!`.
@@ -158,165 +161,44 @@ venv\Scripts\python scripts\time_lists.py
   number**. Night entry now shows W-3457.
 - [ ] Admin → Backup → **Back up now** to the USB drive (it remembers the folder).
 
-## 6. The boss's phones (after the phone test)
+## 6. The boss's phones: Boss OK
 
 Until a phone is added, **nothing changes**: the password is typed on the PC, as
-before. Do this part once the shop's phone test (`PHONE_SIGNIN_PLAN.md`, "Shop
-test") has shown which name works. Whatever it found is a setting in **Admin →
-Boss's phones**: nothing to rebuild.
+before. The boss approves in our own app, **Boss OK** (`PHONE_APP_PLAN.md`): nothing
+to set on the router, no certificate on the phone. Each phone needs **Android 11 or
+newer**, a screen lock and a fingerprint. The zip brings `dist\boss-ok-<version>.apk`
+and adb for Windows in `tools\platform-tools\`.
 
-**While the laptop has internet:** nothing extra (step 3 installs the phone
-packages too). **On each phone, while it has internet:** update **Chrome** and
-**Google Play services** in the Play Store. The phone needs a screen lock with
-fingerprint or face.
-
-### Router (photograph each settings page you change)
+### Router and laptop
 
 - [ ] The laptop and the phones use the same **main Wi-Fi**, not a guest network.
-- [ ] **AP isolation / client isolation: Off** for that Wi-Fi.
-- [ ] A **fixed address for the laptop**: a DHCP reservation for the laptop's Wi-Fi
-  MAC address, for example `192.168.1.50` (turn off Random hardware addresses on
-  the laptop first, below, so its MAC address stays the same).
-- [ ] If the router has "local DNS", "host names" or "DNS entries": add **`pawnshop`**
-  pointing to that address. Write down the full name it gives (for example
-  `pawnshop.lan` or `pawnshop.home`).
+- [ ] **AP isolation / client isolation: Off** for that Wi-Fi (photograph the page if
+  you change it).
+- [ ] Laptop: Settings → Network & internet → Wi-Fi → the shop network: **Network
+  profile type: Private**.
+- [ ] Laptop: Settings → System → Power: **Sleep: Never** while plugged in. The phones
+  can't reach a sleeping laptop.
+- [ ] A fixed address for the laptop is **not needed**: Boss OK finds the laptop on the
+  Wi-Fi by itself and checks it is the same laptop. Admin → Boss's phones → **This
+  laptop on the Wi-Fi** shows its address now, for information.
+- [ ] **Firewall:** the first time the app starts its phone link (the first **Add a
+  phone**), Windows asks: tick **Private networks** → **Allow access**. If it doesn't
+  ask and the phones can't reach it, in Command Prompt **run as administrator**:
+  `netsh advfirewall firewall add rule name="Pawn shop phones" dir=in action=allow protocol=TCP localport=8443 profile=private`
+- [ ] The pawn shop app open on the laptop.
 
-### Laptop
-
-- [ ] Settings → Network & internet → Wi-Fi → the shop network: **Network profile
-  type: Private**, and **Random hardware addresses: Off**.
-- [ ] Settings → System → Power: **Sleep: Never** while plugged in. The phones can't
-  reach a sleeping laptop.
-- [ ] If the test used the laptop's own name: Settings → System → About → **Rename
-  this PC** to `PAWNSHOP`, then restart (its name is then `pawnshop.local`).
-- [ ] **Firewall:** the first time the app starts its phone page (the **Check**
-  button below does it), Windows asks: tick **Private networks** → **Allow access**.
-  If it doesn't ask and the phones can't reach it, in Command Prompt **run as
-  administrator**:
-  `netsh advfirewall firewall add rule name="Pawn shop phones" dir=in action=allow protocol=TCP localport=8443,8080 profile=private`
-
-### In the app: Admin → Boss's phones → Phone page
-
-Set these **before** any phone installs the certificate. A name or address
-changed later makes a new certificate, and every phone then installs it again.
-
-- [ ] **This laptop's fixed address:** press **Use 192.168.1.50** (the laptop's
-  address now). It must be the address the router reserved. If the app says
-  "This laptop is not at … now", the reservation is not working yet.
-- [ ] **Name:** type the name the test found (for example `pawnshop.lan`) and press
-  **Check**. It must say "… leads to this laptop (192.168.1.50), and the phone page
-  answers there." Anything else says what to fix.
-- [ ] **If no name worked in the test:** turn on **QR codes open the address
-  (password only)**. The phones then open `https://192.168.1.50:8443` and approve
-  with the password typed **on the phone** (no fingerprint: passkeys need a name).
-- [ ] **If adding a phone failed in the test without it:** turn on **Ask for a
-  discoverable passkey**.
-- [ ] Leave the **Port** at 8443. Press **Save**.
-
-### Each phone
+### Each phone: join the shop Wi-Fi
 
 Menus differ between makes and Android versions. If a menu below isn't there,
 **search Settings** for the words in bold.
 
 - [ ] **Join the shop Wi-Fi.** If it says the network has no internet, choose to
-  **stay connected** (and "don't ask again"). So that it doesn't leave the Wi-Fi
-  for mobile data:
+  **stay connected** (and "don't ask again"). So that it doesn't leave the Wi-Fi for
+  mobile data:
   - Samsung: Settings → Connections → Wi-Fi → ⋮ → **Intelligent Wi-Fi** → **Switch
     to mobile data: Off**.
   - Xiaomi: Settings → Wi-Fi → **Wi-Fi assistant** → switching to mobile data **Off**.
   - Pixel: Settings → Network & internet → **Adaptive connectivity: Off**.
-- [ ] **Chrome:** ⋮ → Settings → Privacy and security → **Use secure DNS: Off**.
-- [ ] **Private DNS: Off** (or Automatic):
-  - Samsung: Settings → Connections → More connection settings → **Private DNS**.
-  - Xiaomi: Settings → Connection & sharing → **Private DNS**.
-  - Pixel: Settings → Network & internet → **Private DNS**.
-- [ ] **The shop certificate:** on the laptop, Admin → Boss's phones → Shop
-  certificate → **Show its QR code**. Scan it with the phone's camera, open the
-  link, press **Download shop-ca.crt**, and check the code on the phone matches
-  the fingerprint on the laptop. Then install it:
-  - Samsung: Settings → Security and privacy → More security settings → **Install
-    from device storage** → **CA certificate** → Install anyway → `shop-ca.crt`.
-  - Xiaomi: Settings → Passwords & security → Privacy → Encryption & credentials →
-    **Install a certificate** → **CA certificate** → Install anyway → `shop-ca.crt`.
-  - Pixel: Settings → Security & privacy → More security & privacy → Encryption &
-    credentials → **Install a certificate** → **CA certificate** → Install anyway →
-    `shop-ca.crt`.
-  - Any phone: **search Settings for "CA certificate"**.
-
-  A notice "Network may be monitored" may appear afterwards; it is harmless.
-  Press **Hide it** on the laptop (the download stops).
-- [ ] **Open the page:** in Chrome type the address the laptop shows under Boss's
-  phones ("The phone page is running: https://pawnshop.lan:8443"). It must open
-  with **no warning** and say "This phone is not added".
-- [ ] **Add the phone:** on the laptop, Boss's phones → **Add a phone**. The first
-  phone: type the boss password once. After that: the boss approves on a phone he
-  already has (or **Type the password here instead**). A QR code shows: scan it,
-  give the phone a name (for example "Boss's Samsung"), press **Add this phone**,
-  and use the fingerprint. The laptop says "Added: …".
-- [ ] Chrome ⋮ → **Add to Home screen**: the shop icon. The boss opens it from there.
-
-### Check
-
-- [ ] Press **Lock**, then open **Admin**: the PC shows **Use your phone** with "Open
-  Admin" and a 60-second countdown (no QR code). The **Boss screen** shows "Waiting
-  for your OK on your phone", "Open Admin" and the time left; the **Customer
-  screen** shows nothing of it. Tap the shop icon on the phone → **Approve** →
-  fingerprint: Admin opens, and the Boss screen's banner goes. Do the same for Night
-  entry and History.
-- [ ] **Stop asking** on the PC: the panel and the Boss screen's banner go.
-- [ ] The places inside: Night entry → **Change date**; Reports → an **eye** and
-  **Export to Excel**; Counter → **Special rate**, **Boss allows this payment** (B-1),
-  **🔒 Cancel** on an Add money card; Lost receipts → **Redeem without receipt** and
-  **Close as not found**. Each asks the phone.
-- [ ] **Refuse** on the phone: the PC says "Refused on …" and **Ask again**. Wait 60
-  seconds: "No answer in 60 seconds."
-- [ ] **Type the password here instead** on the PC: it works. Five wrong passwords:
-  "Wait 60 seconds". Then, on the phone, **Use password**.
-- [ ] **Every phone lost:** Admin → Boss's phones → **Remove** → **Type the password
-  here instead** → the password: removed. (Add the phone again afterwards.)
-- [ ] On the phone page, **Change the boss password**. Then open Admin on the PC with
-  **Type the password here instead** and the new password.
-- [ ] Restart the **router**, then the **laptop**: it still works (Boss's phones still
-  shows 192.168.1.50).
-- [ ] Lock the phone for 10 minutes, then try again. Try with mobile data **off**
-  and **on**.
-- [ ] A second phone: add it the same way (the boss approves on the first one).
-- [ ] **Remove** (for a lost phone): Boss's phones → Remove → approve on the other
-  phone. The removed phone's page says "This phone is not added".
-- [ ] Admin → **Change log**: every request is there (approved on which phone, refused,
-  no answer, cancelled) and every wrong password.
-- [ ] Admin → Backup → **Back up now** to the USB drive: the phones are in the backup.
-
-### If the phones don't work
-
-- **A certificate warning** in Chrome: the certificate is not installed, or the name
-  or address changed after it was (a new certificate): install it again.
-- **"This site can't be reached":** the same Wi-Fi? Client isolation off? The laptop
-  awake? Firewall (Private)? Press **Check** in Boss's phones.
-- **Check says the name leads to this laptop, but the phone can't find it:** Chrome
-  "Use secure DNS" and Private DNS must be off. If it still can't: turn on **QR
-  codes open the address (password only)**.
-- **Adding the phone fails:** turn on **Ask for a discoverable passkey** and try
-  again; or add it once with mobile data on.
-- **"This phone is not added" after changing the name:** passkeys belong to a name:
-  remove the phone and add it again.
-- **No phone at hand:** **Type the password here instead** always works.
-
-## 7. The Boss OK app on the boss's phones (instead of the web page)
-
-The boss approves in our own app, **Boss OK**: no certificate on the phone, no name on
-the router (`PHONE_APP_PLAN.md`). Part 6's web page stays as a fallback until this has
-passed at the shop. Each phone needs **Android 11 or newer**, a screen lock and a
-fingerprint. The zip brings `dist\boss-ok-<version>.apk` and adb for Windows in
-`tools\platform-tools\`.
-
-### Router and laptop
-
-- [ ] As in part 6: the same **main Wi-Fi** (no guest network), **client isolation
-  off**, the laptop's network **Private**, **Sleep: Never**, and the firewall rule for
-  port 8443. A fixed address for the laptop is **nice to have, not required**: Boss
-  OK finds the laptop on the Wi-Fi by itself and checks it is the same laptop.
-- [ ] The pawn shop app open on the laptop.
 
 ### Each phone: install Boss OK (once, about 5 minutes)
 
@@ -353,7 +235,7 @@ fingerprint. The zip brings `dist\boss-ok-<version>.apk` and adb for Windows in
   password once; after that the boss's OK, or **Type the password here instead**).
 - [ ] On the phone: open **Boss OK**, check its name, **Scan the QR code**, allow the
   camera once, point it at the laptop's QR code, then the fingerprint. It says
-  **"Added: …"**; the laptop's list shows the phone as **Boss OK app**.
+  **"Added: …"**; the laptop's list shows the phone with **Fingerprint or PIN**.
 
 ### The buzz (optional: Boss OK's switch, off to start)
 
@@ -373,20 +255,40 @@ fingerprint. The zip brings `dist\boss-ok-<version>.apk` and adb for Windows in
 
 ### The shop test
 
-- [ ] Press **Lock**, open **Admin**: within a few seconds Boss OK shows "The PC asks
-  for your OK · Open Admin" → **Approve** → fingerprint: Admin opens. The Boss
-  screen's banner goes.
-- [ ] **Use password**, **Refuse**, one left to run out (60 seconds), and **Stop
-  asking** on the PC: each is right in Boss OK and on the PC.
-- [ ] With **mobile data on** (the shop Wi-Fi has no internet): still works.
+- [ ] Press **Lock**, then open **Admin**: the PC shows **Use your phone** with "Open
+  Admin" and a 60-second countdown (no QR code). The **Boss screen** shows "Waiting
+  for your OK on your phone", "Open Admin" and the time left; the **Customer screen**
+  shows nothing of it. Within a few seconds Boss OK shows "The PC asks for your OK ·
+  Open Admin" → **Approve** → fingerprint: Admin opens, and the Boss screen's banner
+  goes. Do the same for Night entry and History.
+- [ ] **Stop asking** on the PC: the panel, Boss OK's request and the Boss screen's
+  banner go.
+- [ ] The places inside: Night entry → **Change date**; Reports → an **eye** and
+  **Export to Excel**; Counter → **Special rate**, **Boss allows this payment** (B-1),
+  **🔒 Cancel** on an Add money card; Lost receipts → **Redeem without receipt** and
+  **Close as not found**. Each asks the phone.
+- [ ] **Refuse** in Boss OK: the PC says "Refused on …" and **Ask again**. Wait 60
+  seconds: "No answer in 60 seconds."
+- [ ] **Type the password here instead** on the PC: it works. Five wrong passwords:
+  "Wait 60 seconds". Then, in Boss OK, **Use password**.
+- [ ] With **mobile data on** (the shop Wi-Fi has no internet): still works. Lock the
+  phone for 10 minutes, then try again.
+- [ ] In Boss OK, **Change the boss password**. Then open Admin on the PC with **Type
+  the password here instead** and the new password.
 - [ ] **Recent OKs** in Boss OK, and Admin → Change log → **Boss's OKs only**: the same.
-- [ ] **The laptop's address changes:** restart the router (or give the laptop another
-  address): Boss OK says "Looking for the shop's laptop…", then "Connected" by itself.
+- [ ] **The laptop's address changes:** restart the router, then the laptop (or give the
+  laptop another address): Boss OK says "Looking for the shop's laptop…", then
+  "Connected" by itself.
 - [ ] **The buzz** (if on): the phone's screen off for 10 minutes; then Lock and open
   Admin on the PC: the phone buzzes; tap it → Approve.
-- [ ] **Remove** a phone in Admin (with another phone still added): Boss OK on it says
-  "This phone was removed on the PC".
-- [ ] Admin → Backup → **Back up now**.
+- [ ] A second phone: add it the same way (the boss approves on the first one).
+- [ ] **Remove** a phone in Admin (with another phone still added): approve on the
+  other phone; Boss OK on the removed one says "This phone was removed on the PC".
+- [ ] **Every phone lost:** Admin → Boss's phones → **Remove** → **Type the password
+  here instead** → the password: removed. (Add the phone again afterwards.)
+- [ ] Admin → **Change log**: every request is there (approved on which phone, refused,
+  no answer, cancelled) and every wrong password.
+- [ ] Admin → Backup → **Back up now** to the USB drive: the phones are in the backup.
 
 ### If Boss OK doesn't work
 
