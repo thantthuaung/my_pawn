@@ -109,11 +109,13 @@ class BuzzService : Service() {
         var seen = ""
         var pause = 0L
         var lastFind = 0L
+        var findEvery = FIND_FIRST_MS
         while (running) {
             if (!saved.isSetUp || !saved.buzz) return stopSelf()
             try {
                 val body = laptop.call("GET", "/app/wait?seen=$seen", timeoutMs = 5000, readMs = 35_000)
                 pause = 0
+                findEvery = FIND_FIRST_MS
                 val request = Waiting.list(body).firstOrNull()
                 when {
                     request == null -> Buzz.clear(this)
@@ -128,19 +130,23 @@ class BuzzService : Service() {
                     Buzz.clear(this)
                     return stopSelf()
                 }
-                // Not there: where it was, else (now and then, it costs battery) the whole Wi-Fi.
-                if (error.unreachable && SystemClock.elapsedRealtime() - lastFind > FIND_EVERY_MS) {
+                // Not there (the shop closed, or the phone away from it): where it was, now and
+                // then, and the whole Wi-Fi less and less often (it costs battery).
+                if (error.unreachable && SystemClock.elapsedRealtime() - lastFind > findEvery) {
                     lastFind = SystemClock.elapsedRealtime()
                     try { laptop.find(); continue } catch (ignored: LaptopError) { }
+                    findEvery = (findEvery * 2).coerceAtMost(FIND_LONGEST_MS)
                 }
-                pause = (pause * 2).coerceIn(5_000L, 60_000L)
+                pause = (pause * 2).coerceIn(5_000L, PAUSE_LONGEST_MS)
                 try { Thread.sleep(pause) } catch (stopped: InterruptedException) { return }
             }
         }
     }
 
     private companion object {
-        const val FIND_EVERY_MS = 10 * 60_000L
+        const val FIND_FIRST_MS = 10 * 60_000L // then 20, 40, 60 minutes while it is not found
+        const val FIND_LONGEST_MS = 60 * 60_000L
+        const val PAUSE_LONGEST_MS = 5 * 60_000L // between tries where it was
     }
 }
 
