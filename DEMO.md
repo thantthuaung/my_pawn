@@ -5,8 +5,8 @@ from `scripts/seed_sample_data.py`. The Counter finds each by its first line: th
 date **20 Oct 2026** (the same day last month) and the amount.
 
 Your phone has **Boss OK 0.2.3**: pages at the bottom (**Items** · **Approve** · **Look up**
-· **More**). If 0.2.3 is not ready, the tag `demo-2026-11-20-v2` with Boss OK 0.2.2 is the
-fallback (Send to count shows on the phone only when counted; Look up by item number); the
+· **More**). If 0.2.3 misbehaves, fall back to the tag `demo-2026-11-20-v2`: the exact commands
+are at the end, "Falling back to v2" (about 3 minutes); Boss OK 0.2.3 stays on the phone. The
 last resort is the tag `demo-2026-11-20` with Boss OK 0.1.1 (skip the steps marked *0.2.0*).
 Whichever you use, make the sample data with that version (step 1 below).
 
@@ -107,3 +107,31 @@ the demo, with the phone and the time. Then **Lock**.
 - **A loan isn't found:** check the date says **20 Oct 2026**. If the sample was made on
   another day, use the date it printed.
 - **Start again:** close the app, run step 1 of "Before the demo" again, then steps 2–6.
+
+## Falling back to v2 (about 3 minutes)
+
+Only if 0.2.3 misbehaves. **Print this part, or keep it open on GitHub:** after the switch,
+the DEMO.md in the folder is v2's own, without it.
+
+Boss OK 0.2.3 stays on the phone (don't install 0.2.2: Android won't put an older version over
+a newer one without deleting it). With v2 it works as before, except: Look up by the first line
+says to switch on **By item number** (step 11: switch it on, type `12`, **Look up**), and Send to
+count shows on Items only when Counted ✓ is pressed (step 6), with no Counting or Paid tag.
+
+1. Close the app on the Mac.
+2. In Terminal:
+
+   ```
+   cd ~/Projects/shwe-tha-min
+   git switch --detach demo-2026-11-20-v2
+   venv/bin/python scripts/seed_sample_data.py
+   venv/bin/python -m pawnshop.app --sample
+   ```
+
+   The switch and the sample data take about a second each; it must print "the date 20 Oct
+   2026". The sample must be made again with v2: the v2 app can't open a sample that 0.2.3 has
+   opened. The app opens in about 10 seconds (its start-up picture; a click skips it).
+3. Set the phone up again and turn the buzz on: "Before the demo" steps 3 and 4 (1–2 minutes),
+   then step 6.
+
+Back to 0.2.3 after the demo: close the app, then `git switch main`.
