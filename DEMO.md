@@ -4,7 +4,7 @@ Everything here uses the sample data (password **1234**). The loans named below 
 from `scripts/seed_sample_data.py`. The Counter finds each by its first line: the pawn
 date **20 Oct 2026** (the same day last month) and the amount.
 
-Your phone has **Boss OK 0.2.1** (0.2.0's pages, with 0.2.1's cleaner look): pages at the bottom (**Items** · **Approve** · **Look up**
+Your phone has **Boss OK 0.2.2** (0.2.0's pages, with 0.2.2's cleaner look): pages at the bottom (**Items** · **Approve** · **Look up**
 · **More**). If 0.2.x is not ready, the tag `demo-2026-11-20` and Boss OK 0.1.1 are the
 fallback (skip the steps marked *0.2.0*).
 

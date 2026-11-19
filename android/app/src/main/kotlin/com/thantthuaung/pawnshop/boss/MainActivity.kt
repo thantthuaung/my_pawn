@@ -20,10 +20,12 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private var screen = Screen.ITEMS
     private var insetTop = 0
+    private var keyboard = false // the phone's keyboard is up
     private var resumed = false
     private var scanner: Scanner? = null
     private var scroll: ScrollView? = null // the page's, to keep its place
@@ -77,7 +80,6 @@ class MainActivity : ComponentActivity() {
     private var list: FetchList? = null
     private var listProblem: String? = null
     private var listOld = false // the PC's app has no items yet
-    private var listScroll = 0
     private var listFetching = false
     private var lastList = 0L
     private var item: FetchDetail? = null
@@ -111,6 +113,9 @@ class MainActivity : ComponentActivity() {
             insetTop = bars.top
             view.setPadding(bars.left, 0, bars.right, bars.bottom)
             root.findViewWithTag<View>(HEADER)?.let { padHeader(it) }
+            // The floating bar steps aside while the keyboard is up: above it, it would cover the page
+            keyboard = insets.isVisible(WindowInsets.Type.ime())
+            tabBar?.visibility = if (keyboard) View.GONE else View.VISIBLE
             insets
         }
         setContentView(root)
@@ -123,9 +128,9 @@ class MainActivity : ComponentActivity() {
                     Screen.ITEMS, Screen.SETUP -> finish()
                     Screen.SCAN -> { stopScan(); showSetup(null) }
                     Screen.ADDING -> Unit
-                    Screen.PASSWORD -> showApprove()
-                    Screen.HISTORY, Screen.CHANGE_PASSWORD -> showMore()
-                    Screen.ABOUT -> if (saved.isSetUp) showMore() else showSetup(null)
+                    Screen.PASSWORD -> outward { showApprove() }
+                    Screen.HISTORY, Screen.CHANGE_PASSWORD -> outward { showMore() }
+                    Screen.ABOUT -> if (saved.isSetUp) outward { showMore() } else showSetup(null)
                     Screen.ITEM -> backToList()
                     else -> goTab(Screen.ITEMS) { showItems() }
                 }
@@ -134,12 +139,14 @@ class MainActivity : ComponentActivity() {
         if (saved.isSetUp) openPage(intent) else showSetup(null)
         if (saved.isSetUp && saved.buzz) Buzz.start(this) // in case it was stopped
         testScan(intent)
+        testLook(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (saved.isSetUp && intent.hasExtra(Buzz.PAGE)) openPage(intent)
         testScan(intent)
+        testLook(intent)
     }
 
     /** A tap on a buzz: the OK opens Approve, an item the list; else the list. */
@@ -151,6 +158,14 @@ class MainActivity : ComponentActivity() {
     private fun testScan(intent: Intent?) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         intent?.getStringExtra("scanned")?.let { text -> main.post { onScanned(text) } }
+    }
+
+    /** Only in a test build: `--ez solid_bar true` shows the older phones' bottom bar (no glass) on this one. */
+    private fun testLook(intent: Intent?) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 || intent?.hasExtra("solid_bar") != true) return
+        TabBar.solid = intent.getBooleanExtra("solid_bar", false)
+        shell = null // made again, with the other bar
+        if (saved.isSetUp) main.post { showItems() }
     }
 
     override fun onResume() {
@@ -178,13 +193,14 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ pages
 
-    private fun padHeader(header: View) = header.setPadding(ui.dp(20), ui.dp(14) + insetTop, ui.dp(20), ui.dp(14))
+    private fun padHeader(header: View) = header.setPadding(ui.dp(20), ui.dp(14) + insetTop, ui.dp(20), ui.dp(16))
 
     private fun body(parts: List<View>): LinearLayout = ui.column().apply { fill(this, parts) }
 
+    /** A page's content; a page under the floating bottom bar leaves room for it, so its last card scrolls clear. */
     private fun fill(body: LinearLayout, parts: List<View>) {
         body.removeAllViews()
-        body.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(28))
+        body.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), if (body.tag == TAB_BODY) barSpace else ui.dp(28))
         parts.forEachIndexed { index, view -> body.add(view, top = if (index == 0) 0 else ui.dp(14)) }
     }
 
@@ -210,7 +226,19 @@ class MainActivity : ComponentActivity() {
     private var pageTitle = ""
     private var pendingMotion = Motion.NONE // how the next page comes in
 
+    // The set-up phone's frame (0.2.2): the header, the bars and the bottom bar stay in place;
+    // only the page under them changes.
+    private var shell: FrameLayout? = null
+    private var pages: FrameLayout? = null
+    private var tabBar: TabBar? = null
+    private var currentPage: View? = null
+    private var barSpace = 0 // the room the floating bar takes at the bottom of a page
+    private val places = mutableMapOf<Screen, Int>() // where each page was scrolled to
+
     private enum class Motion { NONE, FROM_LEFT, FROM_RIGHT, IN_FROM_RIGHT, OUT_TO_RIGHT }
+
+    /** A page of the set-up phone, before it is shown. */
+    private class TabPage(val tab: Screen, val title: String, val body: LinearLayout)
 
     private fun tabOf(of: Screen): Int = when (of) {
         Screen.ITEMS, Screen.ITEM -> 0
@@ -226,50 +254,87 @@ class MainActivity : ComponentActivity() {
         pendingMotion = when {
             to > from -> Motion.FROM_RIGHT
             to < from -> Motion.FROM_LEFT
+            screen != target -> Motion.OUT_TO_RIGHT // from a page inside the tab back to its first
             else -> Motion.NONE
         }
         open()
     }
 
+    /** Opens a page inside a tab (an item's details, Recent OKs, ...): it slides in from the right. */
+    private fun inward(open: () -> Unit) {
+        pendingMotion = Motion.IN_FROM_RIGHT
+        open()
+    }
+
+    /** Back from a page inside a tab: it slides out to the right, uncovering the page it came from. */
+    private fun outward(open: () -> Unit) {
+        pendingMotion = Motion.OUT_TO_RIGHT
+        open()
+    }
+
     /**
-     * A page of the set-up phone (0.2.1): its header (the title, the status dot, the date),
+     * A page of the set-up phone: shown under the header (the title, the status dot, the date),
      * the red bar while the PC asks for an OK (not on Approve itself), an amber bar while the
-     * laptop can't be reached, the page (it scrolls), and the bottom bar with `tab` chosen.
+     * laptop can't be reached, and above the floating bottom bar with `tab` chosen.
      */
     private fun tabPage(tab: Screen, title: String, parts: List<View>): View {
-        pageTitle = title
-        val slot = FrameLayout(this) // the header itself is tagged: it reaches up under the status bar
-        headerSlot = slot
-        val pageScroll = ScrollView(this).apply {
+        val content = ui.column().apply { tag = TAB_BODY }
+        fill(content, parts)
+        return ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(ui.color(R.color.page))
-            val content = body(parts)
-            pageBody = content
+            setBackgroundColor(ui.color(R.color.page)) // opaque: a page sliding over another hides it
             addView(content)
+            tag = TabPage(tab, title, content)
         }
-        scroll = pageScroll
+    }
+
+    /** The frame, made once: the header's place, the red and amber bars, the pages, and the floating bottom bar. */
+    private fun makeShell(): FrameLayout {
+        val slot = FrameLayout(this) // the header itself is tagged: it reaches up under the status bar
+        val holder = FrameLayout(this)
         val ask = ui.bar(getString(R.string.ask_bar)) { goTab(Screen.APPROVE) { showApprove() } }
-        askBar = ask
         val lost = ui.bar("", amber = true)
-        amberBar = lost
-        val (bottom, dot) = ui.tabBar(listOf(
-            Ui.Tab(getString(R.string.tab_items), R.drawable.ic_tab_items, tab == Screen.ITEMS) { goTab(Screen.ITEMS) { showItems() } },
-            Ui.Tab(getString(R.string.tab_approve), R.drawable.ic_tab_approve, tab == Screen.APPROVE) { goTab(Screen.APPROVE) { showApprove() } },
-            Ui.Tab(getString(R.string.tab_lookup), R.drawable.ic_tab_lookup, tab == Screen.LOOKUP) { goTab(Screen.LOOKUP) { showLookup() } },
-            Ui.Tab(getString(R.string.tab_more), R.drawable.ic_tab_more, tab == Screen.MORE) { goTab(Screen.MORE) { showMore() } },
-        ), dotOn = 1)
-        badge = dot
-        val frame = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(ui.color(R.color.page))
-            add(slot)
-            add(ask)
-            add(lost)
-            addView(pageScroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            add(bottom)
+        fun banner() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            setMargins(ui.dp(12), ui.dp(10), ui.dp(12), 0)
         }
-        screenOfFrame = tab
-        updateChrome()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(slot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(ask, banner())
+            addView(lost, banner())
+            addView(holder, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
+        val bar = TabBar(ui, this, holder, listOf(
+            Ui.Tab(getString(R.string.tab_items), R.drawable.ic_tab_items) { goTab(Screen.ITEMS) { showItems() } },
+            Ui.Tab(getString(R.string.tab_approve), R.drawable.ic_tab_approve) { goTab(Screen.APPROVE) { showApprove() } },
+            Ui.Tab(getString(R.string.tab_lookup), R.drawable.ic_tab_lookup) { goTab(Screen.LOOKUP) { showLookup() } },
+            Ui.Tab(getString(R.string.tab_more), R.drawable.ic_tab_more) { goTab(Screen.MORE) { showMore() } },
+        ), dotOn = 1)
+        if (keyboard) bar.visibility = View.GONE
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(ui.color(R.color.page))
+            addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
+                setMargins(ui.dp(BAR_SIDE), 0, ui.dp(BAR_SIDE), ui.dp(BAR_BELOW))
+            })
+        }
+        // The page's last card scrolls clear of the bar, whatever its height (a large font size)
+        bar.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val room = bottom - top + ui.dp(BAR_BELOW) + ui.dp(16)
+            if (room != barSpace) {
+                barSpace = room
+                pageBody?.let { body -> if (body.tag == TAB_BODY) body.setPadding(body.paddingLeft, body.paddingTop, body.paddingRight, room) }
+            }
+        }
+        if (barSpace == 0) barSpace = ui.dp(110)
+        headerSlot = slot
+        askBar = ask
+        amberBar = lost
+        badge = bar.badge
+        pages = holder
+        tabBar = bar
+        currentPage = null
+        shell = frame
         return frame
     }
 
@@ -298,47 +363,114 @@ class MainActivity : ComponentActivity() {
     private fun today(): String = list?.today?.takeIf { it.isNotEmpty() }
         ?: SimpleDateFormat("EEE d MMM yyyy", Locale.UK).format(java.util.Date())
 
-    /**
-     * The page shown (0.2.1: about 200 ms, unless Android's "Remove animations" is on): between
-     * pages, a gentle fade and short slide from the tab's side; an item's details slide in from
-     * the right, and Back slides them out again, uncovering the list where it was.
-     */
+    /** The page shown: a page of the set-up phone goes into the frame; any other replaces everything. */
     private fun show(next: Screen, view: View) {
         val motion = pendingMotion
         pendingMotion = Motion.NONE
+        val page = view.tag as? TabPage
+        if (page != null && view is ScrollView) return showInFrame(next, view, page, motion)
         screen = next
         countdown = null
-        val params = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-        val old = if (root.childCount > 0) root.getChildAt(root.childCount - 1) else null
-        while (root.childCount > 1) root.removeViewAt(0) // what an earlier movement left
-        if (old == null || motion == Motion.NONE || !ui.moving || root.width == 0) {
+        shell = null
+        pages = null
+        tabBar = null
+        currentPage = null
+        headerSlot = null
+        askBar = null
+        amberBar = null
+        badge = null
+        root.removeAllViews()
+        root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.requestApplyInsets()
+    }
+
+    /**
+     * A page under the header and above the bottom bar, which stay where they are (0.2.2): over
+     * the light grey, between tabs a quick fade with a slight slide from the tab's side (about
+     * 200 ms); a page inside a tab (an item's details) slides in from the right, and Back slides
+     * it out again. Each page comes back at the place it was scrolled to. With Android's
+     * "Remove animations" on, nothing moves.
+     */
+    private fun showInFrame(next: Screen, view: ScrollView, page: TabPage, motion: Motion) {
+        val frame = shell ?: makeShell()
+        if (frame.parent !== root) {
             root.removeAllViews()
-            root.addView(view, params)
-        } else when (motion) {
-            Motion.IN_FROM_RIGHT -> {
-                view.translationX = root.width.toFloat()
-                root.addView(view, params)
-                view.animate().translationX(0f).setDuration(Ui.MOVE_MS).withEndAction { root.removeView(old) }.start()
-            }
-            Motion.OUT_TO_RIGHT -> {
-                root.addView(view, 0, params)
-                old.animate().translationX(root.width.toFloat()).setDuration(Ui.MOVE_MS).withEndAction { root.removeView(old) }.start()
-            }
-            else -> {
-                root.removeView(old)
-                view.alpha = 0f
-                view.translationX = ui.dp(if (motion == Motion.FROM_RIGHT) 28 else -28).toFloat()
-                root.addView(view, params)
-                view.animate().alpha(1f).translationX(0f).setDuration(Ui.MOVE_MS).start()
+            root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            root.requestApplyInsets()
+        }
+        (currentPage as? ScrollView)?.let { leaving -> if (screen in tabScreens) places[screen] = leaving.scrollY }
+        screen = next
+        countdown = null
+        scroll = view
+        pageBody = page.body
+        pageTitle = page.title
+        screenOfFrame = page.tab
+        page.body.setPadding(page.body.paddingLeft, page.body.paddingTop, page.body.paddingRight, barSpace)
+        swapPage(view, motion)
+        keepPlace(view, places[next] ?: 0)
+        tabBar?.select(tabOf(page.tab))
+        updateChrome()
+    }
+
+    private val ease = PathInterpolator(0.2f, 0f, 0f, 1f)
+
+    private fun swapPage(next: View, motion: Motion) {
+        val holder = pages ?: return
+        val old = currentPage
+        currentPage = next
+        for (index in holder.childCount - 1 downTo 0) { // what an earlier movement left
+            val child = holder.getChildAt(index)
+            if (child !== old) {
+                child.animate().cancel()
+                holder.removeViewAt(index)
             }
         }
-        root.requestApplyInsets()
+        val params = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        if (old == null || motion == Motion.NONE || !ui.moving || holder.width == 0) {
+            holder.removeAllViews()
+            holder.addView(next, params)
+            return
+        }
+        old.animate().cancel()
+        val width = holder.width.toFloat()
+        when (motion) {
+            Motion.IN_FROM_RIGHT -> {
+                next.translationX = width
+                holder.addView(next, params)
+                next.animate().translationX(0f).setDuration(Ui.MOVE_MS).setInterpolator(ease)
+                    .withEndAction { holder.removeView(old) }.start()
+            }
+            Motion.OUT_TO_RIGHT -> {
+                holder.addView(next, 0, params)
+                old.animate().translationX(width).setDuration(Ui.MOVE_MS).setInterpolator(ease)
+                    .withEndAction { holder.removeView(old) }.start()
+            }
+            else -> {
+                next.alpha = 0f
+                next.translationX = ui.dp(if (motion == Motion.FROM_RIGHT) 24 else -24).toFloat()
+                holder.addView(next, params)
+                next.animate().alpha(1f).translationX(0f).setDuration(Ui.MOVE_MS).setInterpolator(ease)
+                    .withEndAction { holder.removeView(old) }.start()
+            }
+        }
+    }
+
+    /** The page scrolled to `y` before it is first drawn (so it never jumps). */
+    private fun keepPlace(view: ScrollView, y: Int) {
+        if (y <= 0) return
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                view.scrollTo(0, y)
+                return true
+            }
+        })
     }
 
     /** The red bar and Approve's badge, as the request waiting is now, without drawing the page again. */
     private fun showAsking() = updateChrome()
 
-    private fun back(to: () -> Unit) = ui.button(getString(R.string.back), Ui.Kind.QUIET) { to() }
+    private fun back(to: () -> Unit) = ui.button(getString(R.string.back), Ui.Kind.QUIET) { outward(to) }
 
     private fun small(words: String) = ui.text(words, 15f, R.color.secondary)
 
@@ -457,8 +589,6 @@ class MainActivity : ComponentActivity() {
             updateChrome()
         } else {
             show(Screen.ITEMS, tabPage(Screen.ITEMS, getString(R.string.items_title), parts))
-            val place = listScroll
-            scroll?.post { scroll?.scrollTo(0, place) }
         }
         Buzz.clearItems(this)
         startPolling()
@@ -501,9 +631,7 @@ class MainActivity : ComponentActivity() {
         val joined = { words: String -> words.replace(' ', ' ') } // a line breaks only between the day and the time
         val time = if (line.earlier && line.time.isNotEmpty()) "${joined(line.day)} · ${joined(line.time)}" else joined(line.time)
         val card = ui.itemCard(line.code, line.type, line.typeKey, time, line.done, toggle) {
-            listScroll = scroll?.scrollY ?: 0
-            pendingMotion = Motion.IN_FROM_RIGHT
-            showItem(line.id)
+            inward { showItem(line.id) }
         }
         cards[line.id] = card
         if (before != null && line.id !in before) ui.arrive(card.view, -ui.dp(28))
@@ -546,6 +674,7 @@ class MainActivity : ComponentActivity() {
 
     /** Everything about one item (it slides in from the right), and Back to the list where it was. */
     private fun showItem(id: Int) {
+        if (id != itemId) places.remove(Screen.ITEM) // another item starts at its top
         itemId = id
         item = null
         renderItem()
@@ -565,10 +694,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun backToList() {
-        pendingMotion = Motion.OUT_TO_RIGHT
-        showItems()
-    }
+    private fun backToList() = outward { showItems() }
 
     private fun renderItem() {
         val shown = item
@@ -658,7 +784,7 @@ class MainActivity : ComponentActivity() {
                 ui.text(getString(R.string.request_on, request.computer), 16f, R.color.secondary),
                 left,
                 ui.button(getString(R.string.approve)) { approve(request) },
-                ui.button(getString(R.string.use_password), Ui.Kind.SECOND) { showPassword(request) },
+                ui.button(getString(R.string.use_password), Ui.Kind.SECOND) { inward { showPassword(request) } },
                 ui.button(getString(R.string.refuse), Ui.Kind.DANGER) { refuse(request) },
             )
             parts += card
@@ -749,10 +875,10 @@ class MainActivity : ComponentActivity() {
         if (!saved.isSetUp) return showSetup(null)
         val parts = mutableListOf<View>()
         if (screen == Screen.MORE || result?.first == getString(R.string.buzz_notify_refused)) result?.let { parts += ui.note(it.first, it.second) }
-        parts += ui.button(getString(R.string.recent_title), Ui.Kind.SECOND) { showHistory() }
-        parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { showChangePassword() }
+        parts += ui.button(getString(R.string.recent_title), Ui.Kind.SECOND) { inward { showHistory() } }
+        parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { inward { showChangePassword() } }
         parts += buzzCard()
-        parts += ui.button(getString(R.string.about_title), Ui.Kind.SECOND) { showAbout() }
+        parts += ui.button(getString(R.string.about_title), Ui.Kind.SECOND) { inward { showAbout() } }
         show(Screen.MORE, tabPage(Screen.MORE, getString(R.string.more_title), parts))
         startPolling()
     }
@@ -880,11 +1006,13 @@ class MainActivity : ComponentActivity() {
         list = null
         listNote = null
         lookup = null
+        places.clear()
         showSetup(getString(R.string.setup_removed))
     }
 
     /** The laptop's answer; `tick`: an approval, which shows a green tick for a moment first. */
     private fun answered(outcome: Result<JSONObject>, done: String, tick: Boolean = false) {
+        if (screen == Screen.PASSWORD) pendingMotion = Motion.OUT_TO_RIGHT
         outcome.onSuccess { result = done to true }.onFailure { error ->
             if (error is LaptopError && error.notAPhone) return removed()
             result = (error.message ?: getString(R.string.error_refused)) to false
@@ -1076,7 +1204,7 @@ class MainActivity : ComponentActivity() {
         }
         val parts = mutableListOf<View>(card)
         if (saved.isSetUp) parts += ui.button(getString(R.string.about_again), Ui.Kind.DANGER) { confirmSetUpAgain() }
-        parts += ui.button(getString(R.string.back), Ui.Kind.QUIET) { if (saved.isSetUp) showMore() else showSetup(null) }
+        parts += ui.button(getString(R.string.back), Ui.Kind.QUIET) { if (saved.isSetUp) outward { showMore() } else showSetup(null) }
         if (saved.isSetUp) {
             show(Screen.ABOUT, tabPage(Screen.MORE, getString(R.string.about_title), listOf(small(getString(R.string.about_subtitle))) + parts))
         } else {
@@ -1103,6 +1231,9 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val HEADER = "header"
+        const val TAB_BODY = "tab body"
+        const val BAR_SIDE = 16 // the floating bar's space at the sides
+        const val BAR_BELOW = 12 // ... and below it
         const val TICK_MS = 1000L
         const val POLL_MS = 1500L
         const val FIND_EVERY_MS = 30_000L

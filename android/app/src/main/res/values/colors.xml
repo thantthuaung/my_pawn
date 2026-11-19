@@ -28,4 +28,7 @@
     <color name="tag_package_back">#E2F3EA</color>
     <color name="tag_package_ink">#0B6B3A</color>
     <color name="done_tick">#16A34A</color>
+    <!-- 0.2.2: the floating bottom bar's frosted glass (a strong white veil, for readable labels) -->
+    <color name="glass_veil">#C4FFFFFF</color>
+    <color name="tab_ink">#3D4654</color>
 </resources>

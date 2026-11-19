@@ -2,6 +2,9 @@
 // Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 package com.thantthuaung.pawnshop.boss
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.StateListAnimator
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
@@ -12,6 +15,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.animation.OvershootInterpolator
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -61,14 +65,27 @@ class Ui(private val activity: Activity) {
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
 
-    /** A big button: MAIN (navy), SECOND (navy outline), DANGER (red outline), QUIET (a link). */
+    /** A big button, a full pill: MAIN (navy), SECOND (navy outline), DANGER (red outline), QUIET (a link). */
     fun button(label: CharSequence, kind: Kind = Kind.MAIN, onClick: () -> Unit): Button = Button(activity).apply {
         text = label
         isAllCaps = false
         typeface = Fonts.of(activity, bold = true)
-        stateListAnimator = null
+        stateListAnimator = if (moving) softPress(this) else null
         style(this, kind)
         setOnClickListener { onClick() }
+    }
+
+    /** A soft press (0.2.2): the button shrinks a little while pressed and springs back. */
+    private fun softPress(view: View): StateListAnimator {
+        fun scale(to: Float) = ObjectAnimator.ofPropertyValuesHolder(view,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, to), PropertyValuesHolder.ofFloat(View.SCALE_Y, to))
+        return StateListAnimator().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), scale(PRESSED).setDuration(90))
+            addState(intArrayOf(), scale(1f).apply {
+                duration = 280
+                interpolator = OvershootInterpolator(3f)
+            })
+        }
     }
 
     /** A button's look as `kind` (Done becoming Undo keeps its place and its size). */
@@ -82,7 +99,9 @@ class Ui(private val activity: Activity) {
             Kind.QUIET -> Triple(0x00000000, null, color(R.color.link))
         }
         setTextColor(ink)
-        background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(fill, stroke), rounded(0xFF000000.toInt()))
+        setPadding(dp(22), paddingTop, dp(22), paddingBottom)
+        background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(fill, stroke, PILL),
+            rounded(0xFF000000.toInt(), radius = PILL))
     }
 
     fun field(hint: String, password: Boolean = false): EditText = EditText(activity).apply {
@@ -93,14 +112,14 @@ class Ui(private val activity: Activity) {
         inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         typeface = Fonts.of(activity) // Burmese typed in, too (and not the typewriter font of password boxes)
-        background = rounded(color(R.color.card), color(R.color.border), 12)
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = rounded(color(R.color.card), color(R.color.border), 18)
+        setPadding(dp(18), dp(14), dp(18), dp(14))
         minHeight = dp(60)
     }
 
     fun card(vararg views: View, gap: Int = 14): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(color(R.color.card), radius = 18)
+        background = rounded(color(R.color.card), radius = CARD)
         setPadding(dp(20), dp(20), dp(20), dp(20))
         views.forEachIndexed { index, view -> add(view, top = if (index == 0) 0 else dp(gap)) }
     }
@@ -110,7 +129,7 @@ class Ui(private val activity: Activity) {
         text(value, 17f, when (good) { true -> R.color.good; false -> R.color.bad; null -> R.color.secondary },
             bold = good != null).apply {
             if (good != null) {
-                background = rounded(color(if (good) R.color.good_back else R.color.bad_back), radius = 12)
+                background = rounded(color(if (good) R.color.good_back else R.color.bad_back), radius = 18)
                 setPadding(dp(16), dp(12), dp(16), dp(12))
             }
         }
@@ -118,12 +137,17 @@ class Ui(private val activity: Activity) {
     /**
      * The header (0.2.1): the page's title on one line, with a small status dot beside it
      * (green: connected; amber: looking for the laptop; none before the phone is set up), and
-     * a small line under it (the date). The phone's status bar above it is the same navy.
+     * a small line under it (the date). The phone's status bar above it is the same navy; its
+     * bottom corners are rounded (0.2.2).
      */
     fun header(title: String, small: CharSequence?, connected: Boolean? = null, statusWords: String? = null): LinearLayout =
         LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(color(R.color.navy))
+            background = GradientDrawable().apply {
+                setColor(color(R.color.navy))
+                val round = dp(HEADER_CORNER).toFloat()
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, round, round, round, round)
+            }
             val top = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -141,63 +165,23 @@ class Ui(private val activity: Activity) {
             if (small != null) addView(text(small, 14f, R.color.on_navy).apply { setPadding(0, dp(2), 0, 0) })
         }
 
-    /** A bar under the header: red when the PC asks for an OK (a tap opens Approve), amber when the laptop can't be reached. */
+    /**
+     * A rounded bar under the header: red when the PC asks for an OK (a tap opens Approve),
+     * amber when the laptop can't be reached.
+     */
     fun bar(label: String, amber: Boolean = false, onClick: (() -> Unit)? = null): TextView =
         text(label, if (amber) 16f else 19f, if (amber) R.color.amber_ink else android.R.color.white, bold = true).apply {
-            setBackgroundColor(color(if (amber) R.color.amber_back else R.color.bad))
+            background = rounded(color(if (amber) R.color.amber_back else R.color.bad), radius = 18)
             setPadding(dp(20), dp(12), dp(20), dp(12))
             minHeight = dp(48)
             gravity = Gravity.CENTER_VERTICAL
             if (onClick != null) setOnClickListener { onClick() }
         }
 
-    data class Tab(val label: String, val icon: Int, val chosen: Boolean, val onClick: () -> Unit)
+    /** A page in the bottom bar (TabBar.kt). */
+    data class Tab(val label: String, val icon: Int, val onClick: () -> Unit)
 
-    /**
-     * The bottom bar (0.2.1): an icon and a label for each page; the chosen one navy, with a
-     * pill behind its icon. Gives the bar, and the red badge on tab `dotOn` (Approve), to show or hide.
-     */
-    fun tabBar(tabs: List<Tab>, dotOn: Int): Pair<View, View> {
-        lateinit var dot: View
-        val bar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(color(R.color.card))
-            elevation = dp(10).toFloat()
-            setPadding(0, dp(8), 0, dp(10))
-        }
-        tabs.forEachIndexed { index, tab ->
-            val ink = if (tab.chosen) R.color.navy else R.color.secondary
-            val pill = FrameLayout(activity).apply {
-                if (tab.chosen) background = rounded(color(R.color.pill), radius = 16)
-                addView(icon(tab.icon, ink, 24), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-            }
-            if (index == dotOn) {
-                dot = View(activity).apply { background = rounded(color(R.color.bad), radius = 6) }
-                pill.addView(dot, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END).apply {
-                    topMargin = dp(2)
-                    rightMargin = dp(12)
-                })
-            }
-            val cell = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                contentDescription = tab.label
-                background = RippleDrawable(ColorStateList.valueOf(0x22000000), null, rounded(0xFF000000.toInt()))
-                setOnClickListener { tab.onClick() }
-                addView(pill, LinearLayout.LayoutParams(dp(64), dp(32)))
-                addView(text(tab.label, 13f, ink, bold = tab.chosen).apply { // the same size on every tab
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER
-                },
-                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
-            }
-            bar.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        }
-        return bar to dot
-    }
-
-    /** The item type as a small coloured tag (Normal, Small box, Package). */
+    /** The item type as a small coloured tag, a pill (Normal, Small box, Package). */
     fun tag(label: String, key: String): TextView {
         val (back, ink) = when (key) {
             "small_box" -> R.color.tag_small_back to R.color.tag_small_ink
@@ -205,8 +189,8 @@ class Ui(private val activity: Activity) {
             else -> R.color.tag_normal_back to R.color.tag_normal_ink
         }
         return text(label, 14f, ink, bold = true).apply {
-            background = rounded(color(back), radius = 8)
-            setPadding(dp(10), dp(3), dp(10), dp(3))
+            background = rounded(color(back), radius = PILL)
+            setPadding(dp(12), dp(3), dp(12), dp(3))
         }
     }
 
@@ -258,7 +242,7 @@ class Ui(private val activity: Activity) {
         val view = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(color(R.color.card), radius = 18), null)
+            background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(color(R.color.card), radius = CARD), null)
             elevation = dp(if (done) 0 else 2).toFloat()
             setPadding(dp(18), dp(14), dp(14), dp(14))
             addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -334,6 +318,10 @@ class Ui(private val activity: Activity) {
     companion object {
         const val MOVE_MS = 200L
         const val DONE_ALPHA = 0.62f
+        const val CARD = 26 // the cards' corners (0.2.2: big and round)
+        const val PILL = 999 // a full pill: buttons, tags, the bottom bar
+        const val HEADER_CORNER = 26
+        const val PRESSED = 0.96f // a pressed button's size
     }
 }
 

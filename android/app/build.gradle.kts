@@ -5,8 +5,8 @@ plugins {
 
 // The version. scripts/build_boss_app.py can build another one to test an update
 // (--version-code, --version-name); a phone only takes a higher code.
-val bossVersionCode = (findProperty("bossVersionCode") as String?)?.toInt() ?: 6
-val bossVersionName = (findProperty("bossVersionName") as String?) ?: "0.2.1"
+val bossVersionCode = (findProperty("bossVersionCode") as String?)?.toInt() ?: 7
+val bossVersionName = (findProperty("bossVersionName") as String?) ?: "0.2.2"
 
 android {
     // Never change it: a phone treats another one as another app (and loses its setup).

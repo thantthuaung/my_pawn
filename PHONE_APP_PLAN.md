@@ -19,6 +19,10 @@
   movements (none with Android's "Remove animations"), and the navy status bar (spec 6.12).
   The laptop adds `type_key` and `time` to each item line. Checked at the largest font
   size and on a small screen.
+- **Boss OK 0.2.2 (19 Nov 2026, the look only):** the header and a floating, rounded bottom
+  bar (frosted glass on Android 12 and newer, solid white on older phones; hidden while the
+  keyboard is up) stay in place while only the page under them changes; rounder cards,
+  pill buttons with a soft press; each page keeps its place (spec 6.12).
 - **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
   the zip made when Thant goes to the shop.
 
