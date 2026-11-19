@@ -194,6 +194,65 @@ class Ui(private val activity: Activity) {
         }
     }
 
+    /**
+     * A status as a small coloured pill (0.2.3): green (Active, Paid), amber (Receipt with boss,
+     * Counting), grey (Done), red (Forfeited, Receipt reported lost, Cancelled).
+     */
+    fun statusTag(label: String, key: String): TextView {
+        val (back, ink) = when (key) {
+            "active", "paid" -> R.color.good_back to R.color.good
+            "with_boss", "counting" -> R.color.amber_back to R.color.amber_ink
+            "forfeited", "lost", "cancelled" -> R.color.bad_back to R.color.bad
+            else -> R.color.done_back to R.color.done_ink
+        }
+        return text(label, 14f, ink, bold = true).apply {
+            background = rounded(color(back), radius = PILL)
+            setPadding(dp(12), dp(3), dp(12), dp(3))
+            gravity = Gravity.CENTER
+        }
+    }
+
+    /** A box that looks like an input box and opens a picker when tapped (the date, 0.2.3). */
+    fun pickBox(value: String, hint: String, iconId: Int, onClick: () -> Unit): TextView =
+        text(value.ifEmpty { hint }, 20f, if (value.isEmpty()) R.color.secondary else R.color.text).apply {
+            background = RippleDrawable(ColorStateList.valueOf(0x22000000),
+                rounded(color(R.color.card), color(R.color.border), 18), rounded(0xFF000000.toInt(), radius = 18))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            minHeight = dp(60)
+            gravity = Gravity.CENTER_VERTICAL
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, iconId, 0)
+            compoundDrawablePadding = dp(10)
+            compoundDrawableTintList = ColorStateList.valueOf(color(R.color.navy))
+            setOnClickListener { onClick() }
+        }
+
+    /**
+     * One loan of a first line as a card (0.2.3), short, as the Counter's Pick the customer: the
+     * item number and its type, the status as a tag in the top corner, the customer and the amount.
+     */
+    fun loanLine(code: String, type: String, typeKey: String, name: String, amount: String, tag: String, tagKey: String,
+                 onClick: () -> Unit): LinearLayout {
+        val number = FitRow(activity, dp(8), dp(4)).apply {
+            addView(text(code, 22f, bold = true).apply { maxLines = 1 })
+            addView(tag(type, typeKey))
+        }
+        val top = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(number, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(statusTag(tag, tagKey).apply { maxWidth = dp(160) },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(10) })
+        }
+        return column().apply {
+            background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(color(R.color.card), radius = CARD), null)
+            elevation = dp(2).toFloat()
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            add(top)
+            add(text(name, 19f, bold = true), top = dp(2))
+            add(text(amount, 16f, R.color.secondary))
+            setOnClickListener { onClick() }
+        }
+    }
+
     /** What an item card is made of, so Done can move its parts without drawing it again. */
     class ItemCard(val view: LinearLayout, val strike: View, val words: View, val tick: View, val button: Button)
 

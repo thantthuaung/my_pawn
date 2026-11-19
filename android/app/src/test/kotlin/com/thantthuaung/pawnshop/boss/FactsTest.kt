@@ -30,6 +30,17 @@ class FactsTest {
     }
 
     @Test
+    fun anAmountGetsItsCommasAsItIsTyped() {
+        assertEquals("1,500,000", Facts.withCommas("1500000"))
+        assertEquals("455,000", Facts.withCommas("455,000")) // typed again over its own commas
+        assertEquals("45,500", Facts.withCommas("4,5500")) // a digit added in the middle
+        assertEquals("800", Facts.withCommas("0800"))
+        assertEquals("", Facts.withCommas(""))
+        assertEquals("", Facts.withCommas("0"))
+        assertEquals("12", Facts.withCommas("1a2 "))
+    }
+
+    @Test
     fun anUpdateKeepsWhenTheAppWasFirstOpenedAndSaysFromWhich() {
         val first = Facts.next(null, 1, "0.0.1", now = 100)
         assertEquals(Kept(100, 1, "0.0.1", null), first)

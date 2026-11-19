@@ -25,7 +25,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 
 from cryptography.exceptions import InvalidSignature
@@ -81,6 +81,8 @@ class Storage(Protocol):
     def latest_fetch(self) -> int: ...
     def fetch_after(self, item_id: int) -> list[dict]: ...
     def lookup(self, typed: str) -> dict: ...
+    def find(self, day: date, amount: int | None) -> dict: ...  # Look up by the first line (0.2.3)
+    def loan(self, loan_id: int) -> dict: ...
 
 
 def b64u(data: bytes) -> str:
@@ -468,6 +470,16 @@ class Signin:
         """A loan by its item number, read-only."""
         self.phone_for(token)
         return self.storage.lookup(typed)
+
+    def find(self, token: str | None, day: date, amount: int | None) -> dict:
+        """The loans of a receipt's first line (the date, and the amount or none), read-only (0.2.3)."""
+        self.phone_for(token)
+        return self.storage.find(day, amount)
+
+    def loan(self, token: str | None, loan_id: int) -> dict:
+        """One of them, as Look up shows a loan, read-only (0.2.3)."""
+        self.phone_for(token)
+        return self.storage.loan(loan_id)
 
     def history(self, token: str | None, limit: int = HISTORY) -> list[dict]:
         """What an added phone sees of the boss's recent OKs, newest first."""

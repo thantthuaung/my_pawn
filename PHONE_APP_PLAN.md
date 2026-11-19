@@ -23,6 +23,9 @@
   bar (frosted glass on Android 12 and newer, solid white on older phones; hidden while the
   keyboard is up) stay in place while only the page under them changes; rounder cards,
   pill buttons with a soft press; each page keeps its place (spec 6.12).
+- **Boss OK 0.2.3 (19 Nov 2026, Thant's word, before the demo; the fallback is the tag
+  `demo-2026-11-20-v2`):** Look up finds a loan as the Counter does, by the receipt's first
+  line (a calendar and the amount), with item number behind a small switch (API 3 below).
 - **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
   the zip made when Thant goes to the shop.
 
@@ -228,6 +231,24 @@ refused, and a cookie never works.
 - `GET /app/wait?seen=<id>&items=<latest>`: also answers at once when an item newer than
   `items` comes; the answer adds `items: {latest, new: [{id, code, type}]}` (without
   `items=`, it gives `latest` to start from, and waits for requests only).
+
+**API 3 (Boss OK 0.2.3, 19 Nov 2026): Look up by the receipt's first line.** `/app/hello`
+says `"api": 3`. Boss OK 0.2.3 against an older PC app says to use By item number.
+
+- `GET /app/find?date=2026-10-20&amount=455000` (the amount with or without commas, or
+  none: every loan from that day) → `{date, amount, matches, problem, hint, loans: [{id,
+  code, type, type_key, name, amount, tag, tag_key}]}`: the loans of that first line as the
+  Counter's search finds them, in the order entered; `amount` is the first line's; `tag` is
+  the status as one short tag (`tag_key`: active, with_boss, counting, done, forfeited,
+  lost, for its colour). No loan: `matches` is empty, and `problem` and `hint` say why, as
+  the Counter does (or that the receipt is from before the app started). A date that is not
+  `YYYY-MM-DD`, or an amount that is not a number above 0: 400.
+- `GET /app/loans/<id>` → one of them, as `/app/lookup` answers (`{found: false, code: ""}`
+  if there is none).
+- `/app/lookup` and `/app/loans/<id>` add `id`, `type_key`, `tag`, `tag_key` and `extra`
+  (what the tag leaves out: "Receipt with boss" under another tag, "Waiting to be counted:
+  Count 3", "Lost-receipt case LR-1", "Past its 1-year date: …"). `status` and `notes` stay
+  as before, for an older Boss OK. Nothing is saved.
 
 ## The signing key
 

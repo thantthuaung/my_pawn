@@ -142,21 +142,50 @@ data class NewItems(val latest: Int, val new: List<FetchLine>) {
     }
 }
 
-/** A loan looked up by its item number (read-only), as the Counter shows it. */
+/**
+ * A loan looked up (read-only), as the Counter shows it. 0.2.3: its id, its type's key, the
+ * status as one tag (`tag`, `tagKey` for its colour) and what the tag leaves out (`extra`).
+ */
 data class Lookup(val found: Boolean, val code: String, val type: String = "", val name: String = "",
                   val address: String = "", val description: String = "", val pawnDate: String = "",
                   val original: String = "", val amount: String = "", val rate: String = "", val status: String = "",
                   val active: Boolean = false, val notes: List<String> = emptyList(), val forfeit: String = "",
-                  val closed: String = "", val total: String = "", val interest: String = "", val months: String = "") {
+                  val closed: String = "", val total: String = "", val interest: String = "", val months: String = "",
+                  val id: Int = 0, val typeKey: String = "", val tag: String = "", val tagKey: String = "",
+                  val extra: List<String> = emptyList()) {
     companion object {
-        fun parse(r: JSONObject): Lookup {
-            val notes = r.optJSONArray("notes")
-            return Lookup(r.optBoolean("found"), r.optString("code"), r.optString("type"), r.optString("name"),
-                r.optString("address"), r.optString("description"), r.optString("pawn_date"), r.optString("original"),
-                r.optString("amount"), r.optString("rate"), r.optString("status"), r.optBoolean("active"),
-                if (notes == null) emptyList() else (0 until notes.length()).map { notes.getString(it) },
-                r.optString("forfeit"), r.optString("closed"), r.optString("total"), r.optString("interest"),
-                r.optString("months"))
+        private fun words(r: JSONObject, key: String): List<String> {
+            val list = r.optJSONArray(key) ?: return emptyList()
+            return (0 until list.length()).map { list.getString(it) }
+        }
+
+        fun parse(r: JSONObject): Lookup = Lookup(r.optBoolean("found"), r.optString("code"), r.optString("type"),
+            r.optString("name"), r.optString("address"), r.optString("description"), r.optString("pawn_date"),
+            r.optString("original"), r.optString("amount"), r.optString("rate"), r.optString("status"),
+            r.optBoolean("active"), words(r, "notes"), r.optString("forfeit"), r.optString("closed"), r.optString("total"),
+            r.optString("interest"), r.optString("months"), r.optInt("id"), r.optString("type_key"),
+            r.optString("tag").ifEmpty { r.optString("status") }, r.optString("tag_key"),
+            if (r.has("extra")) words(r, "extra") else words(r, "notes"))
+    }
+}
+
+/** One loan of a receipt's first line (0.2.3), short, as the Counter's Pick the customer. */
+data class FoundLoan(val id: Int, val code: String, val type: String, val typeKey: String, val name: String,
+                     val amount: String, val tag: String, val tagKey: String) {
+    companion object {
+        fun of(r: JSONObject) = FoundLoan(r.getInt("id"), r.getString("code"), r.optString("type"),
+            r.optString("type_key"), r.optString("name"), r.optString("amount"), r.optString("tag"), r.optString("tag_key"))
+    }
+}
+
+/** The loans of a first line: how many match, and if none, why ("No loan found for …") and what to check. */
+data class Found(val matches: String, val loans: List<FoundLoan>, val problem: String = "", val hint: String = "") {
+    companion object {
+        fun parse(body: JSONObject): Found {
+            val loans = body.optJSONArray("loans")
+            return Found(body.optString("matches"),
+                if (loans == null) emptyList() else (0 until loans.length()).map { FoundLoan.of(loans.getJSONObject(it)) },
+                body.optString("problem"), body.optString("hint"))
         }
     }
 }

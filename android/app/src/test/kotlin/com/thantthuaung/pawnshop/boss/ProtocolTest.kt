@@ -109,6 +109,30 @@ class ProtocolTest {
         assertEquals(listOf("W-8", "ဦးအောင်ကျော်", "468,500", "13,500", "1 month", "20 Oct 2027"),
             listOf(found.code, found.name, found.total, found.interest, found.months, found.forfeit))
         assertEquals(listOf("Receipt with boss"), found.notes)
+        // A PC app of 0.2.0: no tag yet, so the status is the tag and the notes are the rest
+        assertEquals(listOf("Active", "", listOf("Receipt with boss")), listOf(found.tag, found.tagKey, found.extra))
         assertEquals(Lookup(false, "W-999"), Lookup.parse(JSONObject("""{"found": false, "code": "W-999"}""")))
+        val tagged = Lookup.parse(JSONObject("""{"found": true, "id": 14, "code": "W-6", "type": "Normal", "type_key": "normal",
+            "status": "Active", "notes": ["Receipt reported lost (LR-1)"], "tag": "Receipt reported lost", "tag_key": "lost",
+            "extra": ["Lost-receipt case LR-1"]}"""))
+        assertEquals(listOf(14, "normal", "Receipt reported lost", "lost", listOf("Lost-receipt case LR-1")),
+            listOf(tagged.id, tagged.typeKey, tagged.tag, tagged.tagKey, tagged.extra))
+    }
+
+    @Test
+    fun theLoansOfAFirstLineAreRead() {
+        val found = Found.parse(JSONObject("""{"date": "20 Oct 2026", "amount": "", "matches": "2 loans match 20 Oct 2026 · any amount",
+            "problem": "", "hint": "", "loans": [
+            {"id": 12, "code": "W-8", "type": "Normal", "type_key": "normal", "name": "ဦးအောင်ကျော်", "amount": "455,000",
+             "tag": "Active", "tag_key": "active"},
+            {"id": 13, "code": "W-9", "type": "Small box", "type_key": "small_box", "name": "ဒေါ်ခင်မာ", "amount": "300,000",
+             "tag": "Receipt with boss", "tag_key": "with_boss"}]}"""))
+        assertEquals("2 loans match 20 Oct 2026 · any amount", found.matches)
+        assertEquals(listOf(FoundLoan(12, "W-8", "Normal", "normal", "ဦးအောင်ကျော်", "455,000", "Active", "active"),
+            FoundLoan(13, "W-9", "Small box", "small_box", "ဒေါ်ခင်မာ", "300,000", "Receipt with boss", "with_boss")), found.loans)
+        val none = Found.parse(JSONObject("""{"matches": "", "loans": [], "problem": "No loan found for 20 Oct 2026 and 999,000.",
+            "hint": "Check the date and amount on the first line of the receipt."}"""))
+        assertEquals(Found("", emptyList(), "No loan found for 20 Oct 2026 and 999,000.",
+            "Check the date and amount on the first line of the receipt."), none)
     }
 }

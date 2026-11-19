@@ -160,6 +160,10 @@ CHIP_REPORTED_LOST = "Receipt reported lost ({number})"
 CHIP_DONE_NO_RECEIPT = "Done · no receipt"
 CHIP_WAITING_COUNT = "Waiting to be counted: Count {n}"
 CHIP_SPECIAL = "Special {rate}"
+# Boss OK's Look up (0.2.3): the status as one short coloured tag, and what the tag leaves out
+TAG_COUNTING = "Counting"
+TAG_REPORTED_LOST = "Receipt reported lost"
+LOST_CASE_NOTE = "Lost-receipt case {number}"
 
 # ------------------------------------------------------------ loan summary
 

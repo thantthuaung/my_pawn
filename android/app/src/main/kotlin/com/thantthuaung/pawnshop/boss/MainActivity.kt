@@ -4,7 +4,9 @@ package com.thantthuaung.pawnshop.boss
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.app.KeyguardManager
+import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.ApplicationInfo
@@ -17,6 +19,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.method.DigitsKeyListener
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -26,6 +32,9 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.animation.PathInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -37,6 +46,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -48,7 +59,7 @@ import java.util.concurrent.Executors
  * OKs, the boss password, the buzz, this phone).
  */
 class MainActivity : ComponentActivity() {
-    private enum class Screen { SETUP, SCAN, ADDING, ITEMS, ITEM, APPROVE, LOOKUP, MORE, PASSWORD, HISTORY, CHANGE_PASSWORD, ABOUT }
+    private enum class Screen { SETUP, SCAN, ADDING, ITEMS, ITEM, APPROVE, LOOKUP, LOAN, MORE, PASSWORD, HISTORY, CHANGE_PASSWORD, ABOUT }
 
     private lateinit var ui: Ui
     private lateinit var saved: Saved
@@ -132,6 +143,7 @@ class MainActivity : ComponentActivity() {
                     Screen.HISTORY, Screen.CHANGE_PASSWORD -> outward { showMore() }
                     Screen.ABOUT -> if (saved.isSetUp) outward { showMore() } else showSetup(null)
                     Screen.ITEM -> backToList()
+                    Screen.LOAN -> backToLookup()
                     else -> goTab(Screen.ITEMS) { showItems() }
                 }
             }
@@ -243,7 +255,7 @@ class MainActivity : ComponentActivity() {
     private fun tabOf(of: Screen): Int = when (of) {
         Screen.ITEMS, Screen.ITEM -> 0
         Screen.APPROVE, Screen.PASSWORD -> 1
-        Screen.LOOKUP -> 2
+        Screen.LOOKUP, Screen.LOAN -> 2
         else -> 3
     }
 
@@ -825,43 +837,216 @@ class MainActivity : ComponentActivity() {
         startPolling()
     }
 
-    // ------------------------------------------------------------ Look up a loan (0.2.0)
+    // ------------------------------------------------------------ Look up a loan (0.2.0; 0.2.3: as the Counter)
 
-    private fun showLookup() {
+    private var byCode = false // the small "By item number" switch: typing an item number instead
+    private var lookupDay: LocalDate? = null // the receipt's first line: its date ...
+    private var lookupAmount = "" // ... and its amount (digits), or none: every loan from that day
+    private var found: Found? = null // the loans of that first line
+    private var amountField: EditText? = null
+    private var loanId = 0 // the loan whose details show
+    private var shownLoan: Lookup? = null
+    private var loanProblem: String? = null
+
+    /**
+     * Look up (0.2.3): the receipt's first line, as the Counter's search: the date (a calendar,
+     * with Today) and the amount (optional: the date alone lists every loan from that day); the
+     * loans found as short cards, as Pick the customer. Or, behind a small switch, an item number.
+     * `inPlace`: filled again where it shows (an answer came), keeping its place.
+     */
+    private fun showLookup(inPlace: Boolean = false) {
         if (!saved.isSetUp) return showSetup(null)
-        val field = ui.field(getString(R.string.lookup_hint)).apply {
-            setText(lookupTyped)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        val parts = mutableListOf<View>()
+        var focus: EditText? = null
+        if (byCode) {
+            val field = ui.field(getString(R.string.lookup_hint)).apply {
+                setText(lookupTyped)
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                imeOptions = EditorInfo.IME_ACTION_SEARCH
+            }
+            val go = { lookUp(field.text.toString()) }
+            field.setOnEditorActionListener { _, _, _ -> go(); true }
+            parts += ui.card(field, ui.button(getString(R.string.lookup_button)) { go() },
+                small(getString(R.string.lookup_subtitle)), byCodeSwitch(), gap = 12)
+            if (lookupTyped.isEmpty() && lookupProblem == null) focus = field
+        } else {
+            parts += lineForm()
         }
-        val go = { lookUp(field.text.toString()) }
-        field.setOnEditorActionListener { _, _, _ -> go(); true }
-        val parts = mutableListOf<View>(ui.card(field, ui.button(getString(R.string.lookup_button)) { go() },
-            small(getString(R.string.lookup_subtitle)), gap = 12))
         lookupProblem?.let { parts += ui.note(it, false) }
-        lookup?.let { found ->
-            if (!found.found) parts += ui.note(getString(R.string.lookup_none, found.code), false)
-            else {
-                val rows = mutableListOf(
-                    getString(R.string.item_number) to ui.text("${found.code} · ${found.type}", 30f, bold = true),
-                    getString(R.string.item_customer) to ui.text(found.name, 22f, bold = true),
-                    getString(R.string.item_address) to ui.text(found.address, 18f),
-                    getString(R.string.item_description) to ui.text(found.description, 19f),
-                    getString(R.string.lookup_pawned) to ui.text(getString(R.string.lookup_pawned_value, found.pawnDate, found.original), 18f),
-                    getString(R.string.lookup_amount) to ui.text(getString(R.string.lookup_amount_value, found.amount, found.rate), 18f),
-                    getString(R.string.lookup_status) to ui.text((listOf(found.status) + found.notes).joinToString("\n"), 18f,
-                        if (found.notes.isEmpty()) R.color.text else R.color.bad, bold = true),
-                    getString(R.string.lookup_forfeit) to ui.text(found.forfeit, 18f),
-                )
-                if (found.total.isNotEmpty()) rows += getString(R.string.lookup_total) to
-                    ui.text(getString(R.string.lookup_total_value, found.total, found.interest, found.months), 22f, R.color.navy, bold = true)
-                if (found.closed.isNotEmpty()) rows += getString(R.string.lookup_closed) to ui.text(found.closed, 18f)
-                parts += ui.facts(rows)
+        var results: View? = null
+        if (!byCode) found?.let { result -> foundParts(result).also { results = it.first() }.forEach { parts += it } }
+        val body = pageBody
+        if (inPlace && screen == Screen.LOOKUP && body != null) {
+            fill(body, parts)
+            updateChrome()
+        } else {
+            show(Screen.LOOKUP, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts))
+        }
+        focus?.requestFocus()
+        // A new answer: the page scrolls up to it, under the form
+        val top = results
+        val page = scroll
+        if (jumpToResults && top != null && page != null) {
+            top.post {
+                val y = (top.top - ui.dp(12)).coerceAtLeast(0)
+                if (ui.moving) page.smoothScrollTo(0, y) else page.scrollTo(0, y)
             }
         }
-        show(Screen.LOOKUP, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts))
-        if (lookup == null) field.requestFocus()
+        jumpToResults = false
         startPolling()
+    }
+
+    private var jumpToResults = false
+
+    /** The first line: its date (tap: the calendar) and its amount (the number keys, commas as it is typed). */
+    private fun lineForm(): View {
+        val day = lookupDay
+        val date = ui.pickBox(day?.let { dayText(it) } ?: "", getString(R.string.lookup_date_hint), R.drawable.ic_calendar) {
+            pickDate()
+        }
+        val amount = ui.field(getString(R.string.lookup_amount_hint)).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            keyListener = DigitsKeyListener.getInstance("0123456789,")
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setText(Facts.withCommas(lookupAmount))
+            addTextChangedListener(commas(this))
+            setOnEditorActionListener { _, _, _ -> searchLine(); true }
+        }
+        amountField = amount
+        return ui.card(
+            ui.text(getString(R.string.lookup_first_line), 17f, bold = true),
+            labelled(getString(R.string.lookup_date), date),
+            labelled(getString(R.string.lookup_amount_label), amount),
+            ui.button(getString(R.string.lookup_button)) { searchLine() },
+            small(getString(R.string.lookup_line_subtitle)),
+            byCodeSwitch(),
+            gap = 12,
+        )
+    }
+
+    private fun labelled(label: String, view: View): View = ui.column().apply {
+        add(ui.text(label, 14f, R.color.secondary, bold = true))
+        add(view, top = ui.dp(4))
+    }
+
+    /** "20 Oct 2026", as the PC writes a date. */
+    private fun dayText(day: LocalDate): String = day.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US))
+
+    /** The amount's commas, put in as it is typed; the cursor stays among the same digits. */
+    private fun commas(field: EditText) = object : TextWatcher {
+        private var busy = false
+        override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        override fun afterTextChanged(text: Editable) {
+            if (busy) return
+            val shaped = Facts.withCommas(text)
+            lookupAmount = shaped.replace(",", "")
+            if (shaped == text.toString()) return
+            val after = text.subSequence(field.selectionEnd.coerceIn(0, text.length), text.length).count { it.isDigit() }
+            busy = true
+            text.replace(0, text.length, shaped)
+            busy = false
+            var at = shaped.length
+            var digits = 0
+            while (at > 0 && digits < after) {
+                at--
+                if (shaped[at].isDigit()) digits++
+            }
+            field.setSelection(at)
+        }
+    }
+
+    /** The calendar, in navy, with Today; no day after today (a first line is never in the future). */
+    private fun pickDate() {
+        val today = LocalDate.now()
+        val start = lookupDay ?: today
+        val dialog = DatePickerDialog(this, R.style.Theme_BossOk_Date, { _, year, month, day ->
+            chooseDay(LocalDate.of(year, month + 1, day))
+        }, start.year, start.monthValue - 1, start.dayOfMonth)
+        dialog.datePicker.maxDate = System.currentTimeMillis()
+        dialog.setButton(DialogInterface.BUTTON_NEUTRAL, getString(R.string.lookup_today)) { _, _ -> chooseDay(today) }
+        dialog.show()
+        // As the app's own: rounded, and its buttons in its font, not in capitals
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(
+                ui.rounded(ui.color(R.color.card), radius = Ui.CARD), ui.dp(16)))
+            window.decorView.clipToOutline = true
+        }
+        listOf(DialogInterface.BUTTON_NEUTRAL, DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_POSITIVE).forEach {
+            dialog.getButton(it)?.apply {
+                isAllCaps = false
+                typeface = Fonts.of(this@MainActivity, bold = true)
+                textSize = 17f
+            }
+        }
+    }
+
+    /** A date picked: the amount is next, as on the PC. */
+    private fun chooseDay(day: LocalDate) {
+        lookupDay = day
+        lookupProblem = null
+        showLookup(inPlace = true)
+        amountField?.let { field ->
+            field.requestFocus()
+            field.setSelection(field.text.length)
+            // once the calendar has gone and the page has the window again
+            field.postDelayed({ if (field.isAttachedToWindow) field.windowInsetsController?.show(WindowInsets.Type.ime()) }, 250)
+        }
+    }
+
+    private fun byCodeSwitch(): View = Switch(this).apply {
+        text = getString(R.string.lookup_by_code)
+        textSize = 16f
+        setTextColor(ui.color(R.color.secondary))
+        typeface = Fonts.of(this@MainActivity, bold = true)
+        isChecked = byCode
+        minHeight = ui.dp(48)
+        setOnCheckedChangeListener { _, on ->
+            byCode = on
+            lookupProblem = null
+            hideKeyboard()
+            showLookup(inPlace = true)
+        }
+    }
+
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
+    }
+
+    /** The loans of the first line as short cards (a tap: its details), or why none was found. */
+    private fun foundParts(result: Found): List<View> {
+        if (result.loans.isEmpty()) {
+            return listOf(ui.note(listOf(result.problem, result.hint).filter { it.isNotEmpty() }.joinToString("\n"), false))
+        }
+        val cards = ui.column()
+        result.loans.forEachIndexed { index, loan ->
+            cards.add(ui.loanLine(loan.code, loan.type, loan.typeKey, loan.name, getString(R.string.lookup_found_amount, loan.amount),
+                loan.tag, loan.tagKey) { inward { showLoan(loan.id) } }, top = if (index == 0) 0 else ui.dp(10))
+        }
+        return listOf(ui.text(result.matches, 16f, R.color.secondary, bold = true), cards)
+    }
+
+    private fun searchLine() {
+        val day = lookupDay
+        if (day == null) {
+            lookupProblem = getString(R.string.lookup_pick_first)
+            found = null
+            return showLookup(inPlace = true)
+        }
+        hideKeyboard()
+        val path = "/app/find?date=$day" + if (lookupAmount.isNotEmpty()) "&amount=$lookupAmount" else ""
+        io.execute {
+            val outcome = runCatching { Found.parse(laptop.reach("GET", path)) }
+            main.post {
+                outcome.onSuccess { found = it; lookupProblem = null; jumpToResults = true }.onFailure { error ->
+                    if (error is LaptopError && error.notAPhone) return@post removed()
+                    found = null
+                    lookupProblem = if (error is LaptopError && error.message == "Not here") getString(R.string.lookup_old_pc_line)
+                    else error.message ?: getString(R.string.error_unreachable)
+                }
+                if (screen == Screen.LOOKUP) showLookup(inPlace = true)
+            }
+        }
     }
 
     private fun lookUp(typed: String) {
@@ -869,22 +1054,88 @@ class MainActivity : ComponentActivity() {
         if (lookupTyped.isEmpty()) {
             lookupProblem = getString(R.string.lookup_type_first)
             lookup = null
-            return showLookup()
+            return showLookup(inPlace = true)
         }
-        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
-            .hideSoftInputFromWindow(root.windowToken, 0)
+        hideKeyboard()
         io.execute {
             val outcome = runCatching { Lookup.parse(laptop.reach("GET", "/app/lookup?code=" + Uri.encode(lookupTyped))) }
             main.post {
-                outcome.onSuccess { lookup = it; lookupProblem = null }.onFailure { error ->
-                    if (error is LaptopError && error.notAPhone) return@post removed()
-                    lookup = null
-                    lookupProblem = if (error is LaptopError && error.message == "Not here") getString(R.string.lookup_old_pc)
-                    else error.message ?: getString(R.string.error_unreachable)
-                }
-                if (screen == Screen.LOOKUP) showLookup()
+                outcome.onSuccess { lookup = it; lookupProblem = if (it.found) null else getString(R.string.lookup_none, it.code) }
+                    .onFailure { error ->
+                        if (error is LaptopError && error.notAPhone) return@post removed()
+                        lookup = null
+                        lookupProblem = if (error is LaptopError && error.message == "Not here") getString(R.string.lookup_old_pc)
+                        else error.message ?: getString(R.string.error_unreachable)
+                    }
+                if (screen != Screen.LOOKUP) return@post
+                val shown = lookup
+                if (shown != null && shown.found) inward { showLoan(shown.id, shown) } else showLookup(inPlace = true)
             }
         }
+    }
+
+    /** One loan's details (it slides in from the right); Back returns to the results where they were. */
+    private fun showLoan(id: Int, known: Lookup? = null) {
+        if (id != loanId || known != null) places.remove(Screen.LOAN) // another loan starts at its top
+        loanId = id
+        shownLoan = known
+        loanProblem = null
+        renderLoan()
+        if (known == null) fetchLoan()
+    }
+
+    private fun fetchLoan() {
+        val id = loanId
+        io.execute {
+            val outcome = runCatching { Lookup.parse(laptop.reach("GET", "/app/loans/$id")) }
+            main.post {
+                if (screen != Screen.LOAN || loanId != id) return@post
+                outcome.onSuccess { shownLoan = it; loanProblem = null }.onFailure { error ->
+                    if (error is LaptopError && error.notAPhone) return@post removed()
+                    loanProblem = error.message ?: getString(R.string.error_unreachable)
+                }
+                renderLoan()
+            }
+        }
+    }
+
+    private fun renderLoan() {
+        val shown = shownLoan
+        val parts = mutableListOf<View>()
+        when {
+            shown != null && shown.found -> parts += loanCard(shown)
+            loanProblem != null -> parts += ui.note(loanProblem ?: "", false)
+            else -> parts += ui.text(getString(R.string.loading), 17f, R.color.secondary)
+        }
+        parts += ui.button(getString(if (byCode) R.string.back else R.string.lookup_back), Ui.Kind.QUIET) { backToLookup() }
+        val body = pageBody
+        if (screen == Screen.LOAN && body != null) {
+            fill(body, parts)
+            updateChrome()
+        } else {
+            show(Screen.LOAN, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts))
+        }
+    }
+
+    private fun backToLookup() = outward { showLookup() }
+
+    /** A loan, as the Counter shows it, read-only. */
+    private fun loanCard(found: Lookup): View {
+        val rows = mutableListOf(
+            getString(R.string.item_number) to ui.text("${found.code} · ${found.type}", 30f, bold = true),
+            getString(R.string.item_customer) to ui.text(found.name, 22f, bold = true),
+            getString(R.string.item_address) to ui.text(found.address, 18f),
+            getString(R.string.item_description) to ui.text(found.description, 19f),
+            getString(R.string.lookup_pawned) to ui.text(getString(R.string.lookup_pawned_value, found.pawnDate, found.original), 18f),
+            getString(R.string.lookup_amount) to ui.text(getString(R.string.lookup_amount_value, found.amount, found.rate), 18f),
+            getString(R.string.lookup_status) to ui.text((listOf(found.status) + found.notes).joinToString("\n"), 18f,
+                if (found.notes.isEmpty()) R.color.text else R.color.bad, bold = true),
+            getString(R.string.lookup_forfeit) to ui.text(found.forfeit, 18f),
+        )
+        if (found.total.isNotEmpty()) rows += getString(R.string.lookup_total) to
+            ui.text(getString(R.string.lookup_total_value, found.total, found.interest, found.months), 22f, R.color.navy, bold = true)
+        if (found.closed.isNotEmpty()) rows += getString(R.string.lookup_closed) to ui.text(found.closed, 18f)
+        return ui.facts(rows)
     }
 
     // ------------------------------------------------------------ More
@@ -948,8 +1199,8 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ asking the laptop while the app is open
 
-    private val tabScreens = setOf(Screen.ITEMS, Screen.ITEM, Screen.APPROVE, Screen.LOOKUP, Screen.MORE, Screen.PASSWORD,
-        Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.ABOUT)
+    private val tabScreens = setOf(Screen.ITEMS, Screen.ITEM, Screen.APPROVE, Screen.LOOKUP, Screen.LOAN, Screen.MORE,
+        Screen.PASSWORD, Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.ABOUT)
 
     private val poll = object : Runnable {
         override fun run() {
@@ -1024,6 +1275,8 @@ class MainActivity : ComponentActivity() {
         list = null
         listNote = null
         lookup = null
+        found = null
+        shownLoan = null
         places.clear()
         showSetup(getString(R.string.setup_removed))
     }

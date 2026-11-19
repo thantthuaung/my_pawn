@@ -323,7 +323,7 @@ def test_the_phone_link_runs_once_a_phone_is_added_and_stops_with_the_app(shop):
     service.start_if_phones()
     assert service.running
     port = service.server.port
-    assert app.call("GET", "/app/hello") == (200, {"app": "pawnshop", "api": 2, "computer": service.signin.computer})
+    assert app.call("GET", "/app/hello") == (200, {"app": "pawnshop", "api": 3, "computer": service.signin.computer})
     service.signin.ask("Open Admin")
     service.close()
     assert ("cancelled", {"action": "Open Admin"}) in phone_rows(shop.repo)  # nothing left waiting

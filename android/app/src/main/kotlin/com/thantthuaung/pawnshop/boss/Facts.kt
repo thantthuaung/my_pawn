@@ -22,6 +22,12 @@ object Facts {
     fun phoneName(manufacturer: String, model: String): String =
         "${manufacturer.replaceFirstChar { it.uppercaseChar() }} $model"
 
+    /** An amount as it is typed (0.2.3): only its digits, with commas, "1500000" → "1,500,000"; no leading zeros. */
+    fun withCommas(typed: CharSequence): String {
+        val digits = typed.filter { it.isDigit() }.trimStart('0')
+        return digits.reversed().chunked(3).joinToString(",").reversed()
+    }
+
     /** This start: the very first, the same version again, or the first after an update. */
     fun next(before: Kept?, code: Long, name: String, now: Long): Kept = when {
         before == null -> Kept(now, code, name, null)

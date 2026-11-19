@@ -153,6 +153,20 @@
     <string name="lookup_total_value">%1$s Ks (interest %2$s Ks, %3$s)</string>
     <string name="lookup_closed">Closed</string>
 
+    <!-- 0.2.3: Look up by the receipt's first line, as the Counter -->
+    <string name="lookup_first_line">The first line of the receipt</string>
+    <string name="lookup_date">Date</string>
+    <string name="lookup_date_hint">Pick the date</string>
+    <string name="lookup_today">Today</string>
+    <string name="lookup_amount_label">Amount (Ks)</string>
+    <string name="lookup_amount_hint">Any amount</string>
+    <string name="lookup_line_subtitle">Without an amount: every loan from that day. Read-only: nothing is saved.</string>
+    <string name="lookup_by_code">By item number</string>
+    <string name="lookup_pick_first">Pick the date first: the one on the first line of the receipt.</string>
+    <string name="lookup_found_amount">%1$s Ks</string>
+    <string name="lookup_back">Back to the results</string>
+    <string name="lookup_old_pc_line">The PC\'s app is older: switch on By item number.</string>
+
     <!-- 0.2.0: More -->
     <string name="more_title">More</string>
 

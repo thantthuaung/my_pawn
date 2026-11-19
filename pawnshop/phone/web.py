@@ -16,13 +16,16 @@ import tempfile
 import threading
 import urllib.parse
 from collections.abc import Callable
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pawnshop.phone.certs import Certs
 from pawnshop.phone.signin import WAIT_LONGEST, NotAPhone, Signin, SigninError, Waiting
 
-APP_API = 2  # the Boss OK app's requests, as PHONE_APP_PLAN.md describes them (2: Items to fetch, Look up)
+# The Boss OK app's requests, as PHONE_APP_PLAN.md describes them (2: Items to fetch, Look up;
+# 3: Look up by the receipt's first line)
+APP_API = 3
 NOT_HERE = b"Not here. Scan Admin's QR code in the Boss OK app."
 
 
@@ -105,6 +108,16 @@ def _handler(signin: Signin,
                 elif method == "GET" and path == "/app/lookup":
                     query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                     self._json(200, signin.lookup(token, query.get("code", [""])[0]))
+                elif method == "GET" and path == "/app/find":  # 0.2.3: by the receipt's first line
+                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    day = date.fromisoformat(query.get("date", [""])[0])
+                    typed = query.get("amount", [""])[0].replace(",", "").strip()
+                    amount = int(typed) if typed else None
+                    if amount is not None and amount <= 0:
+                        raise ValueError("the amount must be more than 0")
+                    self._json(200, signin.find(token, day, amount))
+                elif method == "GET" and path.startswith("/app/loans/") and path[len("/app/loans/"):].isdigit():
+                    self._json(200, signin.loan(token, int(path[len("/app/loans/"):])))
                 elif method == "GET" and path == "/app/history":
                     self._json(200, {"requests": signin.history(token)})
                 elif method == "POST" and path == "/app/add":

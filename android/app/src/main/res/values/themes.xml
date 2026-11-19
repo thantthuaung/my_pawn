@@ -5,4 +5,9 @@
         <item name="android:colorAccent">@color/amber</item>
         <item name="android:windowBackground">@color/page</item>
     </style>
+    <!-- 0.2.3: Look up's calendar, in the shop's navy (not the amber accent) -->
+    <style name="Theme.BossOk.Date" parent="android:Theme.Material.Light.Dialog">
+        <item name="android:colorAccent">@color/navy</item>
+        <item name="android:colorControlActivated">@color/navy</item>
+    </style>
 </resources>

@@ -15,7 +15,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from pawnshop import calc, security
@@ -193,6 +193,59 @@ class RepoStorage:
             quote = self.repo.quote_redeem(loan, today) if loan.status is Status.ACTIVE else None
         return {"found": True, **self._loan_facts(loan, with_boss, quote, today)}
 
+    def find(self, day: date, amount: int | None) -> dict:
+        """Boss OK 0.2.3: the loans of a receipt's first line, as the Counter's search finds
+        them (the date and the amount; the date alone: every loan from that day), in the order
+        entered, each as a short line as the Counter's Pick the customer: the item number and
+        type, the customer, the first line's amount and the status as a tag. Nothing is saved."""
+        with self.lock:
+            loans = self.repo.find_loans(day, amount)
+            go_live = self.repo.go_live_date()
+        found = {"date": calc.format_date(day), "amount": calc.format_ks(amount) if amount else "",
+                 "matches": s.matches(len(loans), day, amount) if loans else "", "problem": "", "hint": "",
+                 "loans": [self._found_line(loan) for loan in loans]}
+        if not loans:
+            if go_live and day < go_live:  # an old loan, still in the paper book (spec 10.6)
+                found["problem"] = s.BEFORE_GO_LIVE_COUNTER.format(date=calc.format_date(go_live))
+            elif amount is None:
+                found.update(problem=s.NO_MATCH_DAY.format(date=calc.format_date(day)), hint=s.NO_MATCH_DAY_CHECK)
+            else:
+                found.update(problem=s.NO_MATCH.format(date=calc.format_date(day), amount=calc.format_ks(amount)),
+                             hint=s.NO_MATCH_CHECK)
+        return found
+
+    def loan(self, loan_id: int) -> dict:
+        """One loan found by its first line (its id from `find`), as `lookup` shows it."""
+        today = self._today()
+        with self.lock:
+            try:
+                loan = self.repo.get_loan(loan_id)
+            except NotFound:
+                return {"found": False, "code": ""}
+            quote = self.repo.quote_redeem(loan, today) if loan.status is Status.ACTIVE else None
+        return {"found": True, **self._loan_facts(loan, loan.has_open_job, quote, today)}
+
+    @staticmethod
+    def _tag(loan: Loan, with_boss: bool) -> tuple[str, str]:
+        """The loan's status as one short tag, as the Counter's first chip: (its colour's key, its words)."""
+        if loan.reported_lost:
+            return "lost", s.TAG_REPORTED_LOST
+        if loan.status is Status.DONE:
+            return "done", s.CHIP_DONE_NO_RECEIPT if loan.redeemed_without_receipt else s.CHIP_DONE
+        if loan.status is Status.FORFEITED:
+            return "forfeited", s.CHIP_FORFEITED
+        if loan.count_number is not None:
+            return "counting", s.TAG_COUNTING
+        if with_boss:
+            return "with_boss", s.CHIP_WITH_BOSS
+        return "active", s.CHIP_ACTIVE
+
+    def _found_line(self, loan: Loan) -> dict:
+        key, tag = self._tag(loan, loan.has_open_job)
+        return {"id": loan.id, "code": loan.item_code, "type": s.ITEM_TYPE_NAMES[loan.item_type],
+                "type_key": loan.item_type.value, "name": loan.customer_name,
+                "amount": calc.format_ks(loan.original_amount), "tag": tag, "tag_key": key}
+
     def _wanted_code(self, typed: str, year: int) -> str:
         """W-21, w21 or w 21 → W-21; 21 → this year's letter and 21."""
         raw = re.sub(r"\s+", "", typed).upper()
@@ -202,8 +255,8 @@ class RepoStorage:
         match = re.fullmatch(r"([A-Z]+)-?(\d+)", raw)
         return f"{match.group(1)}-{int(match.group(2))}" if match else raw
 
-    @staticmethod
-    def _loan_facts(loan: Loan, with_boss: bool, quote, today) -> dict:
+    @classmethod
+    def _loan_facts(cls, loan: Loan, with_boss: bool, quote, today) -> dict:
         notes = []
         if with_boss:
             notes.append(s.CHIP_WITH_BOSS)
@@ -213,10 +266,27 @@ class RepoStorage:
             notes.append(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number))
         if loan.redeemed_without_receipt:
             notes.append(s.CHIP_DONE_NO_RECEIPT)
-        if loan.status is Status.ACTIVE and calc.can_forfeit(loan.forfeit_from_date, today):
+        past_year = loan.status is Status.ACTIVE and calc.can_forfeit(loan.forfeit_from_date, today)
+        if past_year:
             notes.append(s.PAST_YEAR_NEXT)
+        # 0.2.3: the status as one tag, and only what it leaves out as notes (`notes`: as before, for an older app)
+        tag_key, tag = cls._tag(loan, with_boss)
+        extra = []
+        if with_boss and tag_key != "with_boss":
+            extra.append(s.CHIP_WITH_BOSS)
+        if loan.count_number is not None:
+            extra.append(s.CHIP_WAITING_COUNT.format(n=loan.count_number))
+        if loan.reported_lost:
+            extra.append(s.LOST_CASE_NOTE.format(number=loan.lost_case_number))
+        if past_year:
+            extra.append(s.PAST_YEAR_NEXT)
         rate = calc.format_rate(loan.current_rate)
         facts = {
+            "id": loan.id,
+            "tag": tag,
+            "tag_key": tag_key,
+            "extra": extra,
+            "type_key": loan.item_type.value,
             "code": loan.item_code,
             "type": s.ITEM_TYPE_NAMES[loan.item_type],
             "name": loan.customer_name,

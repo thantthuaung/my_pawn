@@ -438,10 +438,11 @@ def test_look_up_a_loan_by_its_item_number(shop):
         assert status == 200 and data["found"] and data["code"] == "W-1", typed
     quote = shop.repo.quote_redeem(loan, TODAY)  # worked out as the Counter does
     assert data == {
-        "found": True, "code": "W-1", "type": "Normal", "name": "ဦးကျော်မင်း", "address": loan.address,
-        "description": loan.description, "pawn_date": "10 Sep 2026", "original": "455,000", "amount": "455,000",
-        "rate": "3%", "status": "Active", "active": True, "notes": [], "forfeit": calc.format_date(loan.forfeit_date),
-        "closed": "", "total": "482,500", "interest": "27,500", "months": "2 months",
+        "found": True, "id": loan.id, "code": "W-1", "type": "Normal", "type_key": "normal", "name": "ဦးကျော်မင်း",
+        "address": loan.address, "description": loan.description, "pawn_date": "10 Sep 2026", "original": "455,000",
+        "amount": "455,000", "rate": "3%", "status": "Active", "active": True, "notes": [], "tag": "Active",
+        "tag_key": "active", "extra": [], "forfeit": calc.format_date(loan.forfeit_date), "closed": "",
+        "total": "482,500", "interest": "27,500", "months": "2 months",
     }
     assert quote.total == 482_500
     assert app.call("GET", "/app/lookup?code=999")[1] == {"found": False, "code": "W-999"}
@@ -453,9 +454,84 @@ def test_look_up_a_loan_by_its_item_number(shop):
     rows = len(shop.repo.audit_entries())
     data = app.call("GET", "/app/lookup?code=W-1")[1]
     assert data["notes"] == ["Receipt with boss"] and data["rate"] == "Special 2.5%"
+    assert (data["tag"], data["tag_key"], data["extra"]) == ("Receipt with boss", "with_boss", [])  # 0.2.3
     assert app.call("GET", "/app/lookup?code=W-1", token=None)[0] == 403
     assert len(shop.repo.audit_entries()) == rows  # looking up saves nothing
     assert shop.repo.latest_fetch_id() == 0
+
+
+def test_look_up_loans_by_the_receipts_first_line(shop):
+    """Boss OK 0.2.3: as the Counter's search, the date and the amount, or the date alone for
+    every loan from that day, in the order entered; each a short line with its status as a
+    tag; then one of them by its id, as Look up shows it. Read-only."""
+    from datetime import date
+
+    from test_lost_receipts import new_case
+
+    app = add_app(shop)
+    day = date(2026, 9, 10)
+    first = shop.add_loan(day, 455_000, code="W-1", name="ဦးအောင်ကျော်")
+    second = shop.add_loan(day, 455_000, code="W-2", name="ဒေါ်ခင်မာ")
+    done = pawned(shop, day, 300_000, "W-3", item_type=ItemType.SMALL_BOX)
+    lost = pawned(shop, day, 600_000, "W-4", name="ဦးမြ", item_type=ItemType.PACKAGE)
+    shop.add_loan(date(2026, 9, 11), 455_000, code="W-5")  # another day: never
+    repo = shop.repo
+    repo.redeem(done.id, today=TODAY, expected_total=repo.quote_redeem(done, TODAY).total)
+    case = repo.open_lost_case(new_case(loan=lost.id), today=TODAY)
+    c = shop.find(second)  # the receipt with the boss
+    c.mode_control.buttons["renew"].click()
+    shop.collect()
+    rows = len(repo.audit_entries())
+
+    status, data = app.call("GET", "/app/find?date=2026-09-10&amount=455,000")
+    assert status == 200 and data["matches"] == "2 loans match 10 Sep 2026 · 455,000"
+    assert data["loans"] == [
+        {"id": first.id, "code": "W-1", "type": "Normal", "type_key": "normal", "name": "ဦးအောင်ကျော်",
+         "amount": "455,000", "tag": "Active", "tag_key": "active"},
+        {"id": second.id, "code": "W-2", "type": "Normal", "type_key": "normal", "name": "ဒေါ်ခင်မာ",
+         "amount": "455,000", "tag": "Receipt with boss", "tag_key": "with_boss"},
+    ]
+    data = app.call("GET", "/app/find?date=2026-09-10")[1]  # the date alone: every loan from that day
+    assert data["matches"] == "4 loans match 10 Sep 2026 · any amount"
+    assert [(line["code"], line["amount"], line["tag"], line["tag_key"]) for line in data["loans"]] == [
+        ("W-1", "455,000", "Active", "active"), ("W-2", "455,000", "Receipt with boss", "with_boss"),
+        ("W-3", "300,000", "Done", "done"), ("W-4", "600,000", "Receipt reported lost", "lost"),
+    ]
+    assert app.call("GET", "/app/find?date=2026-09-10&amount=")[1]["loans"] == data["loans"]
+
+    status, none = app.call("GET", "/app/find?date=2026-09-10&amount=999000")
+    assert status == 200 and none["loans"] == [] and none["matches"] == ""
+    assert (none["problem"], none["hint"]) == (
+        "No loan found for 10 Sep 2026 and 999,000.", "Check the date and amount on the first line of the receipt.")
+    none = app.call("GET", "/app/find?date=2026-09-12")[1]
+    assert (none["problem"], none["hint"]) == (
+        "No loan found for 12 Sep 2026.", "Check the date on the first line of the receipt.")
+    for bad in ("/app/find?date=10%20Sep&amount=455000", "/app/find?date=2026-09-10&amount=abc",
+                "/app/find?date=2026-09-10&amount=0"):
+        assert app.call("GET", bad)[0] == 400, bad
+    assert app.call("GET", "/app/find?date=2026-09-10", token=None)[0] == 403
+
+    status, one = app.call("GET", f"/app/loans/{lost.id}")  # one of them: as Look up by its item number
+    assert status == 200 and one == app.call("GET", "/app/lookup?code=W-4")[1]
+    assert one["found"] and (one["code"], one["name"], one["type_key"]) == ("W-4", "ဦးမြ", "package")
+    assert (one["tag"], one["tag_key"]) == ("Receipt reported lost", "lost")
+    assert one["extra"] == [f"Lost-receipt case {case.number}"]  # what the tag leaves out
+    gone = app.call("GET", f"/app/loans/{done.id}")[1]
+    assert (gone["tag"], gone["tag_key"], gone["closed"]) == ("Done", "done", "21 Oct 2026") and "total" not in gone
+    assert app.call("GET", "/app/loans/9999")[1] == {"found": False, "code": ""}
+    assert app.call("GET", f"/app/loans/{first.id}", token=None)[0] == 403
+    assert len(repo.audit_entries()) == rows  # looking up saves nothing
+
+
+def test_look_up_says_when_a_first_line_is_from_before_the_app(shop):
+    from datetime import date
+
+    app = add_app(shop)
+    shop.add_loan(date(2026, 9, 10), 455_000, code="W-1")
+    shop.repo.set_go_live_date(date(2026, 9, 1), today=TODAY, reason="Test")
+    data = app.call("GET", "/app/find?date=2026-08-20&amount=455000")[1]
+    assert data["loans"] == [] and data["problem"] == (
+        "This receipt is from before the app started on 1 Sep 2026. Use the paper book.") and data["hint"] == ""
 
 
 def test_the_list_is_kept_by_the_laptop_through_a_restart(tmp_path, qapp):
