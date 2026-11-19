@@ -57,9 +57,17 @@ def version_key(name: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", name))
 
 
+APK_PREFIX = "Boss-OK-"  # dist/Boss-OK-<version>.apk: the file sent to a phone has a name the boss can read (0.2.2)
+
+
+def apk_name(version: str) -> str:
+    return f"{APK_PREFIX}{version}.apk"
+
+
 def newest_apk(folder: Path = DIST) -> Path | None:
-    """The newest dist/boss-ok-<version>.apk."""
-    found = [(version_key(path.stem.removeprefix("boss-ok-")), path) for path in folder.glob("boss-ok-*.apk")]
+    """The newest dist/Boss-OK-<version>.apk (or an older build's boss-ok-<version>.apk)."""
+    found = [(version_key(path.stem[len(APK_PREFIX):]), path) for path in folder.glob("*.apk")
+             if path.stem.lower().startswith(APK_PREFIX.lower())] if folder.is_dir() else []
     return max(found)[1] if found else None
 
 

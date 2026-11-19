@@ -47,7 +47,7 @@
 8. **The app is 14 MB** (mostly the camera library). Not shrunk: shrinking can break camera
    code, and 14 MB installs fine from the laptop.
 9. **When I remake the zip** (when you say you're going to the shop): it will bring
-   `dist/boss-ok-<version>.apk` and adb for Windows (Google's platform-tools) in
+   `dist/Boss-OK-<version>.apk` and adb for Windows (Google's platform-tools) in
    `tools/platform-tools/`, so the shop laptop needs no download.
 10. **Not done, as you said:** nothing installed on your Samsung tonight; no B5.
 
@@ -168,7 +168,7 @@ the QR code in Admin once, done. Since B5 it is the only phone way.
   wrapper, checked by its SHA-256; Java 17; Android 16 / API 36). Exact versions, each
   at least two weeks old. No libraries in B0: only Android itself.
 - **Android 11 or newer** (minSdk 30): the fingerprint-or-PIN key needs it.
-- `scripts/build_boss_app.py` builds and signs it (Mac) into `dist/boss-ok-<version>.apk`.
+- `scripts/build_boss_app.py` builds and signs it (Mac) into `dist/Boss-OK-<version>.apk`.
 - `scripts/install_boss_app.py` installs it on a phone: by USB, or `--wireless` (pairing
   code, then connect), and opens it. It finds adb in the Android SDK (later: in the zip).
 - The app's name on the phone: **Boss OK** (package `com.thantthuaung.pawnshop.boss`).

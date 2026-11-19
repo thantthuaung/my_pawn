@@ -7,7 +7,7 @@ From the project folder, with the phone's Developer options on:
     venv/bin/python scripts/install_boss_app.py              # by USB cable (USB debugging on)
     venv/bin/python scripts/install_boss_app.py --wireless   # by Wi-Fi (Wireless debugging on)
 
-It installs the newest dist/boss-ok-<version>.apk (or the .apk named). Installing over the
+It installs the newest dist/Boss-OK-<version>.apk (or the .apk named). Installing over the
 app already on the phone keeps its data. --wireless asks for what the phone's Wireless
 debugging screen shows: the pairing address and code, the first time on that phone.
 """

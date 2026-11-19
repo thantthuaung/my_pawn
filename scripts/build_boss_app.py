@@ -7,7 +7,7 @@ On the Mac, from the project folder:
     venv/bin/python scripts/build_boss_app.py            # test it, build it, sign it
     venv/bin/python scripts/build_boss_app.py --new-key  # once ever: make the signing key
 
-The app goes to dist/boss-ok-<version>.apk, and scripts/install_boss_app.py puts it on a
+The app goes to dist/Boss-OK-<version>.apk, and scripts/install_boss_app.py puts it on a
 phone. It needs the Android SDK (~/Library/Android/sdk) and Java 17.
 
 The signing key is ~/PawnShopKeys/boss-ok-signing-key.p12, never in the project folder;
@@ -30,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from boss_app import (  # noqa: E402
-    ANDROID, APP_NAME, DIST, KEY_ALIAS, KEY_FILE, KEY_FOLDER, KEYCHAIN_ACCOUNT, KEYCHAIN_SERVICE, android_sdk,
+    ANDROID, APP_NAME, DIST, KEY_ALIAS, KEY_FILE, KEY_FOLDER, KEYCHAIN_ACCOUNT, KEYCHAIN_SERVICE, android_sdk, apk_name,
 )
 
 BUILD_TOOLS = "36.1.0"  # as android/app/build.gradle.kts
@@ -185,7 +185,7 @@ def build(version_code: int | None, version_name: str | None) -> None:
     if signer != certificate_sha256(KEY_FILE, password):
         fail("The app is signed by another key than ~/PawnShopKeys' one. Nothing was copied to dist/.")
     DIST.mkdir(exist_ok=True)
-    target = DIST / f"boss-ok-{name}.apk"
+    target = DIST / apk_name(name)
     shutil.copyfile(APK_OUT, target)
     say(f"\nBuilt {APP_NAME} {name} (version code {code}): {target}")
     say(f"Its SHA-256: {hashlib.sha256(target.read_bytes()).hexdigest()}")

@@ -912,7 +912,7 @@ saved first, as before every upgrade. A phone added in Boss OK keeps working.
     venv/bin/python scripts/build_boss_app.py
 
 It runs the app's own tests, builds it, checks it is signed with Boss OK's key, and
-puts it in `dist/boss-ok-<version>.apk`.
+puts it in `dist/Boss-OK-<version>.apk`.
 
 **Putting it on a phone.** First turn on the phone's Developer options (Samsung:
 Settings → About phone → Software information → tap **Build number** 7 times →
@@ -932,6 +932,10 @@ and privacy → **Auto Blocker** while installing.
   second, empty Boss OK). A phone paired before is found on the Wi-Fi by itself: press
   Enter when asked for the pairing address. Afterwards, turn USB debugging and Wireless
   debugging off again (the app stays).
+- **Or send the file** `Boss-OK-<version>.apk` in Viber or Telegram and tap it on the
+  phone (no Developer options): the steps for Samsung and Xiaomi are in
+  `WINDOWS_CHECKLIST.md`, part 6. From 2027 that needs Google's free student/hobbyist
+  developer account; the ways above keep working.
 
 **The signing key.** Android only installs an update signed by the same key as the
 app already on the phone, so the key is kept carefully and never in the project:

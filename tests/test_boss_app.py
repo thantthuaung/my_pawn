@@ -73,10 +73,19 @@ def test_an_address_typed_from_the_phones_screen_is_checked(typed, address):
 
 
 def test_the_newest_app_is_the_one_installed(tmp_path):
-    for name in ("boss-ok-0.0.9.apk", "boss-ok-0.0.10.apk", "boss-ok-0.0.2.apk", "notes.txt"):
+    for name in ("boss-ok-0.0.9.apk", "boss-ok-0.0.10.apk", "boss-ok-0.0.2.apk", "notes.txt", "other.apk"):
         (tmp_path / name).write_text("x")
     assert boss_app.newest_apk(tmp_path) == tmp_path / "boss-ok-0.0.10.apk"  # 10 after 9, not as text
     assert boss_app.newest_apk(tmp_path / "missing") is None
+    (tmp_path / "Boss-OK-0.2.2.apk").write_text("x")  # 0.2.2 on: the name the boss sees when it is sent to him
+    assert boss_app.newest_apk(tmp_path) == tmp_path / "Boss-OK-0.2.2.apk"
+
+
+def test_the_built_app_is_named_for_the_boss_to_read():
+    """Boss OK 0.2.2: dist/Boss-OK-<version>.apk, the file sent in Viber or Telegram."""
+    assert boss_app.apk_name("0.2.2") == "Boss-OK-0.2.2.apk"
+    build = (PROJECT / "scripts" / "build_boss_app.py").read_text(encoding="utf-8")
+    assert "target = DIST / apk_name(name)" in build
 
 
 def test_the_sdk_and_adb_are_found_where_android_puts_them(tmp_path, monkeypatch):

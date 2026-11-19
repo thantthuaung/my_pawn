@@ -166,8 +166,9 @@ venv\Scripts\python scripts\time_lists.py
 Until a phone is added, **nothing changes**: the password is typed on the PC, as
 before. The boss approves in our own app, **Boss OK** (`PHONE_APP_PLAN.md`): nothing
 to set on the router, no certificate on the phone. Each phone needs **Android 11 or
-newer**, a screen lock and a fingerprint. The zip brings `dist\boss-ok-<version>.apk`
-and adb for Windows in `tools\platform-tools\`.
+newer**, a screen lock and a fingerprint. The zip brings `dist\Boss-OK-<version>.apk`
+and adb for Windows in `tools\platform-tools\`. Install it **from the laptop** (below) or
+**send the file** in Viber or Telegram (after that).
 
 ### Router and laptop
 
@@ -228,6 +229,34 @@ Menus differ between makes and Android versions. If a menu below isn't there,
 - [ ] Afterwards: Developer options → **Wireless debugging Off** and **USB debugging
   Off** (Developer options may be switched off too; Boss OK stays). **Auto Blocker
   back On.**
+
+### Or: send Boss OK as a file (Samsung or Xiaomi, no laptop or Developer options)
+
+The same app, signed with the same key: a newer version sent the same way updates it and
+keeps its setup.
+
+- [ ] Send `dist\Boss-OK-<version>.apk` to the boss's phone in **Viber** or **Telegram**
+  (from Viber or Telegram on the laptop, or from another phone).
+- [ ] **Samsung: Auto Blocker off:** Settings → Security and privacy → **Auto Blocker** →
+  Off. (Xiaomi has none.)
+- [ ] On the phone, open the chat and **tap the file**. If it says the phone isn't allowed
+  to install unknown apps from this source: **Settings** → **Allow from this source**
+  (for Viber or Telegram) → Back.
+  - Xiaomi may show its own warning first, with a few seconds' wait: tick that you
+    understand the risk → **Continue**.
+- [ ] **Install** (or **Update**, for a newer version).
+- [ ] If **Google Play Protect** warns: **More details** → **Install anyway** (and
+  **Don't send** if it offers to send the app for a scan).
+- [ ] Switch the **allow off again**: search Settings for **Install unknown apps** →
+  Viber (or Telegram) → **Off**.
+  - Samsung: Settings → Apps → ⋮ → Special access → Install unknown apps.
+  - Xiaomi: Settings → Apps → Permissions → Install unknown apps.
+- [ ] **Samsung: Auto Blocker back On.**
+- [ ] **One Boss OK only:** search the app list for "Boss OK": exactly one icon (not in
+  Dual Messenger / Dual Apps, not in Secure Folder).
+- [ ] Note: **from 2027**, Android installs a file sent like this only from a registered
+  developer. Boss OK will then need Google's free **student/hobbyist** developer
+  account, or the **laptop way** above (which keeps working).
 
 ### Each phone: set Boss OK up
 
