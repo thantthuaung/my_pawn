@@ -20,7 +20,8 @@ fallback (skip the steps marked *0.2.0*).
    - On the phone: Boss OK → **More** → **About this phone** → **Set this phone up again**.
    - On the Mac: **Admin** → `1234` → **Boss's phones** → **Add a phone** → `1234`.
    - On the phone: **Scan the QR code** → fingerprint. It says "Added: …" on the **Items** page.
-4. **Buzz on:** Boss OK → **More** → **Buzz when the PC asks → On**.
+4. **Buzz on:** Boss OK → **More** → **Buzz when the PC asks → On** (if Android asks to let it
+   run in the background, tap **Allow**: More then says "Battery: allowed to run in the background").
 5. **Phone charged.** The Mac and the phone on the same Wi-Fi (not a guest network). Mac
    plugged in, and the Wi-Fi checked at the place beforehand.
 6. On the Mac, press **Lock**, then go to the **Counter**. Leave Boss OK open on the phone, on
@@ -44,8 +45,8 @@ address, amount (650,000 and 1,200,000), item, then Enter after each. Then **Sav
 - Say: "The app works out the interest and rounds it the shop's way, so nobody has to calculate. The receipt goes to the boss to write the new line."
 
 **4. Redeem, and Items to fetch (4:00–5:30).** Date `20 Oct 2026`, amount `300,000` → ဒေါ်ခင်မာ (W-9) → **Redeem** →
-**Collect 309,000 Ks and release item** → **Yes, money collected**. *0.2.0:* show the phone: **W-9 · Normal** is on
-**Items** at once. Tap it: the customer, the item, what was paid, when it came out. **Back to the list** → **Done**: it
+**Collect 309,000 Ks and release item** → **Yes, money collected**. *0.2.0:* show the phone: tap **Items** at the bottom
+(it stays on Approve after an OK): **W-9 · Normal** is there at once. Tap it: the customer, the item, what was paid, when it came out. **Back to the list** → **Done**: it
 is struck through.
 - Say: "No more copying item numbers into a book: the item to fetch is on the boss's phone the moment it's paid. Done when it's handed over."
 
@@ -71,7 +72,7 @@ receipts (**Show**) and press **Given back** → **Yes, given back** on one.
 
 **9. Lost receipts (10:00–11:30).** **Lost receipts** (it shows **1**: a customer due back today) → ဦးမြ's case
 (W-6) → **Redeem without receipt** → tick **Proof checked on paper** → **Collect 482,500 Ks and release item** →
-approve on the phone. *0.2.0:* **W-6** joins Items.
+approve on the phone. *0.2.0:* tap **Items** on the phone: **W-6** has joined the list.
 - Say: "When a customer loses the receipt, the shop checks the proof on paper. The boss approves, and the old receipt is no longer valid."
 
 **10. History (11:30–12:30).** **History**; approve on the phone. Today's diary shows every payment of the demo.
