@@ -253,6 +253,36 @@ class Ui(private val activity: Activity) {
         }
     }
 
+    /**
+     * Facts in two neat columns (0.2.3): a small grey label over each value, two to a row; one
+     * to a row at a very large font size, where two would be too narrow to read.
+     */
+    fun pairs(cells: List<Pair<String, CharSequence>>): LinearLayout {
+        val across = if (activity.resources.configuration.fontScale > 1.4f) 1 else 2
+        return column().apply {
+            cells.chunked(across).forEachIndexed { index, row ->
+                val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                row.forEachIndexed { at, (label, value) ->
+                    line.addView(column().apply {
+                        add(text(label, 13f, R.color.secondary))
+                        add(text(value, 16f, bold = true), top = dp(2))
+                    }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (at > 0) leftMargin = dp(14) })
+                }
+                if (row.size < across) line.addView(View(activity), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = dp(14) })
+                add(line, top = if (index == 0) 0 else dp(12))
+            }
+        }
+    }
+
+    /** Today's total to redeem, highlighted: white on the shop's navy, the interest small under it. */
+    fun totalBox(label: String, total: String, detail: String): LinearLayout = column().apply {
+        background = rounded(color(R.color.navy), radius = 20)
+        setPadding(dp(18), dp(14), dp(18), dp(14))
+        add(text(label, 14f, R.color.on_navy, bold = true))
+        add(oneLine(total, 28, 18, android.R.color.white, bold = true), top = dp(2))
+        add(text(detail, 14f, R.color.on_navy), top = dp(2))
+    }
+
     /** What an item card is made of, so Done can move its parts without drawing it again. */
     class ItemCard(val view: LinearLayout, val strike: View, val words: View, val tick: View, val button: Button)
 

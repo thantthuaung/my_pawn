@@ -25,7 +25,8 @@
   pill buttons with a soft press; each page keeps its place (spec 6.12).
 - **Boss OK 0.2.3 (19 Nov 2026, Thant's word, before the demo; the fallback is the tag
   `demo-2026-11-20-v2`):** Look up finds a loan as the Counter does, by the receipt's first
-  line (a calendar and the amount), with item number behind a small switch (API 3 below).
+  line (a calendar and the amount), with item number behind a small switch (API 3 below);
+  a tidier loan card, with its status as a coloured tag.
 - **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
   the zip made when Thant goes to the shop.
 

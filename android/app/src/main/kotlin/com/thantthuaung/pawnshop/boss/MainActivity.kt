@@ -1119,23 +1119,45 @@ class MainActivity : ComponentActivity() {
 
     private fun backToLookup() = outward { showLookup() }
 
-    /** A loan, as the Counter shows it, read-only. */
+    /**
+     * A loan, read-only (0.2.3: smaller and tighter, so most of it fits on one screen): the item
+     * number and the customer side by side at the top, the status as a coloured tag in the top
+     * corner; the type and the address small under them; the other facts in two columns; what
+     * the tag leaves out in red; and today's total to redeem highlighted at the bottom.
+     */
     private fun loanCard(found: Lookup): View {
-        val rows = mutableListOf(
-            getString(R.string.item_number) to ui.text("${found.code} · ${found.type}", 30f, bold = true),
-            getString(R.string.item_customer) to ui.text(found.name, 22f, bold = true),
-            getString(R.string.item_address) to ui.text(found.address, 18f),
-            getString(R.string.item_description) to ui.text(found.description, 19f),
-            getString(R.string.lookup_pawned) to ui.text(getString(R.string.lookup_pawned_value, found.pawnDate, found.original), 18f),
-            getString(R.string.lookup_amount) to ui.text(getString(R.string.lookup_amount_value, found.amount, found.rate), 18f),
-            getString(R.string.lookup_status) to ui.text((listOf(found.status) + found.notes).joinToString("\n"), 18f,
-                if (found.notes.isEmpty()) R.color.text else R.color.bad, bold = true),
-            getString(R.string.lookup_forfeit) to ui.text(found.forfeit, 18f),
+        val keep = { words: String -> words.replace(' ', ' ') } // a value breaks only between its parts
+        val who = FitRow(this, ui.dp(12), ui.dp(2)).apply {
+            addView(ui.text(found.code, 26f, bold = true).apply { maxLines = 1 })
+            addView(ui.text(found.name, 20f, bold = true))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(who, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(ui.statusTag(found.tag, found.tagKey).apply { maxWidth = ui.dp(180) },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = ui.dp(10) })
+        }
+        val under = FitRow(this, ui.dp(10), ui.dp(4)).apply {
+            addView(ui.tag(found.type, found.typeKey))
+            if (found.address.isNotEmpty()) addView(ui.text(found.address, 15f, R.color.secondary))
+        }
+        val cells = mutableListOf<Pair<String, CharSequence>>(
+            getString(R.string.lookup_pawned) to "${keep(found.pawnDate)} · ${keep(found.original)}",
+            getString(R.string.lookup_amount) to getString(R.string.lookup_amount_short, keep(found.amount), keep(found.rate)),
+            getString(R.string.lookup_forfeit) to keep(found.forfeit),
+            getString(R.string.lookup_item) to found.description,
         )
-        if (found.total.isNotEmpty()) rows += getString(R.string.lookup_total) to
-            ui.text(getString(R.string.lookup_total_value, found.total, found.interest, found.months), 22f, R.color.navy, bold = true)
-        if (found.closed.isNotEmpty()) rows += getString(R.string.lookup_closed) to ui.text(found.closed, 18f)
-        return ui.facts(rows)
+        if (found.closed.isNotEmpty()) cells += getString(R.string.lookup_closed) to keep(found.closed)
+        val card = ui.card(gap = 0)
+        card.add(top)
+        card.add(under, top = ui.dp(6))
+        card.add(ui.pairs(cells), top = ui.dp(16))
+        found.extra.forEach { card.add(ui.text(it, 15f, R.color.bad, bold = true), top = ui.dp(10)) }
+        if (found.total.isNotEmpty()) {
+            card.add(ui.totalBox(getString(R.string.lookup_total), getString(R.string.lookup_found_amount, found.total),
+                getString(R.string.lookup_total_detail, found.interest, found.months)), top = ui.dp(16))
+        }
+        return card
     }
 
     // ------------------------------------------------------------ More
