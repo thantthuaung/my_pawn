@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Boss OK's own icon (0.2.1): More: three dots -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF16233F" android:pathData="M5,10.2A1.8,1.8 0,1 1,5 13.8A1.8,1.8 0,1 1,5 10.2ZM12,10.2A1.8,1.8 0,1 1,12 13.8A1.8,1.8 0,1 1,12 10.2ZM19,10.2A1.8,1.8 0,1 1,19 13.8A1.8,1.8 0,1 1,19 10.2Z" />
+</vector>

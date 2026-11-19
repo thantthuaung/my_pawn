@@ -201,7 +201,9 @@ def test_the_item_buzz_and_list_show_only_the_item_number_and_its_type():
     assert "name" not in line and "paid" not in line and "address" not in line
     main = (boss / "MainActivity.kt").read_text(encoding="utf-8")
     row = main[main.index("private fun itemRow("):main.index("private fun markDone(")]
-    assert "ui.itemLine(line.code, line.type, line.done, toggle)" in row
+    # 0.2.1: a card with the number, the type's tag and the time it came out; still no name
+    assert "ui.itemCard(line.code, line.type, line.typeKey, time, line.done, toggle)" in row
+    assert "line.name" not in row and "line.paid" not in row
     words = (ANDROID / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
     assert '<string name="item_notify_title">Item to fetch</string>' in words
     assert '<string name="item_notify_text">%1$s · %2$s</string>' in words

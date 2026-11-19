@@ -14,6 +14,11 @@
   (Items · Approve · Look up · More), **Items to fetch** instead of copying item numbers
   into a book, and **Look up a loan** (spec 6.12; API 2 below). The fallback, if it isn't
   ready for the demo: the tag `demo-2026-11-20` on the PC and Boss OK 0.1.1.
+- **Boss OK 0.2.1 (19 Nov 2026, the look only):** a smaller header with a status dot and the
+  date, an Android bottom bar with icons, item cards with coloured type tags, short
+  movements (none with Android's "Remove animations"), and the navy status bar (spec 6.12).
+  The laptop adds `type_key` and `time` to each item line. Checked at the largest font
+  size and on a small screen.
 - **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
   the zip made when Thant goes to the shop.
 
@@ -204,10 +209,11 @@ refused, and a cookie never works.
 **API 2 (Boss OK 0.2.0, 19 Nov 2026): Items to fetch and Look up.** `/app/hello` says
 `"api": 2`. Every answer's words, dates and amounts are as the PC shows them.
 
-- `GET /app/items` → `{today, latest, items: [{id, code, type, done, earlier, day}]}`:
+- `GET /app/items` → `{today, latest, items: [{id, code, type, type_key, done, earlier, day, time}]}`:
   today's items and earlier ones not done yet (those first, `earlier: true`), newest
-  first in each. Only the item number and its type: no name, no amount.
-- `GET /app/items/<id>` → `{id, code, type, description, name, address, paid, loan,
+  first in each. Only the item number, its type (`type_key`: normal, small_box, package,
+  for the tag's colour, 0.2.1) and when it came out (`time`): no name, no amount.
+- `GET /app/items/<id>` → `{id, code, type, type_key, description, name, address, paid, loan,
   interest, came_out, done, done_by, done_at}`.
 - `POST /app/items/done` `{id, done}` → the item as above. Logged in the change log
   (`what = fetch`); the same again changes nothing.

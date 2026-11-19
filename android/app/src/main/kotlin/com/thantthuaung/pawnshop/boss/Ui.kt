@@ -2,9 +2,10 @@
 // Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 package com.thantthuaung.pawnshop.boss
 
+import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
@@ -16,6 +17,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -28,6 +30,9 @@ class Ui(private val activity: Activity) {
 
     fun color(id: Int): Int = activity.getColor(id)
 
+    /** Short, gentle movements (0.2.1), unless Android's "Remove animations" is on. */
+    val moving: Boolean get() = ValueAnimator.areAnimatorsEnabled()
+
     fun text(value: CharSequence, sp: Float, color: Int = R.color.text, bold: Boolean = false): TextView =
         TextView(activity).apply {
             text = value
@@ -37,20 +42,39 @@ class Ui(private val activity: Activity) {
             setLineSpacing(0f, 1.1f)
         }
 
-    private fun rounded(fill: Int, stroke: Int? = null, radius: Int = 14): GradientDrawable = GradientDrawable().apply {
+    /** A line of `sp` that shrinks (down to `smallestSp`) to fit rather than wrap, at Android's largest font size too. */
+    fun oneLine(value: CharSequence, sp: Int, smallestSp: Int, color: Int = R.color.text, bold: Boolean = false): TextView =
+        text(value, sp.toFloat(), color, bold).apply {
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(smallestSp, sp, 1, TypedValue.COMPLEX_UNIT_SP)
+        }
+
+    fun rounded(fill: Int, stroke: Int? = null, radius: Int = 14): GradientDrawable = GradientDrawable().apply {
         setColor(fill)
         cornerRadius = dp(radius).toFloat()
         if (stroke != null) setStroke(dp(2), stroke)
+    }
+
+    fun icon(id: Int, tint: Int, size: Int): ImageView = ImageView(activity).apply {
+        setImageResource(id)
+        imageTintList = ColorStateList.valueOf(color(tint))
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
 
     /** A big button: MAIN (navy), SECOND (navy outline), DANGER (red outline), QUIET (a link). */
     fun button(label: CharSequence, kind: Kind = Kind.MAIN, onClick: () -> Unit): Button = Button(activity).apply {
         text = label
         isAllCaps = false
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (kind == Kind.QUIET) 17f else 20f)
         typeface = Fonts.of(activity, bold = true)
         stateListAnimator = null
-        minHeight = dp(if (kind == Kind.QUIET) 48 else 64)
+        style(this, kind)
+        setOnClickListener { onClick() }
+    }
+
+    /** A button's look as `kind` (Done becoming Undo keeps its place and its size). */
+    fun style(button: Button, kind: Kind) = button.apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (kind == Kind.QUIET) 17f else 20f)
+        minHeight = dp(if (kind == Kind.QUIET) 48 else 60)
         val (fill, stroke, ink) = when (kind) {
             Kind.MAIN -> Triple(color(R.color.navy), null, color(android.R.color.white))
             Kind.SECOND -> Triple(color(R.color.card), color(R.color.navy), color(R.color.navy))
@@ -59,7 +83,6 @@ class Ui(private val activity: Activity) {
         }
         setTextColor(ink)
         background = RippleDrawable(ColorStateList.valueOf(0x33000000), rounded(fill, stroke), rounded(0xFF000000.toInt()))
-        setOnClickListener { onClick() }
     }
 
     fun field(hint: String, password: Boolean = false): EditText = EditText(activity).apply {
@@ -92,84 +115,207 @@ class Ui(private val activity: Activity) {
             }
         }
 
-    fun header(title: String, subtitle: CharSequence?, status: CharSequence? = null, statusGood: Boolean? = null): LinearLayout =
+    /**
+     * The header (0.2.1): the page's title on one line, with a small status dot beside it
+     * (green: connected; amber: looking for the laptop; none before the phone is set up), and
+     * a small line under it (the date). The phone's status bar above it is the same navy.
+     */
+    fun header(title: String, small: CharSequence?, connected: Boolean? = null, statusWords: String? = null): LinearLayout =
         LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(color(R.color.navy))
-            addView(text(title, 28f, android.R.color.white, bold = true))
-            if (subtitle != null) addView(text(subtitle, 16f, R.color.on_navy).apply { setPadding(0, dp(4), 0, 0) })
-            if (status != null) {
-                addView(text(status, 15f, when (statusGood) { true -> R.color.on_navy_good; false -> R.color.amber; null -> R.color.on_navy },
-                    bold = true).apply { setPadding(0, dp(8), 0, 0) })
+            val top = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
+            top.addView(oneLine(title, 24, 16, android.R.color.white, bold = true),
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (statusWords != null) {
+                val ink = if (connected == true) R.color.status_good else R.color.amber
+                top.addView(View(activity).apply { background = rounded(color(ink), radius = 5) },
+                    LinearLayout.LayoutParams(dp(10), dp(10)).apply { leftMargin = dp(10) })
+                top.addView(text(statusWords, 13f, ink, bold = true).apply { maxLines = 1 },
+                    LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) })
+            }
+            addView(top)
+            if (small != null) addView(text(small, 14f, R.color.on_navy).apply { setPadding(0, dp(2), 0, 0) })
         }
 
-    fun column(): LinearLayout = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.TOP
-    }
+    /** A bar under the header: red when the PC asks for an OK (a tap opens Approve), amber when the laptop can't be reached. */
+    fun bar(label: String, amber: Boolean = false, onClick: (() -> Unit)? = null): TextView =
+        text(label, if (amber) 16f else 19f, if (amber) R.color.amber_ink else android.R.color.white, bold = true).apply {
+            setBackgroundColor(color(if (amber) R.color.amber_back else R.color.bad))
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            minHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL
+            if (onClick != null) setOnClickListener { onClick() }
+        }
 
-    /** The red bar at the top of every page while the PC asks for an OK (0.2.0): a tap opens Approve. */
-    fun askBar(label: String, onClick: () -> Unit): TextView = text(label, 19f, android.R.color.white, bold = true).apply {
-        setBackgroundColor(color(R.color.bad))
-        setPadding(dp(20), dp(14), dp(20), dp(14))
-        minHeight = dp(52)
-        gravity = Gravity.CENTER_VERTICAL
-        setOnClickListener { onClick() }
-    }
+    data class Tab(val label: String, val icon: Int, val chosen: Boolean, val onClick: () -> Unit)
 
     /**
-     * The bottom bar: one big tab for each page, the chosen one navy with a line above it.
-     * Gives the bar, and the red dot of tab `dotOn` (Approve's badge), to show or hide.
+     * The bottom bar (0.2.1): an icon and a label for each page; the chosen one navy, with a
+     * pill behind its icon. Gives the bar, and the red badge on tab `dotOn` (Approve), to show or hide.
      */
-    fun tabBar(tabs: List<Triple<String, Boolean, () -> Unit>>, dotOn: Int): Pair<View, View> {
+    fun tabBar(tabs: List<Tab>, dotOn: Int): Pair<View, View> {
         lateinit var dot: View
         val bar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(color(R.color.card))
-            elevation = dp(8).toFloat()
+            elevation = dp(10).toFloat()
+            setPadding(0, dp(8), 0, dp(10))
         }
-        tabs.forEachIndexed { index, (label, chosen, onClick) ->
-            val cell = FrameLayout(activity).apply {
-                minimumHeight = dp(64)
-                background = RippleDrawable(ColorStateList.valueOf(0x22000000), null, rounded(0xFF000000.toInt(), radius = 0))
-                setOnClickListener { onClick() }
+        tabs.forEachIndexed { index, tab ->
+            val ink = if (tab.chosen) R.color.navy else R.color.secondary
+            val pill = FrameLayout(activity).apply {
+                if (tab.chosen) background = rounded(color(R.color.pill), radius = 16)
+                addView(icon(tab.icon, ink, 24), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             }
-            if (chosen) cell.addView(View(activity).apply { setBackgroundColor(color(R.color.navy)) },
-                FrameLayout.LayoutParams(MATCH_PARENT, dp(4), Gravity.TOP))
-            cell.addView(text(label, 16f, if (chosen) R.color.navy else R.color.secondary, bold = chosen).apply {
-                gravity = Gravity.CENTER
-            }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply { topMargin = dp(4) })
             if (index == dotOn) {
-                dot = View(activity).apply { background = rounded(color(R.color.bad), radius = 7) }
-                cell.addView(dot, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP or Gravity.END).apply {
-                    topMargin = dp(10)
-                    rightMargin = dp(14)
+                dot = View(activity).apply { background = rounded(color(R.color.bad), radius = 6) }
+                pill.addView(dot, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END).apply {
+                    topMargin = dp(2)
+                    rightMargin = dp(12)
                 })
             }
-            bar.addView(cell, LinearLayout.LayoutParams(0, dp(64), 1f))
+            val cell = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                contentDescription = tab.label
+                background = RippleDrawable(ColorStateList.valueOf(0x22000000), null, rounded(0xFF000000.toInt()))
+                setOnClickListener { tab.onClick() }
+                addView(pill, LinearLayout.LayoutParams(dp(64), dp(32)))
+                addView(text(tab.label, 13f, ink, bold = tab.chosen).apply { // the same size on every tab
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                },
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+            }
+            bar.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         return bar to dot
     }
 
-    /** One item to fetch: its number (big) and type, and its button; done: struck through and grey. */
-    fun itemLine(code: String, type: String, done: Boolean, button: Button, onClick: () -> Unit): LinearLayout {
-        val ink = if (done) R.color.secondary else R.color.text
-        val words = column().apply {
-            add(text(code, 32f, ink, bold = true).apply { if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG })
-            add(text(type, 18f, R.color.secondary).apply { if (done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG },
-                top = dp(2))
+    /** The item type as a small coloured tag (Normal, Small box, Package). */
+    fun tag(label: String, key: String): TextView {
+        val (back, ink) = when (key) {
+            "small_box" -> R.color.tag_small_back to R.color.tag_small_ink
+            "package" -> R.color.tag_package_back to R.color.tag_package_ink
+            else -> R.color.tag_normal_back to R.color.tag_normal_ink
         }
-        return LinearLayout(activity).apply {
+        return text(label, 14f, ink, bold = true).apply {
+            background = rounded(color(back), radius = 8)
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+        }
+    }
+
+    /** What an item card is made of, so Done can move its parts without drawing it again. */
+    class ItemCard(val view: LinearLayout, val strike: View, val words: View, val tick: View, val button: Button)
+
+    /**
+     * One item to fetch as a card (0.2.1): the number big (with its strike-through, drawn when
+     * done), the type as a tag, when it came out, and its button; a done card has a green tick
+     * and is greyed but readable.
+     */
+    fun itemCard(code: String, type: String, typeKey: String, time: String, done: Boolean, button: Button,
+                 onClick: () -> Unit): ItemCard {
+        val number = text(code, 32f, bold = true).apply { maxLines = 1 } // as wide as the number, so the strike-through is too
+        val strike = View(activity).apply {
+            setBackgroundColor(color(R.color.text))
+            pivotX = 0f
+            scaleX = if (done) 1f else 0f
+        }
+        // The line is as wide as the number's own letters (a full-width line would make the box full width)
+        val across = kotlin.math.ceil(number.paint.measureText(code)).toInt()
+        val numberBox = FrameLayout(activity).apply {
+            addView(number, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(strike, FrameLayout.LayoutParams(across, dp(3), Gravity.CENTER_VERTICAL))
+        }
+        val tick = icon(R.drawable.ic_tick, R.color.done_tick, 26).apply {
+            alpha = if (done) 1f else 0f
+            scaleX = if (done) 1f else 0.6f
+            scaleY = scaleX
+        }
+        val top = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = RippleDrawable(ColorStateList.valueOf(0x22000000),
-                rounded(color(if (done) R.color.page else R.color.card), color(R.color.border), 18), null)
-            setPadding(dp(20), dp(14), dp(14), dp(14))
+            addView(numberBox, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(tick, LinearLayout.LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(8) })
+        }
+        // The tag, and the time beside it; under it when they don't fit side by side (a large
+        // font, a small screen), so the time is never cut short
+        val under = FitRow(activity, dp(10), dp(4)).apply {
+            addView(tag(type, typeKey))
+            if (time.isNotEmpty()) addView(text(time, 14f, R.color.secondary))
+        }
+        val words = column().apply {
+            add(top)
+            add(under, top = dp(6))
+            alpha = if (done) DONE_ALPHA else 1f
+        }
+        button.minWidth = dp(112)
+        val view = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(color(R.color.card), radius = 18), null)
+            elevation = dp(if (done) 0 else 2).toFloat()
+            setPadding(dp(18), dp(14), dp(14), dp(14))
             addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(button, LinearLayout.LayoutParams(dp(128), dp(60)).apply { leftMargin = dp(12) })
+            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(12) })
             setOnClickListener { onClick() }
         }
+        return ItemCard(view, strike, words, tick, button)
+    }
+
+    /** Done drawn (or undone): the strike-through across the number, the card greys, the tick shows. */
+    fun markCard(card: ItemCard, done: Boolean) {
+        val to = if (done) 1f else 0f
+        val small = if (done) 1f else 0.6f
+        if (!moving) {
+            card.strike.scaleX = to
+            card.words.alpha = if (done) DONE_ALPHA else 1f
+            card.tick.alpha = to
+            card.tick.scaleX = small
+            card.tick.scaleY = small
+        } else {
+            card.strike.animate().scaleX(to).setDuration(MOVE_MS).start()
+            card.words.animate().alpha(if (done) DONE_ALPHA else 1f).setDuration(MOVE_MS).start()
+            card.tick.animate().alpha(to).scaleX(small).scaleY(small).setDuration(MOVE_MS).start()
+        }
+        card.view.elevation = dp(if (done) 0 else 2).toFloat()
+    }
+
+    /** The empty page: a simple icon, a line and a hint. */
+    fun empty(iconId: Int, title: String, hint: String): LinearLayout = card(gap = 10).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        add(LinearLayout(activity).apply {
+            gravity = Gravity.CENTER
+            addView(icon(iconId, R.color.secondary, 64))
+        })
+        add(text(title, 21f, bold = true).apply { gravity = Gravity.CENTER }, top = dp(12))
+        add(text(hint, 16f, R.color.secondary).apply { gravity = Gravity.CENTER }, top = dp(6))
+    }
+
+    /** After Approve: a green tick, for a moment. */
+    fun approvedTick(words: String): LinearLayout = card(gap = 10).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        add(LinearLayout(activity).apply {
+            gravity = Gravity.CENTER
+            addView(FrameLayout(activity).apply {
+                background = rounded(color(R.color.good_back), radius = 44)
+                addView(icon(R.drawable.ic_tick, R.color.done_tick, 52), FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(88), dp(88)))
+        })
+        add(text(words, 22f, R.color.good, bold = true).apply { gravity = Gravity.CENTER }, top = dp(12))
+    }
+
+    /** A view arriving: slides `fromY` up (or down) and fades in. */
+    fun arrive(view: View, fromY: Int) {
+        if (!moving) return
+        view.alpha = 0f
+        view.translationY = fromY.toFloat()
+        view.animate().alpha(1f).translationY(0f).setDuration(MOVE_MS).start()
     }
 
     /** A card of facts: a small grey label over each value. */
@@ -178,6 +324,43 @@ class Ui(private val activity: Activity) {
             add(text(label, 14f, R.color.secondary), top = if (index == 0) 0 else dp(14))
             add(value, top = dp(2))
         }
+    }
+
+    fun column(): LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.TOP
+    }
+
+    companion object {
+        const val MOVE_MS = 200L
+        const val DONE_ALPHA = 0.62f
+    }
+}
+
+/**
+ * A row whose parts go one under the other when they don't fit side by side (0.2.1: an item's
+ * tag and its time at Android's largest font size): `gap` between them across, `drop` down.
+ */
+class FitRow(context: Context, private val gap: Int, private val drop: Int) : LinearLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        var needed = paddingLeft + paddingRight
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            child.measure(free, free)
+            needed += child.measuredWidth + if (index > 0) gap else 0
+        }
+        val stacked = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+            needed > MeasureSpec.getSize(widthMeasureSpec)
+        orientation = if (stacked) VERTICAL else HORIZONTAL
+        gravity = if (stacked) Gravity.START else Gravity.CENTER_VERTICAL
+        for (index in 1 until childCount) {
+            (getChildAt(index).layoutParams as LayoutParams).apply {
+                leftMargin = if (stacked) 0 else gap
+                topMargin = if (stacked) drop else 0
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
 

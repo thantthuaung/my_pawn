@@ -125,7 +125,8 @@ class RepoStorage:
 
     @staticmethod
     def _line(item: FetchItem) -> dict:
-        return {"id": item.id, "code": item.item_code, "type": s.ITEM_TYPE_NAMES[item.item_type]}
+        return {"id": item.id, "code": item.item_code, "type": s.ITEM_TYPE_NAMES[item.item_type],
+                "type_key": item.item_type.value}  # the tag's colour (0.2.1)
 
     def fetch_list(self) -> dict:
         """What the phone's Items page shows: today's, and earlier ones not done yet first."""
@@ -137,7 +138,8 @@ class RepoStorage:
             "latest": latest,
             "items": [
                 {**self._line(item), "done": item.done, "earlier": item.business_date < today,
-                 "day": calc.format_date(item.business_date)}
+                 "day": calc.format_date(item.business_date),
+                 "time": s.clock_time(datetime.fromisoformat(item.came_out_at))}
                 for item in items
             ],
         }

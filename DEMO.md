@@ -4,8 +4,8 @@ Everything here uses the sample data (password **1234**). The loans named below 
 from `scripts/seed_sample_data.py`. The Counter finds each by its first line: the pawn
 date **20 Oct 2026** (the same day last month) and the amount.
 
-Your phone has **Boss OK 0.2.0**: pages at the bottom (**Items** · **Approve** · **Look up**
-· **More**). If 0.2.0 is not ready, the tag `demo-2026-11-20` and Boss OK 0.1.1 are the
+Your phone has **Boss OK 0.2.1** (0.2.0's pages, with 0.2.1's cleaner look): pages at the bottom (**Items** · **Approve** · **Look up**
+· **More**). If 0.2.x is not ready, the tag `demo-2026-11-20` and Boss OK 0.1.1 are the
 fallback (skip the steps marked *0.2.0*).
 
 ## Before the demo (Friday morning, about 10 minutes)
@@ -96,8 +96,9 @@ the demo, with the phone and the time. Then **Lock**.
 
 - **The phone doesn't react:** **Type the password here instead** → `1234`, and carry on.
   Check later: same Wi-Fi? The app open on the Mac?
-- **Items stays empty after a redeem:** check the phone is on the shop's Wi-Fi (Items says
-  "Connected to the shop's laptop"). The item numbers are also on the Counter, as before.
+- **Items stays empty after a redeem:** check the phone is on the shop's Wi-Fi (the green
+  dot beside the page's title says "Connected"; an amber bar under it means the
+  laptop can't be reached). The item numbers are also on the Counter, as before.
 - **A loan isn't found:** check the date says **20 Oct 2026**. If the sample was made on
   another day, use the date it printed.
 - **Start again:** close the app, run step 1 of "Before the demo" again, then steps 2–6.

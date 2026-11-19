@@ -851,7 +851,7 @@ until it ends; the Customer screen shows nothing of it.
   refused, no answer, cancelled. One about a loan is in that loan's History too.
   The switch **Boss's OKs only** above the change log shows just those.
 
-**In Boss OK** (0.2.0: pages at the bottom, **Items** · **Approve** · **Look up** · **More**).
+**In Boss OK** (0.2.0, with 0.2.1's cleaner look: pages at the bottom, **Items** · **Approve** · **Look up** · **More**).
 
 - **Setting a phone up:** Admin → Boss's phones → **Add a phone**; on the phone, Boss OK
   → **Scan the QR code** → the fingerprint.

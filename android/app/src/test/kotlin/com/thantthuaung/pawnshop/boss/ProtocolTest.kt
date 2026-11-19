@@ -79,11 +79,12 @@ class ProtocolTest {
     fun theItemsToFetchAreRead() {
         val list = FetchList.parse(JSONObject("""{"today": "Thu 19 Nov 2026", "latest": 3, "items": [
             {"id": 1, "code": "W-2", "type": "Normal", "done": false, "earlier": true, "day": "18 Nov 2026"},
-            {"id": 3, "code": "W-21", "type": "Small box", "done": true, "earlier": false, "day": "19 Nov 2026"}]}"""))
+            {"id": 3, "code": "W-21", "type": "Small box", "done": true, "earlier": false, "day": "19 Nov 2026",
+             "type_key": "small_box", "time": "10:42 AM"}]}"""))
         assertEquals("Thu 19 Nov 2026", list.today)
         assertEquals(3, list.latest)
-        assertEquals(listOf(FetchLine(1, "W-2", "Normal", false, true, "18 Nov 2026"),
-            FetchLine(3, "W-21", "Small box", true, false, "19 Nov 2026")), list.lines)
+        assertEquals(listOf(FetchLine(1, "W-2", "Normal", false, true, "18 Nov 2026"), // a PC app of 0.2.0: no time, no key
+            FetchLine(3, "W-21", "Small box", true, false, "19 Nov 2026", "small_box", "10:42 AM")), list.lines)
         val item = FetchDetail.parse(JSONObject("""{"id": 3, "code": "W-21", "type": "Small box", "description": "Gold ring, 4 pe",
             "name": "ဦးမြ", "address": "ပြည်လမ်း", "paid": "482,500", "loan": "455,000", "interest": "27,500",
             "came_out": "19 Nov 2026 · 10:42 AM", "done": true, "done_by": "Boss's Samsung", "done_at": "19 Nov 2026 · 10:45 AM"}"""))

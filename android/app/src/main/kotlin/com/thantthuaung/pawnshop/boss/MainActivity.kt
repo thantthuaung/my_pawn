@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -125,7 +126,8 @@ class MainActivity : ComponentActivity() {
                     Screen.PASSWORD -> showApprove()
                     Screen.HISTORY, Screen.CHANGE_PASSWORD -> showMore()
                     Screen.ABOUT -> if (saved.isSetUp) showMore() else showSetup(null)
-                    else -> showItems()
+                    Screen.ITEM -> backToList()
+                    else -> goTab(Screen.ITEMS) { showItems() }
                 }
             }
         })
@@ -176,11 +178,14 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ pages
 
-    private fun padHeader(header: View) = header.setPadding(ui.dp(20), ui.dp(20) + insetTop, ui.dp(20), ui.dp(22))
+    private fun padHeader(header: View) = header.setPadding(ui.dp(20), ui.dp(14) + insetTop, ui.dp(20), ui.dp(14))
 
-    private fun body(parts: List<View>): LinearLayout = ui.column().apply {
-        setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(28))
-        parts.forEachIndexed { index, view -> add(view, top = if (index == 0) 0 else ui.dp(14)) }
+    private fun body(parts: List<View>): LinearLayout = ui.column().apply { fill(this, parts) }
+
+    private fun fill(body: LinearLayout, parts: List<View>) {
+        body.removeAllViews()
+        body.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(28))
+        parts.forEachIndexed { index, view -> body.add(view, top = if (index == 0) 0 else ui.dp(14)) }
     }
 
     /** A page before the phone is set up: a header, and everything under it scrolls. */
@@ -199,60 +204,143 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pageBody: LinearLayout? = null // the page's content, to fill again in place
+    private var headerSlot: FrameLayout? = null
+    private var amberBar: TextView? = null // the laptop can't be reached
+    private var pageTitle = ""
+    private var pendingMotion = Motion.NONE // how the next page comes in
+
+    private enum class Motion { NONE, FROM_LEFT, FROM_RIGHT, IN_FROM_RIGHT, OUT_TO_RIGHT }
+
+    private fun tabOf(of: Screen): Int = when (of) {
+        Screen.ITEMS, Screen.ITEM -> 0
+        Screen.APPROVE, Screen.PASSWORD -> 1
+        Screen.LOOKUP -> 2
+        else -> 3
+    }
+
+    /** A tap on the bottom bar: the page comes in from the side it is on (gently). */
+    private fun goTab(target: Screen, open: () -> Unit) {
+        val from = tabOf(screen)
+        val to = tabOf(target)
+        pendingMotion = when {
+            to > from -> Motion.FROM_RIGHT
+            to < from -> Motion.FROM_LEFT
+            else -> Motion.NONE
+        }
+        open()
+    }
+
     /**
-     * A page of the set-up phone: its header, the red bar while the PC asks for an OK (not
-     * on Approve itself), the page (it scrolls), and the bottom bar with `tab` chosen.
+     * A page of the set-up phone (0.2.1): its header (the title, the status dot, the date),
+     * the red bar while the PC asks for an OK (not on Approve itself), an amber bar while the
+     * laptop can't be reached, the page (it scrolls), and the bottom bar with `tab` chosen.
      */
-    private fun tabPage(tab: Screen, header: View, parts: List<View>): View {
-        header.tag = HEADER
-        padHeader(header)
+    private fun tabPage(tab: Screen, title: String, parts: List<View>): View {
+        pageTitle = title
+        val slot = FrameLayout(this) // the header itself is tagged: it reaches up under the status bar
+        headerSlot = slot
         val pageScroll = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(ui.color(R.color.page))
-            addView(body(parts))
+            val content = body(parts)
+            pageBody = content
+            addView(content)
         }
         scroll = pageScroll
-        val bar = ui.askBar(getString(R.string.ask_bar)) { showApprove() }
-        askBar = bar
-        bar.visibility = if (waiting != null && tab != Screen.APPROVE) View.VISIBLE else View.GONE
+        val ask = ui.bar(getString(R.string.ask_bar)) { goTab(Screen.APPROVE) { showApprove() } }
+        askBar = ask
+        val lost = ui.bar("", amber = true)
+        amberBar = lost
         val (bottom, dot) = ui.tabBar(listOf(
-            Triple(getString(R.string.tab_items), tab == Screen.ITEMS) { showItems() },
-            Triple(getString(R.string.tab_approve), tab == Screen.APPROVE) { showApprove() },
-            Triple(getString(R.string.tab_lookup), tab == Screen.LOOKUP) { showLookup() },
-            Triple(getString(R.string.tab_more), tab == Screen.MORE) { showMore() },
+            Ui.Tab(getString(R.string.tab_items), R.drawable.ic_tab_items, tab == Screen.ITEMS) { goTab(Screen.ITEMS) { showItems() } },
+            Ui.Tab(getString(R.string.tab_approve), R.drawable.ic_tab_approve, tab == Screen.APPROVE) { goTab(Screen.APPROVE) { showApprove() } },
+            Ui.Tab(getString(R.string.tab_lookup), R.drawable.ic_tab_lookup, tab == Screen.LOOKUP) { goTab(Screen.LOOKUP) { showLookup() } },
+            Ui.Tab(getString(R.string.tab_more), R.drawable.ic_tab_more, tab == Screen.MORE) { goTab(Screen.MORE) { showMore() } },
         ), dotOn = 1)
         badge = dot
-        dot.visibility = if (waiting != null) View.VISIBLE else View.GONE
-        return LinearLayout(this).apply {
+        val frame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(ui.color(R.color.page))
-            add(header)
-            add(bar)
+            add(slot)
+            add(ask)
+            add(lost)
             addView(pageScroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             add(bottom)
         }
+        screenOfFrame = tab
+        updateChrome()
+        return frame
     }
 
+    private var screenOfFrame = Screen.ITEMS
+
+    /** The header, the red and amber bars and Approve's badge, as things are now, without drawing the page again. */
+    private fun updateChrome() {
+        if (status.first.isEmpty()) status = getString(R.string.status_looking) to null
+        headerSlot?.let { slot ->
+            slot.removeAllViews()
+            val header = ui.header(pageTitle, today(), status.second == true,
+                getString(if (status.second == true) R.string.status_dot_connected else R.string.status_dot_looking))
+            header.tag = HEADER
+            padHeader(header)
+            slot.addView(header)
+        }
+        askBar?.visibility = if (waiting != null && screenOfFrame != Screen.APPROVE) View.VISIBLE else View.GONE
+        badge?.visibility = if (waiting != null) View.VISIBLE else View.GONE
+        amberBar?.let { bar ->
+            bar.text = status.first
+            bar.visibility = if (status.second == false) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** Today, small under the title: the PC's own words when it has said them. */
+    private fun today(): String = list?.today?.takeIf { it.isNotEmpty() }
+        ?: SimpleDateFormat("EEE d MMM yyyy", Locale.UK).format(java.util.Date())
+
+    /**
+     * The page shown (0.2.1: about 200 ms, unless Android's "Remove animations" is on): between
+     * pages, a gentle fade and short slide from the tab's side; an item's details slide in from
+     * the right, and Back slides them out again, uncovering the list where it was.
+     */
     private fun show(next: Screen, view: View) {
+        val motion = pendingMotion
+        pendingMotion = Motion.NONE
         screen = next
         countdown = null
-        root.removeAllViews()
-        root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val params = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        val old = if (root.childCount > 0) root.getChildAt(root.childCount - 1) else null
+        while (root.childCount > 1) root.removeViewAt(0) // what an earlier movement left
+        if (old == null || motion == Motion.NONE || !ui.moving || root.width == 0) {
+            root.removeAllViews()
+            root.addView(view, params)
+        } else when (motion) {
+            Motion.IN_FROM_RIGHT -> {
+                view.translationX = root.width.toFloat()
+                root.addView(view, params)
+                view.animate().translationX(0f).setDuration(Ui.MOVE_MS).withEndAction { root.removeView(old) }.start()
+            }
+            Motion.OUT_TO_RIGHT -> {
+                root.addView(view, 0, params)
+                old.animate().translationX(root.width.toFloat()).setDuration(Ui.MOVE_MS).withEndAction { root.removeView(old) }.start()
+            }
+            else -> {
+                root.removeView(old)
+                view.alpha = 0f
+                view.translationX = ui.dp(if (motion == Motion.FROM_RIGHT) 28 else -28).toFloat()
+                root.addView(view, params)
+                view.animate().alpha(1f).translationX(0f).setDuration(Ui.MOVE_MS).start()
+            }
+        }
         root.requestApplyInsets()
     }
 
     /** The red bar and Approve's badge, as the request waiting is now, without drawing the page again. */
-    private fun showAsking() {
-        askBar?.visibility = if (waiting != null && screen != Screen.APPROVE && screen != Screen.PASSWORD) View.VISIBLE else View.GONE
-        badge?.visibility = if (waiting != null) View.VISIBLE else View.GONE
-    }
+    private fun showAsking() = updateChrome()
 
     private fun back(to: () -> Unit) = ui.button(getString(R.string.back), Ui.Kind.QUIET) { to() }
 
-    private fun statusHeader(title: String, subtitle: CharSequence?): LinearLayout {
-        if (status.first.isEmpty()) status = getString(R.string.status_looking) to null
-        return ui.header(title, subtitle, status.first, status.second)
-    }
+    private fun small(words: String) = ui.text(words, 15f, R.color.secondary)
 
     // ------------------------------------------------------------ setting the phone up
 
@@ -352,48 +440,95 @@ class MainActivity : ComponentActivity() {
 
     private var listNote: Pair<String, Boolean>? = null // what the last Done did, or "Added"
 
+    private val cards = mutableMapOf<Int, Ui.ItemCard>() // the list's cards, so Done can move them in place
+    private var knownLines: Set<Int>? = null // the lines shown before: a new one slides in
+
+    /**
+     * The Items page. `keepPlace`: the list as it is now, filled again where it shows (the
+     * laptop answered with something new), keeping its place; else the page drawn afresh,
+     * back at the place it had (Back from an item's details).
+     */
     private fun showItems(keepPlace: Boolean = false) {
         if (!saved.isSetUp) return showSetup(null)
-        if (keepPlace && screen == Screen.ITEMS) listScroll = scroll?.scrollY ?: listScroll
+        val parts = itemsParts()
+        val body = pageBody
+        if (keepPlace && screen == Screen.ITEMS && body != null) {
+            fill(body, parts)
+            updateChrome()
+        } else {
+            show(Screen.ITEMS, tabPage(Screen.ITEMS, getString(R.string.items_title), parts))
+            val place = listScroll
+            scroll?.post { scroll?.scrollTo(0, place) }
+        }
+        Buzz.clearItems(this)
+        startPolling()
+    }
+
+    private fun itemsParts(): List<View> {
         val current = list
         val parts = mutableListOf<View>()
+        cards.clear()
         listNote?.let { parts += ui.note(it.first, it.second) }
         if (listOld) parts += ui.note(getString(R.string.items_old_pc), null)
         else if (current == null) parts += ui.text(listProblem ?: getString(R.string.loading), 17f, R.color.secondary)
         if (current != null) {
             val earlier = current.lines.filter { it.earlier }
             val today = current.lines.filterNot { it.earlier }
+            val before = knownLines
             if (earlier.isNotEmpty()) {
                 parts += ui.text(getString(R.string.items_earlier), 17f, R.color.bad, bold = true)
-                earlier.forEach { parts += itemRow(it) }
+                earlier.forEach { parts += itemRow(it, before) }
             }
             if (earlier.isNotEmpty() || today.isNotEmpty()) parts += ui.text(getString(R.string.items_today), 17f, R.color.secondary, bold = true)
-            today.forEach { parts += itemRow(it) }
-            if (current.lines.isEmpty()) parts += ui.card(ui.text(getString(R.string.items_none), 22f, bold = true),
-                ui.text(getString(R.string.items_none_hint), 17f, R.color.secondary), gap = 8)
+            today.forEach { parts += itemRow(it, before) }
+            if (current.lines.isEmpty()) {
+                parts += ui.empty(R.drawable.ic_empty_tray, getString(R.string.items_none), getString(R.string.items_none_hint))
+            }
             listProblem?.let { parts += ui.note(it, false) }
+            knownLines = current.lines.map { it.id }.toSet()
         }
-        val subtitle = current?.today?.takeIf { it.isNotEmpty() } ?: saved.phoneName
-        show(Screen.ITEMS, tabPage(Screen.ITEMS, statusHeader(getString(R.string.items_title), subtitle), parts))
-        val place = listScroll
-        scroll?.post { scroll?.scrollTo(0, place) }
-        Buzz.clearItems(this)
-        startPolling()
+        return parts
     }
 
-    /** One line: the item number (big) and its type, and Done; a done line struck through, with Undo. */
-    private fun itemRow(line: FetchLine): View {
+    /**
+     * One item as a card: the number (big), its type as a tag, when it came out, and Done; a
+     * done one struck through and greyed, with a tick and Undo. A line new since the list was
+     * last shown slides in at the top.
+     */
+    private fun itemRow(line: FetchLine, before: Set<Int>?): View {
         val toggle = ui.button(getString(if (line.done) R.string.item_undo else R.string.item_done),
             if (line.done) Ui.Kind.SECOND else Ui.Kind.MAIN) { markDone(line.id, !line.done) }
-        return ui.itemLine(line.code, line.type, line.done, toggle) {
+        val joined = { words: String -> words.replace(' ', ' ') } // a line breaks only between the day and the time
+        val time = if (line.earlier && line.time.isNotEmpty()) "${joined(line.day)} · ${joined(line.time)}" else joined(line.time)
+        val card = ui.itemCard(line.code, line.type, line.typeKey, time, line.done, toggle) {
             listScroll = scroll?.scrollY ?: 0
+            pendingMotion = Motion.IN_FROM_RIGHT
             showItem(line.id)
         }
+        cards[line.id] = card
+        if (before != null && line.id !in before) ui.arrive(card.view, -ui.dp(28))
+        return card.view
     }
 
+    /**
+     * Done (or Undo, after a mistake): the strike-through draws across and the card greys, with
+     * a small vibration tick, at once; then the laptop is told (and every phone sees it).
+     */
     private fun markDone(id: Int, done: Boolean) {
         list = list?.let { current -> current.copy(lines = current.lines.map { if (it.id == id) it.copy(done = done) else it }) }
-        if (screen == Screen.ITEMS) showItems(keepPlace = true)
+        val card = cards[id]
+        if (screen == Screen.ITEMS && card != null) {
+            ui.markCard(card, done)
+            ui.style(card.button, if (done) Ui.Kind.SECOND else Ui.Kind.MAIN)
+            card.button.text = getString(if (done) R.string.item_undo else R.string.item_done)
+            card.button.setOnClickListener { markDone(id, !done) }
+            card.view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        if (screen == Screen.ITEM && itemId == id) {
+            item = item?.copy(done = done)
+            root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            renderItem()
+        }
         items.execute {
             val outcome = runCatching { FetchDetail.parse(laptop.reach("POST", "/app/items/done",
                 JSONObject().put("id", id).put("done", done))) }
@@ -409,7 +544,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Everything about one item, and Back to the list where it was. */
+    /** Everything about one item (it slides in from the right), and Back to the list where it was. */
     private fun showItem(id: Int) {
         itemId = id
         item = null
@@ -430,17 +565,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun backToList() {
+        pendingMotion = Motion.OUT_TO_RIGHT
+        showItems()
+    }
+
     private fun renderItem() {
         val shown = item
         val parts = mutableListOf<View>()
         if (shown == null) {
             parts += ui.text(getString(R.string.loading), 17f, R.color.secondary)
         } else {
+            val number = ui.column().apply {
+                add(ui.oneLine(shown.code, 34, 20, bold = true))
+                add(LinearLayout(this@MainActivity).apply { addView(ui.tag(shown.type, shown.typeKey)) }, top = ui.dp(6))
+            }
             parts += ui.facts(listOf(
-                getString(R.string.item_number) to ui.text("${shown.code} · ${shown.type}", 30f, bold = true),
-                getString(R.string.item_description) to ui.text(shown.description, 19f),
+                getString(R.string.item_number) to number,
                 getString(R.string.item_customer) to ui.text(shown.name, 22f, bold = true),
                 getString(R.string.item_address) to ui.text(shown.address, 18f),
+                getString(R.string.item_description) to ui.text(shown.description, 18f),
                 getString(R.string.item_paid) to ui.text(getString(R.string.item_paid_value, shown.paid, shown.loan, shown.interest), 18f),
                 getString(R.string.item_came_out) to ui.text(shown.cameOut, 18f),
                 getString(R.string.item_fetched) to ui.text(
@@ -450,8 +594,14 @@ class MainActivity : ComponentActivity() {
             parts += ui.button(getString(if (shown.done) R.string.item_undo else R.string.item_done),
                 if (shown.done) Ui.Kind.SECOND else Ui.Kind.MAIN) { markDone(shown.id, !shown.done) }
         }
-        parts += ui.button(getString(R.string.item_back), Ui.Kind.QUIET) { showItems() }
-        show(Screen.ITEM, tabPage(Screen.ITEMS, ui.header(getString(R.string.items_title), null), parts))
+        parts += ui.button(getString(R.string.item_back), Ui.Kind.QUIET) { backToList() }
+        val body = pageBody
+        if (screen == Screen.ITEM && body != null) {
+            fill(body, parts)
+            updateChrome()
+        } else {
+            show(Screen.ITEM, tabPage(Screen.ITEMS, getString(R.string.item_notify_title), parts))
+        }
         startPolling()
     }
 
@@ -486,16 +636,23 @@ class MainActivity : ComponentActivity() {
 
     private fun clock(seconds: Int) = "%d:%02d".format(seconds / 60, seconds % 60)
 
-    private fun showApprove() {
+    private var shownRequest: String? = null // the request last shown: a new one slides up
+
+    /** The Approve page; `ticked`: the boss has just approved (a green tick, for a moment). */
+    private fun showApprove(ticked: String? = null) {
         if (!saved.isSetUp) return showSetup(null)
-        val header = statusHeader(getString(R.string.tab_approve), getString(R.string.home_for, saved.phoneName, saved.computer))
         val parts = mutableListOf<View>()
-        result?.let { parts += ui.note(it.first, it.second) }
         val request = waiting
         var left: TextView? = null
-        if (request != null) {
+        var arriving: View? = null
+        if (ticked != null) {
+            parts += ui.approvedTick(getString(R.string.approved_tick)).also { arriving = it }
+        } else {
+            result?.let { parts += ui.note(it.first, it.second) }
+        }
+        if (ticked == null && request != null) {
             left = ui.text(getString(R.string.request_left, clock(secondsLeft(request))), 22f, R.color.navy, bold = true)
-            parts += ui.card(
+            val card = ui.card(
                 ui.text(getString(R.string.request_asks), 16f, R.color.secondary, bold = true),
                 ui.text(request.action, 26f, bold = true),
                 ui.text(getString(R.string.request_on, request.computer), 16f, R.color.secondary),
@@ -504,11 +661,21 @@ class MainActivity : ComponentActivity() {
                 ui.button(getString(R.string.use_password), Ui.Kind.SECOND) { showPassword(request) },
                 ui.button(getString(R.string.refuse), Ui.Kind.DANGER) { refuse(request) },
             )
-        } else {
+            parts += card
+            if (request.id != shownRequest) arriving = card
+        } else if (ticked == null) {
             parts += ui.card(ui.text(getString(R.string.home_nothing), 22f, bold = true),
                 ui.text(getString(R.string.home_nothing_hint), 17f, R.color.secondary), gap = 8)
         }
-        show(Screen.APPROVE, tabPage(Screen.APPROVE, header, parts))
+        shownRequest = request?.id
+        val body = pageBody
+        if (screen == Screen.APPROVE && body != null) {
+            fill(body, parts)
+            updateChrome()
+        } else {
+            show(Screen.APPROVE, tabPage(Screen.APPROVE, getString(R.string.tab_approve), parts))
+        }
+        arriving?.let { ui.arrive(it, ui.dp(if (ticked != null) 16 else 64)) }
         countdown = left
         Buzz.clear(this)
         startPolling()
@@ -525,7 +692,8 @@ class MainActivity : ComponentActivity() {
         }
         val go = { lookUp(field.text.toString()) }
         field.setOnEditorActionListener { _, _, _ -> go(); true }
-        val parts = mutableListOf<View>(ui.card(field, ui.button(getString(R.string.lookup_button)) { go() }, gap = 12))
+        val parts = mutableListOf<View>(ui.card(field, ui.button(getString(R.string.lookup_button)) { go() },
+            small(getString(R.string.lookup_subtitle)), gap = 12))
         lookupProblem?.let { parts += ui.note(it, false) }
         lookup?.let { found ->
             if (!found.found) parts += ui.note(getString(R.string.lookup_none, found.code), false)
@@ -547,7 +715,7 @@ class MainActivity : ComponentActivity() {
                 parts += ui.facts(rows)
             }
         }
-        show(Screen.LOOKUP, tabPage(Screen.LOOKUP, ui.header(getString(R.string.lookup_title), getString(R.string.lookup_subtitle)), parts))
+        show(Screen.LOOKUP, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts))
         if (lookup == null) field.requestFocus()
         startPolling()
     }
@@ -585,8 +753,7 @@ class MainActivity : ComponentActivity() {
         parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { showChangePassword() }
         parts += buzzCard()
         parts += ui.button(getString(R.string.about_title), Ui.Kind.SECOND) { showAbout() }
-        show(Screen.MORE, tabPage(Screen.MORE, statusHeader(getString(R.string.more_title),
-            getString(R.string.home_for, saved.phoneName, saved.computer)), parts))
+        show(Screen.MORE, tabPage(Screen.MORE, getString(R.string.more_title), parts))
         startPolling()
     }
 
@@ -699,11 +866,8 @@ class MainActivity : ComponentActivity() {
             waiting = null
         }
         if (Triple(waiting?.id, status, result) == before) return
-        when (screen) {
-            Screen.APPROVE -> showApprove()
-            Screen.ITEMS -> showItems(keepPlace = true)
-            else -> showAsking()
-        }
+        if (screen == Screen.APPROVE && (waiting?.id != before.first || result != before.third)) showApprove()
+        else updateChrome() // the header's dot, the bars and the badge
     }
 
     /** Removed on the PC (or set up again): this phone starts again from the beginning. */
@@ -719,14 +883,20 @@ class MainActivity : ComponentActivity() {
         showSetup(getString(R.string.setup_removed))
     }
 
-    private fun answered(outcome: Result<JSONObject>, done: String) {
+    /** The laptop's answer; `tick`: an approval, which shows a green tick for a moment first. */
+    private fun answered(outcome: Result<JSONObject>, done: String, tick: Boolean = false) {
         outcome.onSuccess { result = done to true }.onFailure { error ->
             if (error is LaptopError && error.notAPhone) return removed()
             result = (error.message ?: getString(R.string.error_refused)) to false
         }
         waiting = null
         lastFetch = 0L
-        showApprove()
+        if (tick && outcome.isSuccess && ui.moving) {
+            showApprove(ticked = done)
+            main.postDelayed({ if (screen == Screen.APPROVE) showApprove() }, TICK_SHOWN_MS)
+        } else {
+            showApprove()
+        }
     }
 
     private fun approve(request: Waiting) {
@@ -741,7 +911,7 @@ class MainActivity : ComponentActivity() {
                 val outcome = runCatching {
                     laptop.reach("POST", "/app/approve", JSONObject().put("id", request.id).put("signature", signature))
                 }
-                main.post { answered(outcome, getString(R.string.result_approved, request.action)) }
+                main.post { answered(outcome, getString(R.string.result_approved, request.action), tick = true) }
             }
         }
     }
@@ -776,13 +946,14 @@ class MainActivity : ComponentActivity() {
                         problem.visibility = View.VISIBLE
                         field.setText("")
                     } else {
-                        answered(outcome, getString(R.string.result_approved, request.action))
+                        answered(outcome, getString(R.string.result_approved, request.action), tick = true)
                     }
                 }
             }
         }
-        show(Screen.PASSWORD, tabPage(Screen.APPROVE, ui.header(getString(R.string.password_title), request.action), listOf(
-            ui.card(ui.text(getString(R.string.password_explain), 17f, R.color.secondary), field, send),
+        show(Screen.PASSWORD, tabPage(Screen.APPROVE, getString(R.string.password_title), listOf(
+            ui.card(ui.text(request.action, 22f, bold = true), ui.text(getString(R.string.password_explain), 17f, R.color.secondary),
+                field, send),
             problem, back { showApprove() },
         )))
         field.requestFocus()
@@ -793,8 +964,8 @@ class MainActivity : ComponentActivity() {
     private fun showHistory() {
         val list = ui.column()
         list.add(ui.text(getString(R.string.loading), 17f, R.color.secondary))
-        show(Screen.HISTORY, tabPage(Screen.MORE, ui.header(getString(R.string.recent_title), getString(R.string.recent_subtitle)),
-            listOf(list, back { showMore() })))
+        show(Screen.HISTORY, tabPage(Screen.MORE, getString(R.string.recent_title),
+            listOf(small(getString(R.string.recent_subtitle)), list, back { showMore() })))
         io.execute {
             val outcome = runCatching { PastOk.list(laptop.reach("GET", "/app/history")) }
             main.post {
@@ -862,8 +1033,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        show(Screen.CHANGE_PASSWORD, tabPage(Screen.MORE, ui.header(getString(R.string.change_title), getString(R.string.change_subtitle)),
-            listOf(ui.card(current, new, repeat, send, gap = 10), holder, back { showMore() })))
+        show(Screen.CHANGE_PASSWORD, tabPage(Screen.MORE, getString(R.string.change_title),
+            listOf(small(getString(R.string.change_subtitle)), ui.card(current, new, repeat, send, gap = 10), holder, back { showMore() })))
     }
 
     // ------------------------------------------------------------ this phone
@@ -906,8 +1077,11 @@ class MainActivity : ComponentActivity() {
         val parts = mutableListOf<View>(card)
         if (saved.isSetUp) parts += ui.button(getString(R.string.about_again), Ui.Kind.DANGER) { confirmSetUpAgain() }
         parts += ui.button(getString(R.string.back), Ui.Kind.QUIET) { if (saved.isSetUp) showMore() else showSetup(null) }
-        val header = ui.header(getString(R.string.about_title), getString(R.string.about_subtitle))
-        show(Screen.ABOUT, if (saved.isSetUp) tabPage(Screen.MORE, header, parts) else page(header, parts))
+        if (saved.isSetUp) {
+            show(Screen.ABOUT, tabPage(Screen.MORE, getString(R.string.about_title), listOf(small(getString(R.string.about_subtitle))) + parts))
+        } else {
+            show(Screen.ABOUT, page(ui.header(getString(R.string.about_title), getString(R.string.about_subtitle)), parts))
+        }
     }
 
     private fun confirmSetUpAgain() {
@@ -932,5 +1106,6 @@ class MainActivity : ComponentActivity() {
         const val TICK_MS = 1000L
         const val POLL_MS = 1500L
         const val FIND_EVERY_MS = 30_000L
+        const val TICK_SHOWN_MS = 1100L
     }
 }

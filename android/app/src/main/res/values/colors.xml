@@ -16,4 +16,16 @@
     <color name="link">#1B4AA8</color>
     <color name="border">#D0D5DD</color>
     <color name="scan_panel">#E616233F</color>
+    <!-- 0.2.1: the bottom bar's chosen page, the status, the item tags -->
+    <color name="pill">#DCE3F0</color>
+    <color name="status_good">#4ADE80</color>
+    <color name="amber_back">#FEF3C7</color>
+    <color name="amber_ink">#7A4A00</color>
+    <color name="tag_normal_back">#E3E9F5</color>
+    <color name="tag_normal_ink">#16233F</color>
+    <color name="tag_small_back">#FDF0D5</color>
+    <color name="tag_small_ink">#8A5300</color>
+    <color name="tag_package_back">#E2F3EA</color>
+    <color name="tag_package_ink">#0B6B3A</color>
+    <color name="done_tick">#16A34A</color>
 </resources>

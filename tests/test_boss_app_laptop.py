@@ -345,7 +345,9 @@ def test_items_to_fetch_come_from_every_redeem_once_a_phone_is_added(shop):
         ("W-5", "Package", False, False), ("W-4", "Small box", False, False), ("W-2", "Normal", False, False),
     ]  # newest first, and only the item number and its type
     assert data["latest"] == shop.repo.latest_fetch_id() == 3 and data["today"] == "Wed 21 Oct 2026"
-    assert set(data["items"][0]) == {"id", "code", "type", "done", "earlier", "day"}  # no name, no amount
+    assert set(data["items"][0]) == {"id", "code", "type", "type_key", "done", "earlier", "day", "time"}  # no name, no amount
+    assert [(line["type_key"], line["time"]) for line in data["items"]] == [
+        ("package", "10:00 AM"), ("small_box", "10:00 AM"), ("normal", "10:00 AM")]  # the tag's colour; when it came out
     assert app.call("GET", "/app/items", token=None)[0] == 403
 
 
@@ -359,7 +361,7 @@ def test_an_item_shows_everything_and_done_shows_on_every_phone(shop):
     status, item = app.call("GET", f"/app/items/{line['id']}")
     quote = shop.repo.quote_redeem(loan, TODAY)
     assert status == 200 and item == {
-        "id": line["id"], "code": "W-1", "type": "Normal", "description": loan.description, "name": "ဦးမြ",
+        "id": line["id"], "code": "W-1", "type": "Normal", "type_key": "normal", "description": loan.description, "name": "ဦးမြ",
         "address": loan.address, "paid": "482,500", "loan": "455,000", "interest": "27,500",
         "came_out": "21 Oct 2026 · 10:00 AM", "done": False, "done_by": "", "done_at": "",
     }
@@ -418,7 +420,8 @@ def test_the_buzz_is_told_as_soon_as_an_item_comes(shop):
     thread.join(10)
     status, data = answer["reply"]
     assert status == 200 and answer["at"] - started < 2.5
-    assert data["items"]["latest"] == 1 and data["items"]["new"] == [{"id": 1, "code": "W-1", "type": "Small box"}]
+    assert data["items"]["latest"] == 1
+    assert data["items"]["new"] == [{"id": 1, "code": "W-1", "type": "Small box", "type_key": "small_box"}]
     started = time.monotonic()
     status, data = app.call("GET", "/app/wait?items=1&timeout=0.6")  # nothing new: it waits its time
     assert data["items"]["new"] == [] and time.monotonic() - started >= 0.6

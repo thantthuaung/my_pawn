@@ -107,6 +107,9 @@
     <string name="tab_lookup">Look up</string>
     <string name="tab_more">More</string>
     <string name="ask_bar">The PC asks for your OK  ›</string>
+    <string name="status_dot_connected">Connected</string>
+    <string name="status_dot_looking">Looking for the laptop…</string>
+    <string name="approved_tick">Approved</string>
 
     <!-- 0.2.0: Items to fetch -->
     <string name="items_title">Items to fetch</string>
