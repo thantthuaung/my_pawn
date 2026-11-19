@@ -560,6 +560,8 @@ class MainActivity : ComponentActivity() {
                         saved.computer = computer
                         saved.token = token
                         listNote = getString(R.string.added, saved.phoneName) to true
+                        main.removeCallbacks(forgetAdded)
+                        main.postDelayed(forgetAdded, ADDED_SHOWN_MS) // it goes by itself
                         status = getString(R.string.status_connected, computer) to true
                         showItems()
                     }.onFailure { showSetup(it.message) }
@@ -571,6 +573,21 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------ Items to fetch (0.2.0)
 
     private var listNote: Pair<String, Boolean>? = null // what the last Done did, or "Added"
+    private var addedNote: View? = null // the green "Added: ..." note, while it shows
+
+    /** The green "Added: ... The PC shows it in Boss's phones." note goes away by itself after a few seconds (0.2.2). */
+    private val forgetAdded = Runnable {
+        if (listNote?.second == true) {
+            listNote = null
+            val note = addedNote
+            if (screen == Screen.ITEMS && note != null && note.isAttachedToWindow && ui.moving) {
+                note.animate().alpha(0f).setDuration(Ui.MOVE_MS)
+                    .withEndAction { if (screen == Screen.ITEMS) showItems(keepPlace = true) }.start()
+            } else if (screen == Screen.ITEMS) {
+                showItems(keepPlace = true)
+            }
+        }
+    }
 
     private val cards = mutableMapOf<Int, Ui.ItemCard>() // the list's cards, so Done can move them in place
     private var knownLines: Set<Int>? = null // the lines shown before: a new one slides in
@@ -598,7 +615,8 @@ class MainActivity : ComponentActivity() {
         val current = list
         val parts = mutableListOf<View>()
         cards.clear()
-        listNote?.let { parts += ui.note(it.first, it.second) }
+        addedNote = null
+        listNote?.let { note -> parts += ui.note(note.first, note.second).also { if (note.second) addedNote = it } }
         if (listOld) parts += ui.note(getString(R.string.items_old_pc), null)
         else if (current == null) parts += ui.text(listProblem ?: getString(R.string.loading), 17f, R.color.secondary)
         if (current != null) {
@@ -1238,5 +1256,6 @@ class MainActivity : ComponentActivity() {
         const val POLL_MS = 1500L
         const val FIND_EVERY_MS = 30_000L
         const val TICK_SHOWN_MS = 1100L
+        const val ADDED_SHOWN_MS = 5000L // the green "Added" note on Items
     }
 }

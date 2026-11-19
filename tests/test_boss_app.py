@@ -207,3 +207,16 @@ def test_the_item_buzz_and_list_show_only_the_item_number_and_its_type():
     words = (ANDROID / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
     assert '<string name="item_notify_title">Item to fetch</string>' in words
     assert '<string name="item_notify_text">%1$s · %2$s</string>' in words
+
+
+def test_the_added_note_goes_away_by_itself():
+    """Boss OK 0.2.2: the green "Added: ... The PC shows it in Boss's phones." note on Items
+    goes away by itself after a few seconds (seen on the virtual phone; this guards the code)."""
+    boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
+    main = (boss / "MainActivity.kt").read_text(encoding="utf-8")
+    added = main[main.index("listNote = getString(R.string.added, saved.phoneName) to true"):]
+    assert "main.postDelayed(forgetAdded, ADDED_SHOWN_MS)" in added[:300]
+    forget = main[main.index("private val forgetAdded = Runnable {"):]
+    assert "listNote = null" in forget[:200]
+    shown = int(re.search(r"const val ADDED_SHOWN_MS = (\d+)L", main).group(1))
+    assert 3000 <= shown <= 8000  # long enough to read, short enough to be "a few seconds"
