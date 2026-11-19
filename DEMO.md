@@ -4,9 +4,11 @@ Everything here uses the sample data (password **1234**). The loans named below 
 from `scripts/seed_sample_data.py`. The Counter finds each by its first line: the pawn
 date **20 Oct 2026** (the same day last month) and the amount.
 
-Your phone has **Boss OK 0.2.2** (0.2.0's pages, with 0.2.2's cleaner look): pages at the bottom (**Items** · **Approve** · **Look up**
-· **More**). If 0.2.x is not ready, the tag `demo-2026-11-20` and Boss OK 0.1.1 are the
-fallback (skip the steps marked *0.2.0*).
+Your phone has **Boss OK 0.2.3**: pages at the bottom (**Items** · **Approve** · **Look up**
+· **More**). If 0.2.3 is not ready, the tag `demo-2026-11-20-v2` with Boss OK 0.2.2 is the
+fallback (Send to count shows on the phone only when counted; Look up by item number); the
+last resort is the tag `demo-2026-11-20` with Boss OK 0.1.1 (skip the steps marked *0.2.0*).
+Whichever you use, make the sample data with that version (step 1 below).
 
 ## Before the demo (Friday morning, about 10 minutes)
 
@@ -46,7 +48,7 @@ address, amount (650,000 and 1,200,000), item, then Enter after each. Then **Sav
 
 **4. Redeem, and Items to fetch (4:00–5:30).** Date `20 Oct 2026`, amount `300,000` → ဒေါ်ခင်မာ (W-9) → **Redeem** →
 **Collect 309,000 Ks and release item** → **Yes, money collected**. *0.2.0:* show the phone: tap **Items** at the bottom
-(it stays on Approve after an OK): **W-9 · Normal** is there at once. Tap it: the customer, the item, what was paid, when it came out. **Back to the list** → **Done**: it
+(it stays on Approve after an OK): **W-9 · Normal** is there at once, with a green **Paid** tag. Tap it: the customer, the item, what was paid and when. **Back to the list** → **Done**: it
 is struck through.
 - Say: "No more copying item numbers into a book: the item to fetch is on the boss's phone the moment it's paid. Done when it's handed over."
 
@@ -58,8 +60,9 @@ is struck through.
 (W-11) → **Redeem** → **Send to count** (not Collect). Open the **Customer screen** (header, people
 icon): "Please wait while we count your money", the name and 1,545,000 Ks. Then press **Counted ✓**
 on its card in the **Money to count** strip, and close the Customer screen with the same button.
-*0.2.0:* **W-11** arrives on the phone's Items when Counted is pressed, not before.
-- Say: "For big amounts, a second person counts the money while we serve the next customer. The customer sees only their own name and amount."
+*0.2.0:* show the phone's Items: **W-11** is there the moment it is sent, with an amber
+**Counting** tag; when Counted ✓ is pressed, the same line turns green **Paid**, in the same place.
+- Say: "For big amounts, a second person counts the money while we serve the next customer. The customer sees only their own name and amount. The boss can fetch the item while it is counted; if the count is cancelled, the phone says to put it back."
 
 **7. The Boss screen (8:00–9:00).** **Boss screen** (header, screen icon): every receipt waiting to be written,
 numbered, the newest in yellow, and "Give 200,000 Ks" on the Add money. Back on the Counter, open the
@@ -79,9 +82,10 @@ approve on the phone. *0.2.0:* tap **Items** on the phone: **W-6** has joined th
 Click ဦးအောင်ကျော် (W-8): its whole story, pawned on 20 Oct and renewed today.
 - Say: "Every loan's whole story, day by day. Nothing can be changed here."
 
-**11. Look up on the phone (12:30–13:30).** *0.2.0:* Boss OK → **Look up** → type `12` → **Look up**: ဒေါ်နှင်းဝေ's loan,
-W-12, its amount and rate, the 1-year date, and today's total to redeem.
-- Say: "The boss can look up any loan from his phone, anywhere in the shop: the same figures as the Counter. Nothing is changed."
+**11. Look up on the phone (12:30–13:30).** *0.2.0:* Boss OK → **Look up** → tap the date → `20 Oct 2026` → **OK**;
+amount `800,000` → **Look up**: one card, W-12 ဒေါ်နှင်းဝေ, **Active**. Tap it: its amount and rate, the 1-year date,
+and today's total to redeem. (Without an amount, every loan of 20 Oct shows; **By item number** → `12` also finds it.)
+- Say: "The boss can look up any loan from his phone, as the Counter does, by the first line of the receipt: the same figures as the Counter. Nothing is changed."
 
 **12. Boss OK and the buzz (13:30–15:00).** Put the phone down with its **screen off**. **Counter**: date
 `20 Oct 2026`, amount `800,000` → ဒေါ်နှင်းဝေ (W-12) → the **Special rate** switch. The Boss screen says

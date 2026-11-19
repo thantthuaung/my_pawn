@@ -26,7 +26,8 @@
 - **Boss OK 0.2.3 (19 Nov 2026, Thant's word, before the demo; the fallback is the tag
   `demo-2026-11-20-v2`):** Look up finds a loan as the Counter does, by the receipt's first
   line (a calendar and the amount), with item number behind a small switch (API 3 below);
-  a tidier loan card, with its status as a coloured tag.
+  a tidier loan card, with its status as a coloured tag; Items to fetch shows an item the
+  moment it is sent to count (Counting, then Paid in the same place, or Cancelled: put it back).
 - **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
   the zip made when Thant goes to the shop.
 
@@ -250,6 +251,13 @@ says `"api": 3`. Boss OK 0.2.3 against an older PC app says to use By item numbe
   (what the tag leaves out: "Receipt with boss" under another tag, "Waiting to be counted:
   Count 3", "Lost-receipt case LR-1", "Past its 1-year date: …"). `status` and `notes` stay
   as before, for an older Boss OK. Nothing is saved.
+- Items to fetch (0.2.3): each line adds `state` (counting, paid, cancelled), and its `time`
+  is when it got there; an item adds `state`, `count` (its count's number, or 0), `paid_at`
+  and `cancelled_at` (`came_out`: when it showed, sent to count for one that was). A
+  Redeem sent to count is a line at once (counting), the same line turns paid when counted,
+  or cancelled. `latest` and `items=` are now the buzz's number, not an item's id: a new
+  item and a cancelled count each take the next one (not turning paid), so `new` holds both;
+  an older Boss OK works as before with it.
 
 ## The signing key
 

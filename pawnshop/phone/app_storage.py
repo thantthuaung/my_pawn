@@ -19,7 +19,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 from pawnshop import calc, security
-from pawnshop.repo import PHONE_PEMS, PHONE_SETTINGS, PHONES, FetchItem, Loan, NotFound, Repo, Status
+from pawnshop.repo import (
+    FETCH_CANCELLED, FETCH_PAID, PHONE_PEMS, PHONE_SETTINGS, PHONES, FetchItem, Loan, NotFound, Repo, Status,
+)
 from pawnshop.ui import strings as s
 
 # Signin's events as the change log names them; None: not a row of its own (the request
@@ -125,21 +127,32 @@ class RepoStorage:
 
     @staticmethod
     def _line(item: FetchItem) -> dict:
+        # type_key: the tag's colour (0.2.1); state: counting, paid or cancelled (0.2.3)
         return {"id": item.id, "code": item.item_code, "type": s.ITEM_TYPE_NAMES[item.item_type],
-                "type_key": item.item_type.value}  # the tag's colour (0.2.1)
+                "type_key": item.item_type.value, "state": item.state}
+
+    @staticmethod
+    def _state_at(item: FetchItem) -> str:
+        """When it got to its state: sent to count, paid or cancelled."""
+        if item.state == FETCH_CANCELLED and item.cancelled_at:
+            return item.cancelled_at
+        if item.state == FETCH_PAID and item.paid_at:
+            return item.paid_at
+        return item.came_out_at
 
     def fetch_list(self) -> dict:
-        """What the phone's Items page shows: today's, and earlier ones not done yet first."""
+        """What the phone's Items page shows: today's, and earlier ones not done yet first.
+        `time`: when it got to its state (0.2.3)."""
         today = self._today()
         with self.lock:
-            items, latest = self.repo.fetch_items(today), self.repo.latest_fetch_id()
+            items, latest = self.repo.fetch_items(today), self.repo.latest_fetch_buzz()
         return {
             "today": s.today_header(today),
             "latest": latest,
             "items": [
                 {**self._line(item), "done": item.done, "earlier": item.business_date < today,
                  "day": calc.format_date(item.business_date),
-                 "time": s.clock_time(datetime.fromisoformat(item.came_out_at))}
+                 "time": s.clock_time(datetime.fromisoformat(self._state_at(item)))}
                 for item in items
             ],
         }
@@ -162,6 +175,10 @@ class RepoStorage:
             "done": item.done,
             "done_by": item.done_by or "",
             "done_at": s.log_time(item.done_at) if item.done_at else "",
+            # 0.2.3: its state and when ("came_out": sent to count, for one that was)
+            "count": item.count_number or 0,
+            "paid_at": s.log_time(item.paid_at) if item.paid_at else "",
+            "cancelled_at": s.log_time(item.cancelled_at) if item.cancelled_at else "",
         }
 
     def set_fetch_done(self, item_id: int, done: bool, phone: str) -> dict | None:
@@ -173,12 +190,13 @@ class RepoStorage:
         return self.fetch_detail(item_id)
 
     def latest_fetch(self) -> int:
+        """The newest buzz (a new item, or a count cancelled): where the phone's buzz starts."""
         with self.lock:
-            return self.repo.latest_fetch_id()
+            return self.repo.latest_fetch_buzz()
 
-    def fetch_after(self, item_id: int) -> list[dict]:
+    def fetch_after(self, buzz: int) -> list[dict]:
         with self.lock:
-            return [self._line(item) for item in self.repo.fetch_items_after(item_id)][-5:]
+            return [self._line(item) for item in self.repo.fetch_items_after(buzz)][-5:]
 
     def lookup(self, typed: str) -> dict:
         """A loan by its item number (21 alone: this year's letter), as the Counter shows

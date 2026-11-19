@@ -656,11 +656,13 @@ class MainActivity : ComponentActivity() {
      * last shown slides in at the top.
      */
     private fun itemRow(line: FetchLine, before: Set<Int>?): View {
-        val toggle = ui.button(getString(if (line.done) R.string.item_undo else R.string.item_done),
-            if (line.done) Ui.Kind.SECOND else Ui.Kind.MAIN) { markDone(line.id, !line.done) }
+        val toggle = ui.button(doneWords(line.done, line.cancelled), doneKind(line.done, line.cancelled)) {
+            markDone(line.id, !line.done)
+        }
         val joined = { words: String -> words.replace(' ', ' ') } // a line breaks only between the day and the time
         val time = if (line.earlier && line.time.isNotEmpty()) "${joined(line.day)} · ${joined(line.time)}" else joined(line.time)
-        val card = ui.itemCard(line.code, line.type, line.typeKey, time, line.done, toggle) {
+        val state = Buzz.stateWords(line.state)?.let { getString(it) } ?: "" // 0.2.3: Counting, Paid, Cancelled · put it back
+        val card = ui.itemCard(line.code, line.type, line.typeKey, state, line.state, time, line.done, toggle) {
             inward { showItem(line.id) }
         }
         cards[line.id] = card
@@ -672,13 +674,22 @@ class MainActivity : ComponentActivity() {
      * Done (or Undo, after a mistake): the strike-through draws across and the card greys, with
      * a small vibration tick, at once; then the laptop is told (and every phone sees it).
      */
+    /** The button of an item: Done; Undo once done; Put back (0.2.3) while its count is cancelled. */
+    private fun doneWords(done: Boolean, cancelled: Boolean): String =
+        getString(if (done) R.string.item_undo else if (cancelled) R.string.item_put_back else R.string.item_done)
+
+    private fun doneKind(done: Boolean, cancelled: Boolean): Ui.Kind =
+        if (done) Ui.Kind.SECOND else if (cancelled) Ui.Kind.DANGER else Ui.Kind.MAIN
+
     private fun markDone(id: Int, done: Boolean) {
+        val cancelled = list?.lines?.firstOrNull { it.id == id }?.cancelled ?: (item?.takeIf { it.id == id }?.cancelled == true)
         list = list?.let { current -> current.copy(lines = current.lines.map { if (it.id == id) it.copy(done = done) else it }) }
         val card = cards[id]
         if (screen == Screen.ITEMS && card != null) {
             ui.markCard(card, done)
-            ui.style(card.button, if (done) Ui.Kind.SECOND else Ui.Kind.MAIN)
-            card.button.text = getString(if (done) R.string.item_undo else R.string.item_done)
+            card.view.background = ui.itemBack(cancelled && !done)
+            ui.style(card.button, doneKind(done, cancelled))
+            card.button.text = doneWords(done, cancelled)
             card.button.setOnClickListener { markDone(id, !done) }
             card.view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
@@ -732,23 +743,49 @@ class MainActivity : ComponentActivity() {
         if (shown == null) {
             parts += ui.text(getString(R.string.loading), 17f, R.color.secondary)
         } else {
+            val stateWords = Buzz.stateWords(shown.state)
             val number = ui.column().apply {
                 add(ui.oneLine(shown.code, 34, 20, bold = true))
-                add(LinearLayout(this@MainActivity).apply { addView(ui.tag(shown.type, shown.typeKey)) }, top = ui.dp(6))
+                add(FitRow(this@MainActivity, ui.dp(10), ui.dp(4)).apply {
+                    addView(ui.tag(shown.type, shown.typeKey))
+                    if (stateWords != null) addView(ui.statusTag(getString(stateWords), shown.state))
+                }, top = ui.dp(6))
             }
-            parts += ui.facts(listOf(
+            val rows = mutableListOf(
                 getString(R.string.item_number) to number,
                 getString(R.string.item_customer) to ui.text(shown.name, 22f, bold = true),
                 getString(R.string.item_address) to ui.text(shown.address, 18f),
                 getString(R.string.item_description) to ui.text(shown.description, 18f),
-                getString(R.string.item_paid) to ui.text(getString(R.string.item_paid_value, shown.paid, shown.loan, shown.interest), 18f),
-                getString(R.string.item_came_out) to ui.text(shown.cameOut, 18f),
-                getString(R.string.item_fetched) to ui.text(
-                    if (shown.done) getString(R.string.item_done_by, shown.doneBy, shown.doneAt) else getString(R.string.item_not_done),
-                    18f, if (shown.done) R.color.good else R.color.bad, bold = true),
-            ))
-            parts += ui.button(getString(if (shown.done) R.string.item_undo else R.string.item_done),
-                if (shown.done) Ui.Kind.SECOND else Ui.Kind.MAIN) { markDone(shown.id, !shown.done) }
+            )
+            // 0.2.3: what is (or was) to pay while counting or cancelled, and its state with the time
+            rows += when (shown.state) {
+                FetchLine.COUNTING -> getString(R.string.item_to_pay) to
+                    ui.text(getString(R.string.item_paid_value, shown.paid, shown.loan, shown.interest), 18f)
+                FetchLine.CANCELLED -> getString(R.string.item_to_pay) to ui.text(getString(R.string.item_not_paid, shown.paid), 18f)
+                else -> getString(R.string.item_paid) to
+                    ui.text(getString(R.string.item_paid_value, shown.paid, shown.loan, shown.interest), 18f)
+            }
+            rows += when (shown.state) {
+                FetchLine.COUNTING -> getString(R.string.item_state) to ui.text(
+                    if (shown.count > 0) getString(R.string.item_counting_count, shown.cameOut, shown.count)
+                    else getString(R.string.item_counting_since, shown.cameOut), 18f, R.color.amber_ink, bold = true)
+                FetchLine.PAID -> getString(R.string.item_state) to ui.text(
+                    if (shown.count > 0) getString(R.string.item_paid_after_count, shown.paidAt.ifEmpty { shown.cameOut }, shown.cameOut)
+                    else getString(R.string.item_paid_at, shown.paidAt.ifEmpty { shown.cameOut }), 18f, R.color.good, bold = true)
+                FetchLine.CANCELLED -> getString(R.string.item_state) to
+                    ui.text(getString(R.string.item_cancelled_at, shown.cancelledAt), 18f, R.color.bad, bold = true)
+                else -> getString(R.string.item_came_out) to ui.text(shown.cameOut, 18f) // an older PC app
+            }
+            rows += getString(R.string.item_fetched) to ui.text(when {
+                shown.done && shown.cancelled -> getString(R.string.item_put_back_by, shown.doneBy, shown.doneAt)
+                shown.done -> getString(R.string.item_done_by, shown.doneBy, shown.doneAt)
+                shown.cancelled -> getString(R.string.item_not_put_back)
+                else -> getString(R.string.item_not_done)
+            }, 18f, if (shown.done) R.color.good else R.color.bad, bold = true)
+            parts += ui.facts(rows)
+            parts += ui.button(doneWords(shown.done, shown.cancelled), doneKind(shown.done, shown.cancelled)) {
+                markDone(shown.id, !shown.done)
+            }
         }
         parts += ui.button(getString(R.string.item_back), Ui.Kind.QUIET) { backToList() }
         val body = pageBody

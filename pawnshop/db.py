@@ -623,6 +623,42 @@ def _v15_items_to_fetch(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_fetch_items_not_done ON fetch_items (done_at) WHERE done_at IS NULL")
 
 
+def _v16_items_while_counted(conn: sqlite3.Connection) -> None:
+    # 19 Nov 2026 (spec 6.12, Boss OK 0.2.3): a Redeem sent to count is an item to fetch at
+    # once ("counting", its count job, no payment yet); counted, the same row is "paid" (its
+    # redeem); cancelled, "cancelled" (put it back). `buzz`: the order the phones are buzzed
+    # in, the next number for a new item and for a cancelled count (not for paid). Made again
+    # (SQLite can't drop NOT NULL); the rows so far are paid redeems, buzzed in their order.
+    conn.execute(
+        """
+        CREATE TABLE fetch_items_v16 (
+            id             INTEGER PRIMARY KEY,
+            transaction_id INTEGER UNIQUE REFERENCES transactions (id),
+            count_job_id   INTEGER UNIQUE REFERENCES count_jobs (id),
+            business_date  TEXT    NOT NULL,
+            came_out_at    TEXT    NOT NULL,
+            state          TEXT    NOT NULL DEFAULT 'paid' CHECK (state IN ('counting', 'paid', 'cancelled')),
+            paid_at        TEXT,
+            cancelled_at   TEXT,
+            buzz           INTEGER NOT NULL,
+            done_at        TEXT,
+            done_by        TEXT,
+            CHECK (transaction_id IS NOT NULL OR count_job_id IS NOT NULL)
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO fetch_items_v16 (id, transaction_id, business_date, came_out_at, state, paid_at, buzz, done_at,"
+        " done_by) SELECT id, transaction_id, business_date, came_out_at, 'paid', came_out_at, id, done_at, done_by"
+        " FROM fetch_items"
+    )
+    conn.execute("DROP TABLE fetch_items")
+    conn.execute("ALTER TABLE fetch_items_v16 RENAME TO fetch_items")
+    conn.execute("CREATE INDEX idx_fetch_items_day ON fetch_items (business_date)")
+    conn.execute("CREATE INDEX idx_fetch_items_not_done ON fetch_items (done_at) WHERE done_at IS NULL")
+    conn.execute("CREATE UNIQUE INDEX idx_fetch_items_buzz ON fetch_items (buzz)")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -641,6 +677,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v13_cancelled_receipt_numbers,
     _v14_boss_ok_app_only,
     _v15_items_to_fetch,
+    _v16_items_while_counted,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

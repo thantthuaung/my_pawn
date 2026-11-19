@@ -203,19 +203,26 @@ def test_the_item_buzz_and_list_show_only_the_item_number_and_its_type():
     boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
     buzz = (boss / "Buzz.kt").read_text(encoding="utf-8")
     item = buzz[buzz.index("fun item("):buzz.index("fun clearItems(")]
-    assert ".setContentText(context.getString(R.string.item_notify_text, line.code, line.type))" in item
+    assert ".setContentText(itemText(context, line))" in item
     assert ".setContentTitle(context.getString(R.string.item_notify_title))" in item
+    # 0.2.3: "W-21 · Normal · Counting": the number, the type and the state, nothing else
+    words = buzz[buzz.index("fun itemText("):buzz.index("fun stateWords(")]
+    assert "R.string.item_notify_state, line.code, line.type, context.getString(state))" in words
+    assert "R.string.item_notify_text, line.code, line.type)" in words
+    assert not re.search(r"line\.(?!code|type|state)", words)
     protocol = (boss / "Protocol.kt").read_text(encoding="utf-8")
     line = protocol[protocol.index("data class FetchLine("):protocol.index("companion object", protocol.index("data class FetchLine("))]
     assert "name" not in line and "paid" not in line and "address" not in line
     main = (boss / "MainActivity.kt").read_text(encoding="utf-8")
     row = main[main.index("private fun itemRow("):main.index("private fun markDone(")]
-    # 0.2.1: a card with the number, the type's tag and the time it came out; still no name
-    assert "ui.itemCard(line.code, line.type, line.typeKey, time, line.done, toggle)" in row
+    # 0.2.1: a card with the number, the type's tag and the time it came out; 0.2.3: its state; still no name
+    assert "ui.itemCard(line.code, line.type, line.typeKey, state, line.state, time, line.done, toggle)" in row
     assert "line.name" not in row and "line.paid" not in row
     words = (ANDROID / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
     assert '<string name="item_notify_title">Item to fetch</string>' in words
     assert '<string name="item_notify_text">%1$s · %2$s</string>' in words
+    assert '<string name="item_notify_state">%1$s · %2$s · %3$s</string>' in words
+    assert '<string name="item_state_counting">Counting</string>' in words
 
 
 def test_the_added_note_goes_away_by_itself():

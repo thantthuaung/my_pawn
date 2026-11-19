@@ -89,15 +89,31 @@ object Buzz {
             .build())
     }
 
+    /** "W-21 · Normal · Counting" (0.2.3: with its state; "W-21 · Normal" from an older PC app). */
+    fun itemText(context: Context, line: FetchLine): String {
+        val state = stateWords(line.state) ?: return context.getString(R.string.item_notify_text, line.code, line.type)
+        return context.getString(R.string.item_notify_state, line.code, line.type, context.getString(state))
+    }
+
+    /** An item's state in words (a string's id), or null: none said (an older PC app). */
+    fun stateWords(state: String): Int? = when (state) {
+        FetchLine.COUNTING -> R.string.item_state_counting
+        FetchLine.PAID -> R.string.item_state_paid
+        FetchLine.CANCELLED -> R.string.item_state_cancelled
+        else -> null
+    }
+
     /**
-     * An item came out at the Counter: a short buzz, "Item to fetch · W-21 · Normal". Only the
-     * item number and its type, so the lock screen shows it as it is: no name, no amount.
+     * An item came out at the Counter (0.2.3: sent to count, or paid), or its count was
+     * cancelled: a short buzz, "Item to fetch · W-21 · Normal · Counting". Only the item number,
+     * its type and its state, so the lock screen shows it as it is: no name, no amount. One
+     * notification for each item: a cancelled count replaces its first.
      */
     fun item(context: Context, line: FetchLine) {
         manager(context).notify(ITEM_ID + line.id % 100_000, Notification.Builder(context, ITEMS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.item_notify_title))
-            .setContentText(context.getString(R.string.item_notify_text, line.code, line.type))
+            .setContentText(itemText(context, line))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setAutoCancel(true)

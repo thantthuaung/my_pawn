@@ -1018,6 +1018,8 @@ def fetch_log_text(event: str | None, details: str | None) -> str:
     item = f"{d.get('code', '')} · {kind}"
     if event == "done":
         return f"{item}: done on {d.get('phone', '')}"
+    if event == "put_back":  # its count was cancelled (Boss OK 0.2.3)
+        return f"{item}: put back on {d.get('phone', '')} (its count was cancelled)"
     return f"{item}: not done after all (undone on {d.get('phone', '')})"
 
 

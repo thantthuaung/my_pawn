@@ -286,13 +286,19 @@ class Ui(private val activity: Activity) {
     /** What an item card is made of, so Done can move its parts without drawing it again. */
     class ItemCard(val view: LinearLayout, val strike: View, val words: View, val tick: View, val button: Button)
 
+    /** An item card's background: white, or (0.2.3) red while its count is cancelled and it is not put back yet. */
+    fun itemBack(red: Boolean): RippleDrawable = RippleDrawable(ColorStateList.valueOf(0x22000000),
+        if (red) rounded(color(R.color.bad_back), color(R.color.bad), CARD) else rounded(color(R.color.card), radius = CARD), null)
+
     /**
      * One item to fetch as a card (0.2.1): the number big (with its strike-through, drawn when
      * done), the type as a tag, when it came out, and its button; a done card has a green tick
-     * and is greyed but readable.
+     * and is greyed but readable. 0.2.3: its state as a tag beside the type (`state`, `stateKey`:
+     * Counting amber, Paid green, Cancelled · put it back red; none from an older PC app), and a
+     * cancelled one not put back yet is red.
      */
-    fun itemCard(code: String, type: String, typeKey: String, time: String, done: Boolean, button: Button,
-                 onClick: () -> Unit): ItemCard {
+    fun itemCard(code: String, type: String, typeKey: String, state: String, stateKey: String, time: String, done: Boolean,
+                 button: Button, onClick: () -> Unit): ItemCard {
         val number = text(code, 32f, bold = true).apply { maxLines = 1 } // as wide as the number, so the strike-through is too
         val strike = View(activity).apply {
             setBackgroundColor(color(R.color.text))
@@ -320,6 +326,7 @@ class Ui(private val activity: Activity) {
         // font, a small screen), so the time is never cut short
         val under = FitRow(activity, dp(10), dp(4)).apply {
             addView(tag(type, typeKey))
+            if (state.isNotEmpty()) addView(statusTag(state, stateKey))
             if (time.isNotEmpty()) addView(text(time, 14f, R.color.secondary))
         }
         val words = column().apply {
@@ -331,7 +338,7 @@ class Ui(private val activity: Activity) {
         val view = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(color(R.color.card), radius = CARD), null)
+            background = itemBack(stateKey == "cancelled" && !done)
             elevation = dp(if (done) 0 else 2).toFloat()
             setPadding(dp(18), dp(14), dp(14), dp(14))
             addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))

@@ -319,7 +319,7 @@ def test_items_to_fetch_come_from_every_redeem_once_a_phone_is_added(shop):
 
     before = shop.add_loan(date(2026, 9, 10), 455_000, code="W-1", name="ဦးအောင်ကျော်")
     redeem_at_counter(shop, before)
-    assert shop.repo.latest_fetch_id() == 0  # no phone yet: nothing is recorded, nothing changes
+    assert shop.repo.latest_fetch_buzz() == 0  # no phone yet: nothing is recorded, nothing changes
     app = add_app(shop)
     counter = shop.add_loan(date(2026, 9, 11), 300_000, code="W-2", name="ဒေါ်ခင်မာ")
     redeem_at_counter(shop, counter)
@@ -332,7 +332,8 @@ def test_items_to_fetch_come_from_every_redeem_once_a_phone_is_added(shop):
     c.mode_control.buttons["redeem"].click()
     c.send_button.click()
     shop.settle()
-    assert [line["code"] for line in items(app)["items"]] == ["W-2"]  # sent to count: not yet
+    # 0.2.3: sent to count, it shows at once, counting
+    assert [(line["code"], line["state"]) for line in items(app)["items"]] == [("W-4", "counting"), ("W-2", "paid")]
     [card] = [card for card in c.count_strip.cards if card.counted_button is not None]
     card.counted_button.click()
     shop.settle()
@@ -341,11 +342,12 @@ def test_items_to_fetch_come_from_every_redeem_once_a_phone_is_added(shop):
     total = shop.repo.quote_redeem(shop.repo.get_loan(lost.id), TODAY).total
     shop.repo.redeem_without_receipt(case.id, today=TODAY, expected_total=total, proof_checked=True)
     data = items(app)
-    assert [(line["code"], line["type"], line["done"], line["earlier"]) for line in data["items"]] == [
-        ("W-5", "Package", False, False), ("W-4", "Small box", False, False), ("W-2", "Normal", False, False),
-    ]  # newest first, and only the item number and its type
-    assert data["latest"] == shop.repo.latest_fetch_id() == 3 and data["today"] == "Wed 21 Oct 2026"
-    assert set(data["items"][0]) == {"id", "code", "type", "type_key", "done", "earlier", "day", "time"}  # no name, no amount
+    assert [(line["code"], line["type"], line["done"], line["earlier"], line["state"]) for line in data["items"]] == [
+        ("W-5", "Package", False, False, "paid"), ("W-4", "Small box", False, False, "paid"),
+        ("W-2", "Normal", False, False, "paid"),
+    ]  # newest first, and only the item number, its type and its state
+    assert data["latest"] == shop.repo.latest_fetch_buzz() == 3 and data["today"] == "Wed 21 Oct 2026"
+    assert set(data["items"][0]) == {"id", "code", "type", "type_key", "state", "done", "earlier", "day", "time"}  # no name, no amount
     assert [(line["type_key"], line["time"]) for line in data["items"]] == [
         ("package", "10:00 AM"), ("small_box", "10:00 AM"), ("normal", "10:00 AM")]  # the tag's colour; when it came out
     assert app.call("GET", "/app/items", token=None)[0] == 403
@@ -364,6 +366,7 @@ def test_an_item_shows_everything_and_done_shows_on_every_phone(shop):
         "id": line["id"], "code": "W-1", "type": "Normal", "type_key": "normal", "description": loan.description, "name": "ဦးမြ",
         "address": loan.address, "paid": "482,500", "loan": "455,000", "interest": "27,500",
         "came_out": "21 Oct 2026 · 10:00 AM", "done": False, "done_by": "", "done_at": "",
+        "state": "paid", "count": 0, "paid_at": "21 Oct 2026 · 10:00 AM", "cancelled_at": "",
     }
     assert quote.total == 482_500
     status, done = app.call("POST", "/app/items/done", {"id": line["id"], "done": True})
@@ -421,7 +424,7 @@ def test_the_buzz_is_told_as_soon_as_an_item_comes(shop):
     status, data = answer["reply"]
     assert status == 200 and answer["at"] - started < 2.5
     assert data["items"]["latest"] == 1
-    assert data["items"]["new"] == [{"id": 1, "code": "W-1", "type": "Small box", "type_key": "small_box"}]
+    assert data["items"]["new"] == [{"id": 1, "code": "W-1", "type": "Small box", "type_key": "small_box", "state": "paid"}]
     started = time.monotonic()
     status, data = app.call("GET", "/app/wait?items=1&timeout=0.6")  # nothing new: it waits its time
     assert data["items"]["new"] == [] and time.monotonic() - started >= 0.6
@@ -457,7 +460,108 @@ def test_look_up_a_loan_by_its_item_number(shop):
     assert (data["tag"], data["tag_key"], data["extra"]) == ("Receipt with boss", "with_boss", [])  # 0.2.3
     assert app.call("GET", "/app/lookup?code=W-1", token=None)[0] == 403
     assert len(shop.repo.audit_entries()) == rows  # looking up saves nothing
-    assert shop.repo.latest_fetch_id() == 0
+    assert shop.repo.latest_fetch_buzz() == 0
+
+
+def sent_to_count(shop, loan):
+    """The Counter: Redeem → Send to count, as staff do."""
+    c = shop.find(loan)
+    c.mode_control.buttons["redeem"].click()
+    c.send_button.click()
+    shop.settle()
+    [card] = [card for card in c.count_strip.cards if card.job.loan_id == loan.id]
+    return c, card
+
+
+def test_an_item_shows_at_send_to_count_and_turns_paid_in_the_same_place(shop):
+    """Boss OK 0.2.3: Send to count on a Redeem puts the item in the list at once, Counting;
+    Counted ✓ turns the same line Paid, in the same place (the order never changes); a Redeem
+    collected straight away is Paid. Done works in every state. The buzz: when an item shows,
+    not when it turns paid."""
+    from datetime import date
+
+    app = add_app(shop)
+    first = pawned(shop, date(2026, 9, 10), 1_500_000, "W-1", name="ကိုအောင်အောင်")
+    second = pawned(shop, date(2026, 9, 11), 455_000, "W-2")
+    start = app.call("GET", "/app/wait?timeout=0")[1]["items"]["latest"]
+    c, card = sent_to_count(shop, first)
+    status, data = app.call("GET", f"/app/wait?items={start}&timeout=2")  # the buzz, at once
+    assert [(line["code"], line["state"]) for line in data["items"]["new"]] == [("W-1", "counting")]
+    told = data["items"]["latest"]
+    redeem_at_counter(shop, second)  # collected straight away: paid
+    lines = items(app)["items"]
+    assert [(line["code"], line["state"]) for line in lines] == [("W-2", "paid"), ("W-1", "counting")]
+    counting = lines[1]
+    status, item = app.call("GET", f"/app/items/{counting['id']}")
+    quote = shop.repo.quote_redeem(first, TODAY)
+    assert (item["state"], item["count"], item["paid"], item["loan"], item["interest"], item["paid_at"]) == (
+        "counting", card.job.job_number, calc.format_ks(quote.total), "1,500,000",
+        calc.format_ks(quote.interest.collected), "")
+    assert item["came_out"] == "21 Oct 2026 · 10:00 AM"  # counting since
+    assert app.call("POST", "/app/items/done", {"id": counting["id"], "done": True})[1]["done"]  # Done while counting
+
+    told = app.call("GET", f"/app/wait?items={told}&timeout=0")[1]["items"]["latest"]
+    card.counted_button.click()
+    shop.settle()
+    lines = items(app)["items"]
+    assert [(line["id"], line["code"], line["state"], line["done"]) for line in lines] == [
+        (lines[0]["id"], "W-2", "paid", False), (counting["id"], "W-1", "paid", True)]  # the same line, the same place
+    started = time.monotonic()
+    status, data = app.call("GET", f"/app/wait?items={told}&timeout=0.6")
+    assert data["items"]["new"] == [] and time.monotonic() - started >= 0.6  # paid: no buzz
+    item = app.call("GET", f"/app/items/{counting['id']}")[1]
+    tx_id = shop.conn.execute("SELECT transaction_id FROM fetch_items WHERE id = ?", (counting["id"],)).fetchone()[0]
+    tx = shop.repo.get_transaction(tx_id)
+    assert (item["state"], item["paid"], item["paid_at"]) == ("paid", calc.format_ks(tx.total_paid), "21 Oct 2026 · 10:00 AM")
+    assert tx.type.value == "redeem" and item["count"] == card.job.job_number
+    assert shop.repo.latest_fetch_buzz() == 2  # two buzzes: W-1 and W-2, none for paid
+
+
+def test_a_cancelled_count_turns_its_item_red_put_back(shop):
+    """Boss OK 0.2.3: Cancel on a count: the line turns Cancelled (put it back), buzzed again,
+    not done any more even if it was fetched; Put back (done) is in the change log."""
+    from datetime import date
+
+    from pawnshop.ui.admin import log_cells
+
+    app = add_app(shop)
+    loan = pawned(shop, date(2026, 9, 10), 455_000, "W-1")
+    c, card = sent_to_count(shop, loan)
+    [line] = items(app)["items"]
+    app.call("POST", "/app/items/done", {"id": line["id"], "done": True})  # already fetched
+    told = app.call("GET", "/app/wait?timeout=0")[1]["items"]["latest"]
+    card.cancel_button.click()
+    shop.settle()
+    status, data = app.call("GET", f"/app/wait?items={told}&timeout=2")  # buzzed again, at once
+    assert [(new["id"], new["state"]) for new in data["items"]["new"]] == [(line["id"], "cancelled")]
+    [again] = items(app)["items"]
+    assert (again["id"], again["state"], again["done"]) == (line["id"], "cancelled", False)  # Put back is left to do
+    item = app.call("GET", f"/app/items/{line['id']}")[1]
+    assert item["state"] == "cancelled" and item["cancelled_at"] == "21 Oct 2026 · 10:00 AM" and item["paid_at"] == ""
+    assert shop.repo.get_loan(loan.id).status.value == "active"  # nothing was paid
+    status, done = app.call("POST", "/app/items/done", {"id": line["id"], "done": True})  # Put back
+    assert status == 200 and done["done"] and done["state"] == "cancelled"
+    rows = [e for e in shop.repo.audit_entries() if e.what == "fetch"]
+    assert [e.old_value for e in rows] == ["put_back", "done"]
+    assert log_cells(rows[0])[3].text == "W-1 · Normal: put back on Boss's Samsung (its count was cancelled)"
+    # A renewal sent to count is not an item to fetch
+    from pawnshop.repo import TxType
+
+    other = pawned(shop, date(2026, 9, 11), 300_000, "W-2")
+    quote = shop.repo.quote_renew(other, TODAY, 1)
+    shop.repo.send_to_count(other.id, TxType.RENEW, today=TODAY, expected_total=quote.total, months_paid=1)
+    assert [line["code"] for line in items(app)["items"]] == ["W-1"]
+
+
+def test_no_phone_no_item_at_send_to_count(shop):
+    from datetime import date
+
+    loan = pawned(shop, date(2026, 9, 10), 455_000, "W-1")
+    c, card = sent_to_count(shop, loan)
+    assert shop.repo.latest_fetch_buzz() == 0
+    card.counted_button.click()
+    shop.settle()
+    assert shop.repo.latest_fetch_buzz() == 0  # nothing recorded, as before
 
 
 def test_look_up_loans_by_the_receipts_first_line(shop):
@@ -551,3 +655,42 @@ def test_the_list_is_kept_by_the_laptop_through_a_restart(tmp_path, qapp):
         assert [line["code"] for line in items(app)["items"]] == ["W-1"]
     finally:
         again.close()
+
+
+def test_migration_16_keeps_the_items_so_far_as_paid(tmp_path):
+    """Boss OK 0.2.3's records (migration 16): the items already in a database stay, each a
+    paid redeem, in their order, done or not as they were."""
+    from datetime import date, datetime
+
+    from pawnshop import db
+    from pawnshop.repo import Repo
+
+    path = tmp_path / "shop.db"
+    conn = db.connect(path)
+    repo = Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
+    loans = repo.add_loans([NewLoan(date(2026, 9, 10), f"W-{n}", "U Aung Kyaw", "Bogyoke Road", 455_000, "Gold ring",
+                                    ItemType.NORMAL) for n in (1, 2)])
+    tx_ids = [repo.redeem(loan.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total).transaction.id
+              for loan in loans]
+    conn.execute("DROP TABLE fetch_items")  # back to version 15's table, with two items, one done
+    conn.execute("""CREATE TABLE fetch_items (id INTEGER PRIMARY KEY, transaction_id INTEGER NOT NULL UNIQUE
+                    REFERENCES transactions (id), business_date TEXT NOT NULL, came_out_at TEXT NOT NULL,
+                    done_at TEXT, done_by TEXT)""")
+    conn.execute("INSERT INTO fetch_items VALUES (1, ?, '2026-10-21', '2026-10-21 09:00:00', NULL, NULL)", (tx_ids[0],))
+    conn.execute("INSERT INTO fetch_items VALUES (2, ?, '2026-10-21', '2026-10-21 09:30:00', '2026-10-21 09:40:00',"
+                 " 'Boss''s Samsung')", (tx_ids[1],))
+    conn.execute("UPDATE settings SET value = '15' WHERE key = 'schema_version'")
+    conn.close()
+
+    conn = db.connect(path)  # upgraded as it opens
+    try:
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 16
+        repo = Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
+        kept = repo.fetch_items(TODAY)
+        assert [(i.id, i.item_code, i.state, i.paid_at, i.done, i.done_by) for i in kept] == [
+            (2, "W-2", "paid", "2026-10-21 09:30:00", True, "Boss's Samsung"),
+            (1, "W-1", "paid", "2026-10-21 09:00:00", False, None),
+        ]
+        assert repo.latest_fetch_buzz() == 2 and [i.id for i in repo.fetch_items_after(1)] == [2]
+    finally:
+        conn.close()

@@ -134,6 +134,22 @@
     <string name="buzz_channel_items">Items to fetch</string>
     <string name="item_notify_title">Item to fetch</string>
     <string name="item_notify_text">%1$s · %2$s</string>
+    <!-- 0.2.3: an item from Send to count shows at once, counting; then paid; or its count cancelled -->
+    <string name="item_notify_state">%1$s · %2$s · %3$s</string>
+    <string name="item_state_counting">Counting</string>
+    <string name="item_state_paid">Paid</string>
+    <string name="item_state_cancelled">Cancelled · put it back</string>
+    <string name="item_put_back">Put back</string>
+    <string name="item_state">State</string>
+    <string name="item_counting_since">Counting since %1$s</string>
+    <string name="item_counting_count">Counting since %1$s · Count %2$d</string>
+    <string name="item_paid_at">Paid at %1$s</string>
+    <string name="item_paid_after_count">Paid at %1$s (sent to count at %2$s)</string>
+    <string name="item_cancelled_at">The count was cancelled at %1$s: put the item back.</string>
+    <string name="item_to_pay">To pay</string>
+    <string name="item_not_paid">%1$s Ks: not paid (the count was cancelled)</string>
+    <string name="item_put_back_by">Put back on %1$s · %2$s</string>
+    <string name="item_not_put_back">Not put back yet</string>
 
     <!-- 0.2.0: Look up a loan -->
     <string name="lookup_title">Look up a loan</string>

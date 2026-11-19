@@ -94,6 +94,24 @@ class ProtocolTest {
     }
 
     @Test
+    fun anItemsStateIsRead() { // 0.2.3: counting (sent to count), paid, cancelled (put it back)
+        val list = FetchList.parse(JSONObject("""{"today": "Thu 19 Nov 2026", "latest": 5, "items": [
+            {"id": 5, "code": "W-11", "type": "Normal", "type_key": "normal", "state": "counting", "time": "10:42 AM"},
+            {"id": 4, "code": "W-9", "type": "Normal", "type_key": "normal", "state": "cancelled", "time": "10:47 AM"}]}"""))
+        assertEquals(listOf("counting", "cancelled"), list.lines.map { it.state })
+        assertEquals(listOf(false, true), list.lines.map { it.cancelled })
+        assertEquals("", FetchLine.of(JSONObject("""{"id": 1, "code": "W-2"}""")).state) // an older PC app: none
+        val item = FetchDetail.parse(JSONObject("""{"id": 5, "code": "W-11", "type": "Normal", "paid": "1,545,000",
+            "loan": "1,500,000", "interest": "45,000", "came_out": "19 Nov 2026 · 10:42 AM", "done": false, "state": "paid",
+            "count": 3, "paid_at": "19 Nov 2026 · 10:45 AM", "cancelled_at": ""}"""))
+        assertEquals(listOf("paid", 3, "19 Nov 2026 · 10:45 AM", ""), listOf(item.state, item.count, item.paidAt, item.cancelledAt))
+        assertEquals(false, item.cancelled)
+        val told = NewItems.parse(JSONObject("""{"items": {"latest": 6, "new": [{"id": 4, "code": "W-9", "type": "Normal",
+            "state": "cancelled"}]}}"""))
+        assertEquals(FetchLine(4, "W-9", "Normal", state = "cancelled"), told?.new?.single())
+    }
+
+    @Test
     fun theBuzzIsToldOfNewItemsOnlyByANewerPcApp() {
         val told = NewItems.parse(JSONObject("""{"requests": [], "items": {"latest": 4, "new": [{"id": 4, "code": "W-22", "type": "Package"}]}}"""))
         assertEquals(NewItems(4, listOf(FetchLine(4, "W-22", "Package"))), told)

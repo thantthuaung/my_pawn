@@ -97,13 +97,23 @@ data class PastOk(val at: String, val status: String, val action: String, val ph
 
 /**
  * One line of Items to fetch (0.2.0): only the item number and its type, never a name or
- * amount; and (0.2.1) its type's key, for the tag's colour, and when it came out.
+ * amount; and (0.2.1) its type's key, for the tag's colour, and when it came out; and (0.2.3)
+ * its state: counting (sent to count), paid, or cancelled (put it back); none from an older PC
+ * app (paid). `time`: when it got to that state.
  */
 data class FetchLine(val id: Int, val code: String, val type: String, val done: Boolean = false,
-                     val earlier: Boolean = false, val day: String = "", val typeKey: String = "", val time: String = "") {
+                     val earlier: Boolean = false, val day: String = "", val typeKey: String = "", val time: String = "",
+                     val state: String = "") {
+    val cancelled: Boolean get() = state == CANCELLED
+
     companion object {
+        const val COUNTING = "counting"
+        const val PAID = "paid"
+        const val CANCELLED = "cancelled"
+
         fun of(r: JSONObject) = FetchLine(r.getInt("id"), r.getString("code"), r.optString("type"),
-            r.optBoolean("done"), r.optBoolean("earlier"), r.optString("day"), r.optString("type_key"), r.optString("time"))
+            r.optBoolean("done"), r.optBoolean("earlier"), r.optString("day"), r.optString("type_key"), r.optString("time"),
+            r.optString("state"))
     }
 }
 
@@ -118,15 +128,22 @@ data class FetchList(val today: String, val latest: Int, val lines: List<FetchLi
     }
 }
 
-/** Everything about one item to fetch, as the PC words it. */
+/**
+ * Everything about one item to fetch, as the PC words it; 0.2.3: its state, and when (`cameOut`:
+ * when it showed, sent to count for one that was; `count`: its count's number, or 0).
+ */
 data class FetchDetail(val id: Int, val code: String, val type: String, val description: String, val name: String,
                        val address: String, val paid: String, val loan: String, val interest: String,
-                       val cameOut: String, val done: Boolean, val doneBy: String, val doneAt: String, val typeKey: String = "") {
+                       val cameOut: String, val done: Boolean, val doneBy: String, val doneAt: String, val typeKey: String = "",
+                       val state: String = "", val count: Int = 0, val paidAt: String = "", val cancelledAt: String = "") {
+    val cancelled: Boolean get() = state == FetchLine.CANCELLED
+
     companion object {
         fun parse(r: JSONObject) = FetchDetail(r.getInt("id"), r.getString("code"), r.optString("type"),
             r.optString("description"), r.optString("name"), r.optString("address"), r.optString("paid"),
             r.optString("loan"), r.optString("interest"), r.optString("came_out"), r.optBoolean("done"),
-            r.optString("done_by"), r.optString("done_at"), r.optString("type_key"))
+            r.optString("done_by"), r.optString("done_at"), r.optString("type_key"), r.optString("state"), r.optInt("count"),
+            r.optString("paid_at"), r.optString("cancelled_at"))
     }
 }
 

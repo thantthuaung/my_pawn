@@ -42,7 +42,7 @@ PHONE_KEYS = (PHONE_SETTINGS, PHONES, *PHONE_PEMS.values())
 PHONE_LOG = "phone"  # the change log's name for phone sign-in rows (old_value: what happened; new_value: JSON)
 # The boss's OKs: how each request ended (Admin → Change log → Boss's OKs only; the app's recent OKs).
 PHONE_OKS = ("approved", "refused", "expired", "cancelled", "check_failed")
-FETCH_LOG = "fetch"  # the change log's name for Boss OK's Items to fetch: done or not_done (spec 6.12)
+FETCH_LOG = "fetch"  # the change log's name for Boss OK's Items to fetch: done, put_back or not_done (spec 6.12)
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP, *PHONE_KEYS,
 }
@@ -479,10 +479,15 @@ class ActionResult:
     closed_jobs: tuple[WriteJob, ...] = ()  # redeem: jobs closed while with the boss
 
 
+FETCH_COUNTING, FETCH_PAID, FETCH_CANCELLED = "counting", "paid", "cancelled"  # an item to fetch's state (0.2.3)
+
+
 @dataclass(frozen=True)
 class FetchItem:
     """A redeemed item for the boss to fetch (Boss OK's Items to fetch, spec 6.12): the
-    redeem's own snapshot of the item and customer, and whether a phone marked it done."""
+    redeem's own snapshot of the item and customer, and whether a phone marked it done.
+    0.2.3: a Redeem sent to count is one at once, "counting" (its count job's figures, no
+    payment yet), then "paid" when counted, or "cancelled": put it back."""
 
     id: int
     loan_id: int
@@ -491,13 +496,17 @@ class FetchItem:
     description: str
     customer_name: str
     address: str
-    total_paid: int
+    total_paid: int  # counting or cancelled: what was to be paid
     principal_paid: int
     interest: int
     business_date: date
-    came_out_at: str
+    came_out_at: str  # when it showed: Collect, or Send to count
     done_at: str | None
     done_by: str | None
+    state: str = FETCH_PAID
+    paid_at: str | None = None
+    cancelled_at: str | None = None
+    count_number: int | None = None  # "Count 3", when it was sent to count
 
     @property
     def done(self) -> bool:
@@ -1080,20 +1089,38 @@ class Repo:
 
     # ------------------------------------------------------------ Boss OK's Items to fetch (spec 6.12)
 
+    # The redeem's own snapshot once paid; while counting (or cancelled), the count job's and the loan's
     _FETCH_SELECT = (
-        "SELECT f.id, f.business_date, f.came_out_at, f.done_at, f.done_by, t.loan_id, t.snap_item_code,"
-        " t.snap_item_type, t.snap_customer_name, t.snap_address, t.total_paid, t.principal_paid,"
-        " t.interest_collected, l.description"
-        " FROM fetch_items f JOIN transactions t ON t.id = f.transaction_id JOIN loans l ON l.id = t.loan_id"
+        "SELECT f.id, f.business_date, f.came_out_at, f.done_at, f.done_by, f.state, f.paid_at, f.cancelled_at,"
+        " COALESCE(t.loan_id, c.loan_id) AS loan_id, COALESCE(t.snap_item_code, c.item_code) AS snap_item_code,"
+        " COALESCE(t.snap_item_type, c.item_type) AS snap_item_type,"
+        " COALESCE(t.snap_customer_name, c.customer_name) AS snap_customer_name,"
+        " COALESCE(t.snap_address, l.address) AS snap_address, COALESCE(t.total_paid, c.total) AS total_paid,"
+        " COALESCE(t.principal_paid, l.current_amount) AS principal_paid, t.interest_collected, c.job_number,"
+        " l.description"
+        " FROM fetch_items f LEFT JOIN transactions t ON t.id = f.transaction_id"
+        " LEFT JOIN count_jobs c ON c.id = f.count_job_id JOIN loans l ON l.id = COALESCE(t.loan_id, c.loan_id)"
     )
 
     @staticmethod
     def _fetch_item(row: sqlite3.Row) -> FetchItem:
+        total, principal = row["total_paid"] or 0, row["principal_paid"] or 0
+        interest = row["interest_collected"] if row["interest_collected"] is not None else max(0, total - principal)
         return FetchItem(
             row["id"], row["loan_id"], row["snap_item_code"], ItemType(row["snap_item_type"]), row["description"],
-            row["snap_customer_name"], row["snap_address"], row["total_paid"] or 0, row["principal_paid"] or 0,
-            row["interest_collected"] or 0, date.fromisoformat(row["business_date"]), row["came_out_at"],
-            row["done_at"], row["done_by"],
+            row["snap_customer_name"], row["snap_address"], total, principal, interest,
+            date.fromisoformat(row["business_date"]), row["came_out_at"], row["done_at"], row["done_by"],
+            row["state"], row["paid_at"], row["cancelled_at"], row["job_number"],
+        )
+
+    def _add_fetch_item(self, day: date, *, transaction_id: int | None = None, count_job_id: int | None = None) -> None:
+        """Inside a transaction: a new line, buzzed next; paid (a redeem) or counting (a count job)."""
+        now = self._stamp()
+        state = FETCH_COUNTING if transaction_id is None else FETCH_PAID
+        self.conn.execute(
+            "INSERT INTO fetch_items (transaction_id, count_job_id, business_date, came_out_at, state, paid_at, buzz)"
+            " VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(buzz), 0) + 1 FROM fetch_items))",
+            (transaction_id, count_job_id, day.isoformat(), now, state, now if state == FETCH_PAID else None),
         )
 
     def fetch_items(self, today: date) -> list[FetchItem]:
@@ -1112,17 +1139,19 @@ class Repo:
             raise NotFound(f"item to fetch {item_id} not found")
         return self._fetch_item(row)
 
-    def fetch_items_after(self, item_id: int) -> list[FetchItem]:
-        """Items added since `item_id` (the buzz), oldest first."""
-        rows = self.conn.execute(f"{self._FETCH_SELECT} WHERE f.id > ? ORDER BY f.id", (item_id,))
+    def fetch_items_after(self, buzz: int) -> list[FetchItem]:
+        """What the phones buzz for since `buzz` (latest_fetch_buzz): each new item, and each
+        count cancelled, oldest first; not an item turning paid."""
+        rows = self.conn.execute(f"{self._FETCH_SELECT} WHERE f.buzz > ? ORDER BY f.buzz", (buzz,))
         return [self._fetch_item(row) for row in rows]
 
-    def latest_fetch_id(self) -> int:
-        return self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM fetch_items").fetchone()[0]
+    def latest_fetch_buzz(self) -> int:
+        """The newest buzz's number: a new item, or a count cancelled, gets the next one."""
+        return self.conn.execute("SELECT COALESCE(MAX(buzz), 0) FROM fetch_items").fetchone()[0]
 
     def set_fetch_done(self, item_id: int, done: bool, phone: str) -> bool:
-        """A phone marks an item fetched (or not, after a mistake), in the change log.
-        False if it already was."""
+        """A phone marks an item fetched (or put back, its count cancelled; or not, after a
+        mistake), in the change log. In any state. False if it already was."""
         with transaction(self.conn):
             item = self.fetch_item(item_id)
             if item.done == bool(done):
@@ -1132,8 +1161,8 @@ class Repo:
                 (self._stamp() if done else None, phone if done else None, item_id),
             )
             details = {"code": item.item_code, "type": item.item_type.value, "phone": phone}
-            self._audit(item.loan_id, FETCH_LOG, "done" if done else "not_done",
-                        json.dumps(details, ensure_ascii=False), None)
+            event = ("put_back" if item.state == FETCH_CANCELLED else "done") if done else "not_done"
+            self._audit(item.loan_id, FETCH_LOG, event, json.dumps(details, ensure_ascii=False), None)
         return True
 
     def loan_by_item_code(self, code: str) -> Loan | None:
@@ -1675,9 +1704,11 @@ class Repo:
         return ok
 
     def _redeem(
-        self, loan: Loan, today: date, expected_total: int, past_year_ok: int | None = None
+        self, loan: Loan, today: date, expected_total: int, past_year_ok: int | None = None,
+        count_job: int | None = None,
     ) -> tuple[int, list[int]]:
-        """Inside a transaction: (the redeem's id, the write jobs it closed)."""
+        """Inside a transaction: (the redeem's id, the write jobs it closed). `count_job`: the
+        count it was sent to; its item to fetch turns paid, in the same place in the list."""
         quote = self.quote_redeem(loan, today)
         _check_total(quote.total, expected_total)
         tx_id = self._insert_transaction(
@@ -1692,11 +1723,13 @@ class Repo:
             past_year_ok=past_year_ok,
         )
         self._write_loan(loan.id, _convert({"status": Status.DONE, "done_date": today}))
-        if _has_phones(self.get_setting(PHONES)):  # Boss OK's Items to fetch: only while a phone is added
-            self.conn.execute(
-                "INSERT INTO fetch_items (transaction_id, business_date, came_out_at) VALUES (?, ?, ?)",
-                (tx_id, today.isoformat(), self._stamp()),
-            )
+        # Boss OK's Items to fetch: the line from Send to count turns paid; else a new one, only while a phone is added
+        paid = count_job is not None and self.conn.execute(
+            "UPDATE fetch_items SET transaction_id = ?, state = ?, paid_at = ? WHERE count_job_id = ?",
+            (tx_id, FETCH_PAID, self._stamp(), count_job),
+        ).rowcount > 0
+        if not paid and _has_phones(self.get_setting(PHONES)):
+            self._add_fetch_item(today, transaction_id=tx_id)
         closed_ids = [job.id for job in self.open_jobs_for_loan(loan.id)]
         self.conn.execute(
             "UPDATE write_jobs SET given_back_at = ?, close_reason = ?"
@@ -1941,6 +1974,9 @@ class Repo:
                     ok,
                 ),
             ).lastrowid
+            # Boss OK 0.2.3: a Redeem's item to fetch shows at once, "counting"
+            if action is TxType.REDEEM and _has_phones(self.get_setting(PHONES)):
+                self._add_fetch_item(today, count_job_id=job_id)
         return self.get_count_job(job_id)
 
     def get_count_job(self, job_id: int) -> CountJob:
@@ -1981,7 +2017,7 @@ class Repo:
             # The 1-year date was checked when it was sent: the job keeps the boss's OK.
             ok = job.past_year_ok
             if job.type is TxType.REDEEM:
-                tx_id, closed_ids = self._redeem(loan, job.job_date, job.total, ok)
+                tx_id, closed_ids = self._redeem(loan, job.job_date, job.total, ok, count_job=job.id)
             elif job.type is TxType.RENEW:
                 tx_id, write_job_id = self._renew(loan, job.job_date, job.months_paid, job.total, ok)
             else:
@@ -2002,6 +2038,13 @@ class Repo:
             self._waiting_count_job(job_id)
             self.conn.execute(
                 "UPDATE count_jobs SET status = 'cancelled', closed_at = ? WHERE id = ?", (self._stamp(), job_id)
+            )
+            # Boss OK 0.2.3: its item to fetch turns red, "put it back", buzzed again; not done
+            # any more, even if it was fetched: Put back is what is left to do
+            self.conn.execute(
+                "UPDATE fetch_items SET state = ?, cancelled_at = ?, done_at = NULL, done_by = NULL,"
+                " buzz = (SELECT MAX(buzz) + 1 FROM fetch_items) WHERE count_job_id = ?",
+                (FETCH_CANCELLED, self._stamp(), job_id),
             )
         return self.get_count_job(job_id)
 
