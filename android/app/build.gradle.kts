@@ -62,6 +62,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.6.2")
     implementation("androidx.camera:camera-view:1.6.2")
     implementation("com.google.zxing:core:3.5.4") // QR codes, on the phone (no internet)
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0") // pull to refresh (0.2.3)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814") // Android's own JSON, for the tests on the Mac
 }

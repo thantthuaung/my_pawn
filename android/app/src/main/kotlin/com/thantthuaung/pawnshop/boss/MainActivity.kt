@@ -44,6 +44,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.time.LocalDate
@@ -249,8 +250,11 @@ class MainActivity : ComponentActivity() {
 
     private enum class Motion { NONE, FROM_LEFT, FROM_RIGHT, IN_FROM_RIGHT, OUT_TO_RIGHT }
 
-    /** A page of the set-up phone, before it is shown. */
-    private class TabPage(val tab: Screen, val title: String, val body: LinearLayout)
+    /** A page of the set-up phone, before it is shown: its content, what scrolls, and (0.2.3) its pull to refresh. */
+    private class TabPage(val tab: Screen, val title: String, val body: LinearLayout, val scroll: ScrollView,
+                          val refresher: SwipeRefreshLayout?)
+
+    private var refresher: SwipeRefreshLayout? = null // the page's pull to refresh, if it has one
 
     private fun tabOf(of: Screen): Int = when (of) {
         Screen.ITEMS, Screen.ITEM -> 0
@@ -289,15 +293,49 @@ class MainActivity : ComponentActivity() {
      * the red bar while the PC asks for an OK (not on Approve itself), an amber bar while the
      * laptop can't be reached, and above the floating bottom bar with `tab` chosen.
      */
-    private fun tabPage(tab: Screen, title: String, parts: List<View>): View {
+    private fun tabPage(tab: Screen, title: String, parts: List<View>, refresh: (() -> Unit)? = null): View {
         val content = ui.column().apply { tag = TAB_BODY }
         fill(content, parts)
-        return ScrollView(this).apply {
+        val scroller = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(ui.color(R.color.page)) // opaque: a page sliding over another hides it
             addView(content)
-            tag = TabPage(tab, title, content)
         }
+        if (refresh == null) return scroller.apply { tag = TabPage(tab, title, content, this, null) }
+        // 0.2.3: pull down to refresh, with a navy spinner
+        return SwipeRefreshLayout(this).apply {
+            setColorSchemeColors(ui.color(R.color.navy))
+            setProgressBackgroundColorSchemeColor(ui.color(R.color.card))
+            setBackgroundColor(ui.color(R.color.page))
+            addView(scroller, MATCH_PARENT, MATCH_PARENT)
+            setOnRefreshListener { refresh() }
+            tag = TabPage(tab, title, content, scroller, this)
+        }
+    }
+
+    /**
+     * Pull to refresh (0.2.3): the lists already update by themselves; this asks the laptop now,
+     * and if it was lost, looks for it on the Wi-Fi at once. The spinner shows until it answers.
+     */
+    private fun pulled(what: Screen) {
+        lastFind = 0L
+        lastFetch = 0L
+        lastList = 0L
+        when (what) {
+            Screen.ITEMS -> {
+                fetch()
+                fetchList()
+            }
+            Screen.APPROVE -> fetch()
+            Screen.LOOKUP -> if (!byCode && found != null) searchLine(jump = false) else refreshed()
+            Screen.LOAN -> fetchLoan()
+            Screen.HISTORY -> loadHistory()
+            else -> refreshed()
+        }
+    }
+
+    private fun refreshed() {
+        refresher?.isRefreshing = false
     }
 
     /** The frame, made once: the header's place, the red and amber bars, the pages, and the floating bottom bar. */
@@ -380,7 +418,7 @@ class MainActivity : ComponentActivity() {
         val motion = pendingMotion
         pendingMotion = Motion.NONE
         val page = view.tag as? TabPage
-        if (page != null && view is ScrollView) return showInFrame(next, view, page, motion)
+        if (page != null) return showInFrame(next, view, page, motion)
         screen = next
         countdown = null
         shell = null
@@ -403,23 +441,24 @@ class MainActivity : ComponentActivity() {
      * it out again. Each page comes back at the place it was scrolled to. With Android's
      * "Remove animations" on, nothing moves.
      */
-    private fun showInFrame(next: Screen, view: ScrollView, page: TabPage, motion: Motion) {
+    private fun showInFrame(next: Screen, view: View, page: TabPage, motion: Motion) {
         val frame = shell ?: makeShell()
         if (frame.parent !== root) {
             root.removeAllViews()
             root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             root.requestApplyInsets()
         }
-        (currentPage as? ScrollView)?.let { leaving -> if (screen in tabScreens) places[screen] = leaving.scrollY }
+        (currentPage?.tag as? TabPage)?.let { leaving -> if (screen in tabScreens) places[screen] = leaving.scroll.scrollY }
         screen = next
         countdown = null
-        scroll = view
+        scroll = page.scroll
+        refresher = page.refresher
         pageBody = page.body
         pageTitle = page.title
         screenOfFrame = page.tab
         page.body.setPadding(page.body.paddingLeft, page.body.paddingTop, page.body.paddingRight, barSpace)
         swapPage(view, motion)
-        keepPlace(view, places[next] ?: 0)
+        keepPlace(page.scroll, places[next] ?: 0)
         tabBar?.select(tabOf(page.tab))
         updateChrome()
     }
@@ -617,7 +656,7 @@ class MainActivity : ComponentActivity() {
             fill(body, parts)
             updateChrome()
         } else {
-            show(Screen.ITEMS, tabPage(Screen.ITEMS, getString(R.string.items_title), parts))
+            show(Screen.ITEMS, tabPage(Screen.ITEMS, getString(R.string.items_title), parts) { pulled(Screen.ITEMS) })
         }
         Buzz.clearItems(this)
         startPolling()
@@ -807,6 +846,7 @@ class MainActivity : ComponentActivity() {
             val outcome = runCatching { FetchList.parse(laptop.reach("GET", "/app/items")) }
             main.post {
                 listFetching = false
+                if (screen == Screen.ITEMS) refreshed()
                 val before = Triple(list, listProblem, listOld)
                 outcome.onSuccess {
                     list = it
@@ -866,7 +906,7 @@ class MainActivity : ComponentActivity() {
             fill(body, parts)
             updateChrome()
         } else {
-            show(Screen.APPROVE, tabPage(Screen.APPROVE, getString(R.string.tab_approve), parts))
+            show(Screen.APPROVE, tabPage(Screen.APPROVE, getString(R.string.tab_approve), parts) { pulled(Screen.APPROVE) })
         }
         arriving?.let { ui.arrive(it, ui.dp(if (ticked != null) 16 else 64)) }
         countdown = left
@@ -917,8 +957,9 @@ class MainActivity : ComponentActivity() {
             fill(body, parts)
             updateChrome()
         } else {
-            show(Screen.LOOKUP, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts))
+            show(Screen.LOOKUP, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts) { pulled(Screen.LOOKUP) })
         }
+        refresher?.isEnabled = !byCode && found != null // only the results refresh
         focus?.requestFocus()
         // A new answer: the page scrolls up to it, under the form
         val top = results
@@ -1063,7 +1104,7 @@ class MainActivity : ComponentActivity() {
         return listOf(ui.text(result.matches, 16f, R.color.secondary, bold = true), cards)
     }
 
-    private fun searchLine() {
+    private fun searchLine(jump: Boolean = true) {
         val day = lookupDay
         if (day == null) {
             lookupProblem = getString(R.string.lookup_pick_first)
@@ -1075,7 +1116,8 @@ class MainActivity : ComponentActivity() {
         io.execute {
             val outcome = runCatching { Found.parse(laptop.reach("GET", path)) }
             main.post {
-                outcome.onSuccess { found = it; lookupProblem = null; jumpToResults = true }.onFailure { error ->
+                if (screen == Screen.LOOKUP) refreshed()
+                outcome.onSuccess { found = it; lookupProblem = null; jumpToResults = jump }.onFailure { error ->
                     if (error is LaptopError && error.notAPhone) return@post removed()
                     found = null
                     lookupProblem = if (error is LaptopError && error.message == "Not here") getString(R.string.lookup_old_pc_line)
@@ -1127,6 +1169,7 @@ class MainActivity : ComponentActivity() {
             val outcome = runCatching { Lookup.parse(laptop.reach("GET", "/app/loans/$id")) }
             main.post {
                 if (screen != Screen.LOAN || loanId != id) return@post
+                refreshed()
                 outcome.onSuccess { shownLoan = it; loanProblem = null }.onFailure { error ->
                     if (error is LaptopError && error.notAPhone) return@post removed()
                     loanProblem = error.message ?: getString(R.string.error_unreachable)
@@ -1150,7 +1193,7 @@ class MainActivity : ComponentActivity() {
             fill(body, parts)
             updateChrome()
         } else {
-            show(Screen.LOAN, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts))
+            show(Screen.LOAN, tabPage(Screen.LOOKUP, getString(R.string.lookup_title), parts) { pulled(Screen.LOAN) })
         }
     }
 
@@ -1307,6 +1350,7 @@ class MainActivity : ComponentActivity() {
 
     private fun onFetched(outcome: Result<List<Waiting>>) {
         if (screen !in tabScreens) return
+        if (screen == Screen.APPROVE) refreshed()
         val before = Triple(waiting?.id, status, result)
         outcome.onSuccess { found ->
             status = getString(R.string.status_connected, saved.computer) to true
@@ -1419,15 +1463,25 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ the boss's recent OKs
 
+    private var historyList: LinearLayout? = null
+
     private fun showHistory() {
         val list = ui.column()
         list.add(ui.text(getString(R.string.loading), 17f, R.color.secondary))
+        historyList = list
         show(Screen.HISTORY, tabPage(Screen.MORE, getString(R.string.recent_title),
-            listOf(small(getString(R.string.recent_subtitle)), list, back { showMore() })))
+            listOf(small(getString(R.string.recent_subtitle)), list, back { showMore() })) { pulled(Screen.HISTORY) })
+        loadHistory()
+    }
+
+    /** The recent OKs from the laptop, into the page (again, when it is pulled down). */
+    private fun loadHistory() {
+        val list = historyList ?: return refreshed()
         io.execute {
             val outcome = runCatching { PastOk.list(laptop.reach("GET", "/app/history")) }
             main.post {
-                if (screen != Screen.HISTORY) return@post
+                if (screen != Screen.HISTORY || historyList !== list) return@post
+                refreshed()
                 list.removeAllViews()
                 outcome.onSuccess { oks ->
                     if (oks.isEmpty()) list.add(ui.card(ui.text(getString(R.string.recent_none), 18f)))

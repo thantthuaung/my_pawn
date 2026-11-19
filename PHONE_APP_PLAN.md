@@ -27,7 +27,9 @@
   `demo-2026-11-20-v2`):** Look up finds a loan as the Counter does, by the receipt's first
   line (a calendar and the amount), with item number behind a small switch (API 3 below);
   a tidier loan card, with its status as a coloured tag; Items to fetch shows an item the
-  moment it is sent to count (Counting, then Paid in the same place, or Cancelled: put it back).
+  moment it is sent to count (Counting, then Paid in the same place, or Cancelled: put it back);
+  pull to refresh (AndroidX SwipeRefreshLayout 1.2.0) on Items, Approve, the Look up results and
+  Recent OKs.
 - **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
   the zip made when Thant goes to the shop.
 
