@@ -42,7 +42,9 @@
   phone's copy in Admin. Stage 2 is done: the PC's rules, words and answers in Boss OK (Calc,
   Words, Answers), checked against the PC's on the same files (`tests/shared/`). Stage 3 is done:
   the encrypted copy on the phone (SQLCipher 4.20.0), kept up to date in the background, with its
-  checks, saved copies, newer-records notes and deletion (spec 6.12). Next: stage 4
+  checks, saved copies, newer-records notes and deletion (spec 6.12). Stage 4 is done: the pages from
+  the copy while the laptop isn't connected, how fresh it is on every page, the opening time, the
+  rules' version (spec 6.12); on Thant's Samsung as the test version 0.3.0-beta. Next: stage 5
   (the phone's pages from the copy), 5 (restore a PC from a phone), 6 (payments taken on paper),
   7 (the home and shop tests, the battery over a full day).
 - **A PC restored from an older USB backup must never wipe newer records from the phones**
@@ -65,6 +67,11 @@
     has newer records (2:14 PM today). Restore from the phone instead?" (Restore from the phone /
     Restore the file anyway / Go back).
   - Tests for all three.
+- **A phone removed while it is away, when it was the only phone** (Thant, 21 Nov 2026: left as it
+  is): removing the last phone stops the PC's phone link, so that phone only hears it was removed
+  once the link runs again (another phone added) or deletes its copy itself after 90 days. The
+  boss has two phones; a lost phone is erased with Samsung Find (Find My Mobile), which also
+  erases Boss OK and its copy.
 - **Next:** the shop test (`WINDOWS_CHECKLIST.md`, part 6), with the zip made when Thant goes
   to the shop. The demo of 20 Nov was cancelled; the AI assistant (planned 19 Nov) is on hold.
 
@@ -346,6 +353,10 @@ is read-only: none of these change the records.
   &newest=<its newest time>`; if it is newer than these records (a restore from an older backup),
   History has it and the header's `note` says it for the phone. `POST /app/copy/deleted {on,
   reason}`: the phone deleted its copy by itself (90 days without reaching the laptop): History.
+- Stage 4: the full copy's header and the wait's `copy` add `rules` (the version of the rules and words
+  Boss OK works out offline: `live_copy.RULES`, Boss OK's `Calc.RULES_VERSION`, bumped together); the
+  wait's `copy` adds `now` (the PC's clock, which the phone checks its own date against). The setting
+  `opening_time` ("HH:MM", Admin, 9:00 AM until set) is copied like any other.
 
 ## The signing key
 

@@ -566,9 +566,10 @@ class Signin:
         phone checks its copy in full)."""
         self.phone_for(token)
         current, latest = self.storage.copy_latest()
-        from pawnshop.live_copy import pc_build
+        from pawnshop.live_copy import RULES, pc_build
 
-        return {"generation": current, "latest": latest, "pc": pc_build()}
+        return {"generation": current, "latest": latest, "pc": pc_build(), "rules": RULES,
+                "now": self.now().isoformat(sep=" ", timespec="seconds")}  # the PC's clock: the phone checks its date
 
     def copy_changes(self, token: str | None, after: int, generation: str, limit: int | None = None) -> dict:
         """The changes after the phone's number (read-only for the phone; never a secret)."""

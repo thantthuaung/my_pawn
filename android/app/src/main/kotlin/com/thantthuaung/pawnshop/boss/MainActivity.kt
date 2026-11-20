@@ -34,6 +34,7 @@ import android.view.WindowInsetsController
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -48,6 +49,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -97,6 +99,14 @@ class MainActivity : ComponentActivity() {
     private var lastList = 0L
     private var item: FetchDetail? = null
     private var itemId = 0
+
+    // 0.3.0: the copy of the records: the pages answer from it while the laptop isn't connected.
+    private val offline: Offline? by lazy { runCatching { Offline(Copies.get(this)) }.getOrNull() }
+    private var listFromCopy = false
+    private var itemFromCopy = false
+    private var lookupFromCopy = false // Look up's answer (a loan, the loans of a first line) came from the copy
+    private var todayFromCopy = false
+    private var totalsBlocked: Offline.Blocked? = null // why the phone's own totals are left out, if they are
 
     // What the Today page shows (0.2.4), kept between polls.
     private var todayData: Today? = null
@@ -185,8 +195,22 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("scanned")?.let { text -> main.post { onScanned(text) } }
     }
 
+    /**
+     * Only in a test build (0.3.0): `--es caught_up_at "2026-11-21 08:00:00"` (an older copy), `--es contact_at …`
+     * (the 90 days' warning), `--es copy_note …` (the PC's note): states that otherwise take hours.
+     */
+    private fun testCopy(intent: Intent?) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 || intent == null) return
+        intent.getStringExtra("caught_up_at")?.let { saved.caughtUpAt = it }
+        intent.getStringExtra("contact_at")?.let { saved.contactAt = it }
+        intent.getStringExtra("copy_note")?.let { note ->
+            runCatching { Copies.get(this).read { it.exec("UPDATE _copy SET value = ? WHERE key = 'note'", note) } }
+        }
+    }
+
     /** Only in a test build: `--ez solid_bar true` shows the older phones' bottom bar (no glass) on this one. */
     private fun testLook(intent: Intent?) {
+        testCopy(intent)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 || intent?.hasExtra("solid_bar") != true) return
         TabBar.solid = intent.getBooleanExtra("solid_bar", false)
         shell = null // made again, with the other bar
@@ -406,10 +430,17 @@ class MainActivity : ComponentActivity() {
     /** The header, the red and amber bars and Approve's badge, as things are now, without drawing the page again. */
     private fun updateChrome() {
         if (status.first.isEmpty()) status = getString(R.string.status_looking) to null
+        val fresh = freshness() // 0.3.0: how fresh the copy is, on every page
+        val (dotGreen, dotWords) = when (fresh?.kind) {
+            Offline.Kind.UP_TO_DATE -> true to getString(R.string.status_dot_up_to_date)
+            Offline.Kind.UPDATING -> false to getString(R.string.status_dot_updating)
+            Offline.Kind.NOT_CONNECTED, Offline.Kind.NO_COPY -> false to getString(R.string.status_dot_not_connected)
+            else -> (status.second == true) to
+                getString(if (status.second == true) R.string.status_dot_connected else R.string.status_dot_looking)
+        }
         headerSlot?.let { slot ->
             slot.removeAllViews()
-            val header = ui.header(pageTitle, today(), status.second == true,
-                getString(if (status.second == true) R.string.status_dot_connected else R.string.status_dot_looking))
+            val header = ui.header(pageTitle, today(), dotGreen, dotWords)
             header.tag = HEADER
             padHeader(header)
             slot.addView(header)
@@ -417,7 +448,14 @@ class MainActivity : ComponentActivity() {
         askBar?.visibility = if (waiting != null && screenOfFrame != Screen.APPROVE) View.VISIBLE else View.GONE
         badge?.visibility = if (waiting != null) View.VISIBLE else View.GONE
         amberBar?.let { bar ->
-            bar.text = status.first
+            val warning = deletesOn()?.let { getString(R.string.copy_deletes, Calc.formatDate(it)) }
+            if (fresh?.kind == Offline.Kind.NOT_CONNECTED) {
+                bar.text = listOfNotNull(getString(R.string.copy_not_connected, copyTime(fresh.copyFrom)), warning).joinToString("\n")
+                ui.barLook(bar, amber = fresh.amber || warning != null)
+            } else {
+                bar.text = status.first
+                ui.barLook(bar, amber = true)
+            }
             bar.visibility = if (status.second == false) View.VISIBLE else View.GONE
         }
     }
@@ -537,6 +575,68 @@ class MainActivity : ComponentActivity() {
     private fun back(to: () -> Unit) = ui.button(getString(R.string.back), Ui.Kind.QUIET) { outward(to) }
 
     private fun small(words: String) = ui.text(words, 15f, R.color.secondary)
+
+    // ------------------------------------------------------------ the copy (0.3.0)
+
+    /**
+     * Asks the laptop; if it can't be reached, the copy answers (and says so). While the laptop is
+     * known to be away, the copy answers at once (the poll keeps looking for the laptop).
+     */
+    private fun <T> askOrCopy(fromLaptop: () -> T, fromCopy: () -> T?): Pair<T, Boolean> {
+        if (status.second == false) fromCopy()?.let { return it to true }
+        return try {
+            fromLaptop() to false
+        } catch (error: LaptopError) {
+            if (!error.unreachable) throw error
+            fromCopy()?.let { it to true } ?: throw error
+        }
+    }
+
+    private fun blocked(): Offline.Blocked? = offline?.totalsBlocked(saved.pcRules, saved.pcClock)
+
+    private fun shortDay(day: LocalDate) = "${day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK))}"
+
+    /** When the copy last had the PC's newest: 2:14 PM today, else 20 Nov · 2:14 PM. */
+    private fun copyTime(at: LocalDateTime?): String = when {
+        at == null -> "–"
+        at.toLocalDate() == LocalDate.now() -> Words.clockTime(at)
+        else -> "${at.format(DateTimeFormatter.ofPattern("d MMM", Locale.UK))} · ${Words.clockTime(at)}"
+    }
+
+    private fun freshness(): Offline.Freshness? {
+        val copy = offline ?: return null
+        if (saved.pcLatest < 0 && runCatching { Copies.get(this).has() }.getOrDefault(false).not()) return null // an older PC app
+        return runCatching { copy.freshness(status.second, saved.pcLatest, saved.checkOk, saved.caughtUpAt) }.getOrNull()
+    }
+
+    /** "From the copy · 2:14 PM" at the top of a page from the copy; with totals, the day they are for, or why there are none. */
+    private fun copyMark(totals: Boolean): View {
+        val from = copyTime(freshness()?.copyFrom)
+        val lines = mutableListOf(getString(R.string.copy_mark, from))
+        if (totals) {
+            lines += when (totalsBlocked) {
+                null -> getString(R.string.copy_totals_for, shortDay(LocalDate.now()))
+                Offline.Blocked.RULES -> getString(R.string.copy_update_for_totals)
+                Offline.Blocked.DATE -> getString(R.string.copy_date_wrong,
+                    offline?.lastKnownTime(saved.pcClock)?.let { Words.logTime(it.format(CopySync.STAMP)) } ?: "–")
+            }
+        }
+        return ui.text(lines.joinToString("\n"), 15f, if (totals && totalsBlocked != null) R.color.amber_ink else R.color.secondary,
+            bold = true)
+    }
+
+    /** From 7 days before the copy would delete itself (90 days without the laptop): the date, else null. */
+    private fun deletesOn(): LocalDate? {
+        if (saved.contactAt.isEmpty() || runCatching { !Copies.get(this).has() }.getOrDefault(true)) return null
+        val on = LocalDateTime.parse(saved.contactAt, CopySync.STAMP).toLocalDate().plusDays(CopySync.KEEP_DAYS)
+        return if (LocalDate.now() >= on.minusDays(CopySync.WARN_DAYS)) on else null
+    }
+
+    /** A button that needs the laptop, while the page is from the copy: greyed, and it does nothing. */
+    private fun needsLaptop(button: Button) = button.apply {
+        isEnabled = false
+        alpha = 0.45f
+    }
 
     // ------------------------------------------------------------ setting the phone up
 
@@ -682,6 +782,8 @@ class MainActivity : ComponentActivity() {
         cards.clear()
         addedNote = null
         listNote?.let { note -> parts += ui.note(note.first, note.second).also { if (note.second) addedNote = it } }
+        if (listFromCopy) parts += copyMark(totals = false)
+        if (listFromCopy) parts += ui.text(getString(R.string.copy_done_needs), 15f, R.color.secondary)
         if (listOld) parts += ui.note(getString(R.string.items_old_pc), null)
         else if (current == null) parts += ui.text(listProblem ?: getString(R.string.loading), 17f, R.color.secondary)
         if (current != null) {
@@ -711,7 +813,7 @@ class MainActivity : ComponentActivity() {
     private fun itemRow(line: FetchLine, before: Set<Int>?): View {
         val toggle = ui.button(doneWords(line.done, line.cancelled), doneKind(line.done, line.cancelled)) {
             markDone(line.id, !line.done)
-        }
+        }.also { if (listFromCopy) needsLaptop(it) } // 0.3.0: Done needs the laptop
         val joined = { words: String -> words.replace(' ', ' ') } // a line breaks only between the day and the time
         val time = if (line.earlier && line.time.isNotEmpty()) "${joined(line.day)} · ${joined(line.time)}" else joined(line.time)
         val state = Buzz.stateWords(line.state)?.let { getString(it) } ?: "" // 0.2.3: Counting, Paid, Cancelled · put it back
@@ -735,6 +837,7 @@ class MainActivity : ComponentActivity() {
         if (done) Ui.Kind.SECOND else if (cancelled) Ui.Kind.DANGER else Ui.Kind.MAIN
 
     private fun markDone(id: Int, done: Boolean) {
+        if (listFromCopy && screen == Screen.ITEMS || itemFromCopy && screen == Screen.ITEM) return // needs the laptop
         val cancelled = list?.lines?.firstOrNull { it.id == id }?.cancelled ?: (item?.takeIf { it.id == id }?.cancelled == true)
         list = list?.let { current -> current.copy(lines = current.lines.map { if (it.id == id) it.copy(done = done) else it }) }
         val card = cards[id]
@@ -778,10 +881,15 @@ class MainActivity : ComponentActivity() {
     private fun fetchItem() {
         val id = itemId
         items.execute {
-            val outcome = runCatching { FetchDetail.parse(laptop.reach("GET", "/app/items/$id")) }
+            val outcome = runCatching {
+                askOrCopy({ FetchDetail.parse(laptop.reach("GET", "/app/items/$id")) },
+                    { offline?.item(id.toLong())?.let { FetchDetail.parse(it) } })
+            }
             main.post {
                 if (screen != Screen.ITEM || itemId != id) return@post
-                outcome.onSuccess { if (it != item) { item = it; renderItem() } }.onFailure { error ->
+                outcome.onSuccess { (got, copied) ->
+                    if (got != item || copied != itemFromCopy) { item = got; itemFromCopy = copied; renderItem() }
+                }.onFailure { error ->
                     if (error is LaptopError && error.notAPhone) return@post removed()
                 }
             }
@@ -835,10 +943,12 @@ class MainActivity : ComponentActivity() {
                 shown.cancelled -> getString(R.string.item_not_put_back)
                 else -> getString(R.string.item_not_done)
             }, 18f, if (shown.done) R.color.good else R.color.bad, bold = true)
+            if (itemFromCopy) parts += copyMark(totals = false)
             parts += ui.facts(rows)
             parts += ui.button(doneWords(shown.done, shown.cancelled), doneKind(shown.done, shown.cancelled)) {
                 markDone(shown.id, !shown.done)
-            }
+            }.also { if (itemFromCopy) needsLaptop(it) }
+            if (itemFromCopy) parts += ui.text(getString(R.string.copy_done_needs), 15f, R.color.secondary)
         }
         parts += ui.button(getString(R.string.item_back), Ui.Kind.QUIET) { backToList() }
         val body = pageBody
@@ -857,13 +967,16 @@ class MainActivity : ComponentActivity() {
         listFetching = true
         lastList = now
         items.execute {
-            val outcome = runCatching { FetchList.parse(laptop.reach("GET", "/app/items")) }
+            val outcome = runCatching {
+                askOrCopy({ FetchList.parse(laptop.reach("GET", "/app/items")) }, { offline?.items()?.let { FetchList.parse(it) } })
+            }
             main.post {
                 listFetching = false
                 if (screen == Screen.ITEMS) refreshed()
-                val before = Triple(list, listProblem, listOld)
-                outcome.onSuccess {
-                    list = it
+                val before = Triple(list, listProblem, listOld) to listFromCopy
+                outcome.onSuccess { (got, copied) ->
+                    list = got
+                    listFromCopy = copied
                     listProblem = null
                     listOld = false
                 }.onFailure { error ->
@@ -871,7 +984,7 @@ class MainActivity : ComponentActivity() {
                     if (error is LaptopError && error.message == "Not here") listOld = true // an older PC app
                     else listProblem = error.message ?: getString(R.string.error_unreachable)
                 }
-                if (screen == Screen.ITEMS && Triple(list, listProblem, listOld) != before) showItems(keepPlace = true)
+                if (screen == Screen.ITEMS && (Triple(list, listProblem, listOld) to listFromCopy) != before) showItems(keepPlace = true)
             }
         }
     }
@@ -910,6 +1023,9 @@ class MainActivity : ComponentActivity() {
             )
             parts += card
             if (request.id != shownRequest) arriving = card
+        } else if (ticked == null && status.second == false) { // 0.3.0: approving needs the laptop
+            parts += ui.card(ui.text(getString(R.string.copy_approve_needs), 22f, R.color.secondary, bold = true),
+                ui.text(getString(R.string.copy_approve_needs_hint), 17f, R.color.secondary), gap = 8)
         } else if (ticked == null) {
             parts += ui.card(ui.text(getString(R.string.home_nothing), 22f, bold = true),
                 ui.text(getString(R.string.home_nothing_hint), 17f, R.color.secondary), gap = 8)
@@ -964,6 +1080,7 @@ class MainActivity : ComponentActivity() {
             parts += lineForm()
         }
         lookupProblem?.let { parts += ui.note(it, false) }
+        if (lookupFromCopy && (found != null || lookupProblem != null)) parts += copyMark(totals = false)
         var results: View? = null
         if (!byCode) found?.let { result -> foundParts(result).also { results = it.first() }.forEach { parts += it } }
         val body = pageBody
@@ -1127,11 +1244,15 @@ class MainActivity : ComponentActivity() {
         }
         hideKeyboard()
         val path = "/app/find?date=$day" + if (lookupAmount.isNotEmpty()) "&amount=$lookupAmount" else ""
+        val amount = lookupAmount.toLongOrNull()
         io.execute {
-            val outcome = runCatching { Found.parse(laptop.reach("GET", path)) }
+            val outcome = runCatching {
+                askOrCopy({ Found.parse(laptop.reach("GET", path)) }, { offline?.find(day, amount)?.let { Found.parse(it) } })
+            }
             main.post {
                 if (screen == Screen.LOOKUP) refreshed()
-                outcome.onSuccess { found = it; lookupProblem = null; jumpToResults = jump }.onFailure { error ->
+                outcome.onSuccess { (got, copied) -> found = got; lookupFromCopy = copied; lookupProblem = null; jumpToResults = jump }
+                    .onFailure { error ->
                     if (error is LaptopError && error.notAPhone) return@post removed()
                     found = null
                     lookupProblem = if (error is LaptopError && error.message == "Not here") getString(R.string.lookup_old_pc_line)
@@ -1150,10 +1271,20 @@ class MainActivity : ComponentActivity() {
             return showLookup(inPlace = true)
         }
         hideKeyboard()
+        val typed = lookupTyped
         io.execute {
-            val outcome = runCatching { Lookup.parse(laptop.reach("GET", "/app/lookup?code=" + Uri.encode(lookupTyped))) }
+            val outcome = runCatching {
+                val stop = blocked()
+                askOrCopy({ Lookup.parse(laptop.reach("GET", "/app/lookup?code=" + Uri.encode(typed))) to null },
+                    { offline?.lookup(typed, stop)?.let { Lookup.parse(it) to stop } })
+            }
             main.post {
-                outcome.onSuccess { lookup = it; lookupProblem = if (it.found) null else getString(R.string.lookup_none, it.code) }
+                outcome.onSuccess { (got, copied) ->
+                    lookup = got.first
+                    lookupFromCopy = copied
+                    totalsBlocked = got.second
+                    lookupProblem = if (got.first.found) null else getString(R.string.lookup_none, got.first.code)
+                }
                     .onFailure { error ->
                         if (error is LaptopError && error.notAPhone) return@post removed()
                         lookup = null
@@ -1180,11 +1311,17 @@ class MainActivity : ComponentActivity() {
     private fun fetchLoan() {
         val id = loanId
         io.execute {
-            val outcome = runCatching { Lookup.parse(laptop.reach("GET", "/app/loans/$id")) }
+            val outcome = runCatching {
+                val stop = blocked()
+                askOrCopy({ Lookup.parse(laptop.reach("GET", "/app/loans/$id")) to null },
+                    { offline?.loan(id.toLong(), stop)?.let { Lookup.parse(it) to stop } })
+            }
             main.post {
                 if (screen != Screen.LOAN || loanId != id) return@post
                 refreshed()
-                outcome.onSuccess { shownLoan = it; loanProblem = null }.onFailure { error ->
+                outcome.onSuccess { (got, copied) ->
+                    shownLoan = got.first; lookupFromCopy = copied; totalsBlocked = got.second; loanProblem = null
+                }.onFailure { error ->
                     if (error is LaptopError && error.notAPhone) return@post removed()
                     loanProblem = error.message ?: getString(R.string.error_unreachable)
                 }
@@ -1197,7 +1334,10 @@ class MainActivity : ComponentActivity() {
         val shown = shownLoan
         val parts = mutableListOf<View>()
         when {
-            shown != null && shown.found -> parts += loanCard(shown)
+            shown != null && shown.found -> {
+                if (lookupFromCopy) parts += copyMark(totals = shown.active)
+                parts += loanCard(shown)
+            }
             loanProblem != null -> parts += ui.note(loanProblem ?: "", false)
             else -> parts += ui.text(getString(R.string.loading), 17f, R.color.secondary)
         }
@@ -1260,6 +1400,14 @@ class MainActivity : ComponentActivity() {
         if (!saved.isSetUp) return showSetup(null)
         val parts = mutableListOf<View>()
         if (screen == Screen.MORE || result?.first == getString(R.string.buzz_notify_refused)) result?.let { parts += ui.note(it.first, it.second) }
+        val note = runCatching { Copies.get(this).state()?.note }.getOrNull().orEmpty()
+        if (note.isNotEmpty()) { // 0.3.0: the PC was restored from an older backup; this phone had newer records
+            parts += ui.notice(getString(R.string.copy_newer_title), note)
+            parts += ui.button(getString(R.string.copy_note_ok), Ui.Kind.QUIET) {
+                runCatching { Copies.get(this).clearNote() }
+                showMore()
+            }
+        }
         parts += ui.button(getString(R.string.today_title), Ui.Kind.SECOND) { inward { showToday() } }
         parts += ui.button(getString(R.string.recent_title), Ui.Kind.SECOND) { inward { showHistory() } }
         parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { inward { showChangePassword() } }
@@ -1510,7 +1658,13 @@ class MainActivity : ComponentActivity() {
             parts += back { showMore() }
             return parts
         }
-        todayProblem?.let { parts += ui.bar(it, amber = true) } // the figures below are from the last answer
+        if (todayFromCopy) parts += copyMark(totals = true) // 0.3.0: from the copy, for the phone's date
+        else todayProblem?.let { parts += ui.bar(it, amber = true) } // the figures below are from the last answer
+        if (todayFromCopy && totalsBlocked != null) { // no figures of the phone's own: they could be wrong
+            parts += small(getString(R.string.today_read_only))
+            parts += back { showMore() }
+            return parts
+        }
         parts += ui.totalBox(getString(R.string.today_collected),
             if (data.nothing) getString(R.string.today_nothing) else getString(R.string.lookup_found_amount, data.collected),
             getString(R.string.today_collected_detail))
@@ -1533,13 +1687,19 @@ class MainActivity : ComponentActivity() {
         todayFetching = true
         lastToday = at
         io.execute {
-            val outcome = runCatching { Today.parse(laptop.reach("GET", "/app/today")) }
+            val outcome = runCatching {
+                val stop = blocked()
+                askOrCopy({ Today.parse(laptop.reach("GET", "/app/today")) to null },
+                    { offline?.todayPage(stop)?.let { Today.parse(it) to stop } })
+            }
             main.post {
                 todayFetching = false
                 if (screen == Screen.TODAY) refreshed()
-                val before = Triple(todayData, todayProblem, todayOld)
-                outcome.onSuccess {
-                    todayData = it
+                val before = Triple(todayData, todayProblem, todayOld) to (todayFromCopy to totalsBlocked)
+                outcome.onSuccess { (got, copied) ->
+                    todayData = got.first
+                    todayFromCopy = copied
+                    totalsBlocked = got.second
                     todayProblem = null
                     todayOld = false
                 }.onFailure { error ->
@@ -1547,7 +1707,9 @@ class MainActivity : ComponentActivity() {
                     if (error is LaptopError && error.message == "Not here") todayOld = true // an older PC app
                     else todayProblem = error.message ?: getString(R.string.error_unreachable)
                 }
-                if (screen == Screen.TODAY && Triple(todayData, todayProblem, todayOld) != before) showToday(again = true)
+                if (screen == Screen.TODAY && (Triple(todayData, todayProblem, todayOld) to (todayFromCopy to totalsBlocked)) != before) {
+                    showToday(again = true)
+                }
             }
         }
     }
@@ -1666,6 +1828,7 @@ class MainActivity : ComponentActivity() {
             Triple(R.string.about_font, getString(R.string.about_font_value), null),
             Triple(R.string.about_laptop, if (saved.isSetUp) getString(R.string.about_laptop_value, saved.computer, saved.address, saved.port)
                 else getString(R.string.about_not_set_up), null),
+            Triple(R.string.about_copy, copyFacts(), null), // 0.3.0
             Triple(R.string.b0_signed_by, signer?.let { Facts.inLines(Facts.sha256Fingerprint(it)) } ?: getString(R.string.b0_unknown), null),
         )
         val card = ui.card()
@@ -1685,6 +1848,22 @@ class MainActivity : ComponentActivity() {
         } else {
             show(Screen.ABOUT, page(ui.header(getString(R.string.about_title), getString(R.string.about_subtitle)), parts))
         }
+    }
+
+    /** About this phone (0.3.0): the copy's change number, when it last caught up, its last check, the copies saved. */
+    private fun copyFacts(): String {
+        val store = runCatching { Copies.get(this) }.getOrNull()
+        val state = store?.state() ?: return getString(R.string.about_copy_none)
+        val caught = saved.caughtUpAt.takeIf { it.isNotEmpty() }?.let { Words.logTime(it) } ?: "–"
+        val lines = mutableListOf(getString(R.string.about_copy_value, Calc.formatKs(state.change), caught))
+        if (saved.checkedAt.isNotEmpty()) {
+            lines += getString(R.string.about_copy_checked, Words.logTime(saved.checkedAt),
+                getString(if (saved.checkOk) R.string.about_copy_agreed else R.string.about_copy_differed))
+        }
+        val kept = store.saved()
+        lines += getString(R.string.about_copy_saved, kept.count { it.kind == CopyStore.NIGHTLY },
+            if (kept.any { it.kind == CopyStore.BEFORE_REFRESH }) getString(R.string.about_copy_before) else "")
+        return lines.joinToString("\n")
     }
 
     private fun confirmSetUpAgain() {

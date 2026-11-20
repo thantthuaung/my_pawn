@@ -306,11 +306,22 @@ class PhonesSection(QWidget):
         card = Card(s.CLOSING_TITLE, s.CLOSING_HINT)
         card.body.setSpacing(16)
         line, column = _column(LAPTOP_COLUMN)
+        self.opening_input = QLineEdit()  # Boss OK 0.3.0
+        tabular(self.opening_input)
         self.closing_input = QLineEdit()
         tabular(self.closing_input)
-        time_line, time_column = _column(160)
-        time_column.addLayout(field(s.CLOSING_TIME_FIELD, self.closing_input))
-        column.addLayout(time_line)
+        times = QHBoxLayout()
+        times.setSpacing(16)
+        for title, box in ((s.OPENING_TIME_FIELD, self.opening_input), (s.CLOSING_TIME_FIELD, self.closing_input)):
+            holder = QWidget()
+            holder.setFixedWidth(160)
+            inner = QVBoxLayout(holder)
+            inner.setContentsMargins(0, 0, 0, 0)
+            inner.addLayout(field(title, box))
+            times.addWidget(holder)
+        times.addStretch()
+        column.addLayout(times)
+        column.addWidget(_hint(s.OPENING_TIME_HINT))
         self.closing_error = message("", "danger")
         self.closing_saved = message("", "success")
         for widget in (self.closing_error, self.closing_saved):
@@ -323,28 +334,42 @@ class PhonesSection(QWidget):
         self.closing_button.setProperty("variant", "tall")
         card.body.addWidget(self.closing_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.closing_button.clicked.connect(self.save_closing_time)
-        self.closing_input.returnPressed.connect(self.save_closing_time)
-        self.closing_input.textEdited.connect(lambda: _hide(self.closing_error, self.closing_saved))
+        for box in (self.opening_input, self.closing_input):
+            box.returnPressed.connect(self.save_closing_time)
+            box.textEdited.connect(lambda: _hide(self.closing_error, self.closing_saved))
         return card
 
     def save_closing_time(self) -> None:
         """Logged (the change log); a time already past today makes today's summary at once."""
         _hide(self.closing_error, self.closing_saved)
+        opens = closing.parse_time(self.opening_input.text())
         at = closing.parse_time(self.closing_input.text())
-        if at is None:
-            set_message(self.closing_error, s.CLOSING_TIME_NOT_READ, "danger")
-            self.closing_input.setFocus()
+        for value, box in ((opens, self.opening_input), (at, self.closing_input)):
+            if value is None:
+                set_message(self.closing_error, s.CLOSING_TIME_NOT_READ, "danger")
+                box.setFocus()
+                return
+        if opens >= at:
+            set_message(self.closing_error, s.OPENING_AFTER_CLOSING, "danger")
+            self.opening_input.setFocus()
             return
+        opened = self.store.repo.set_opening_time(opens, s.CLOSING_TIME_REASON)
         changed = self.store.set_closing_time(at, s.CLOSING_TIME_REASON)
         self._show_closing()
-        set_message(self.closing_saved, s.CLOSING_TIME_SAVED.format(time=self.closing_input.text())
-                    if changed else s.NOTHING_CHANGED, "success" if changed else "info")
+        if changed:
+            set_message(self.closing_saved, s.CLOSING_TIME_SAVED.format(time=self.closing_input.text()), "success")
+        elif opened:
+            set_message(self.closing_saved, s.OPENING_TIME_SAVED.format(opening=self.opening_input.text(),
+                                                                        closing=self.closing_input.text()), "success")
+        else:
+            set_message(self.closing_saved, s.NOTHING_CHANGED, "info")
 
     def _show_closing(self) -> None:
         """The time, and today's summary: not made yet, or made and which phones have it."""
         repo = self.store.repo
         at = s.clock_time(datetime.combine(self.store.today(), repo.closing_time()))
         self.closing_input.setText(at)
+        self.opening_input.setText(s.clock_time(datetime.combine(self.store.today(), repo.opening_time())))
         summary = repo.latest_closing_summary(self.store.today())
         if not self.service.has_phones():
             text = s.CLOSING_NO_PHONE

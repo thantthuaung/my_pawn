@@ -3,6 +3,7 @@
  "change": 109,
  "fingerprint": "0edeb5d4cffafb1f65979c4697e4044e32475454970aec442d10d3ab1973b272",
  "newest": "2026-10-22 15:00:00",
+ "rules": 1,
  "cases": [
   {
    "call": "lookup",

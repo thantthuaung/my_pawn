@@ -178,6 +178,12 @@ class Ui(private val activity: Activity) {
             if (onClick != null) setOnClickListener { onClick() }
         }
 
+    /** 0.3.0: the bar under the header in amber (look at it) or grey (for information): the copy, while the laptop isn't connected. */
+    fun barLook(bar: TextView, amber: Boolean) {
+        bar.background = rounded(color(if (amber) R.color.amber_back else R.color.done_back), radius = 18)
+        bar.setTextColor(color(if (amber) R.color.amber_ink else R.color.done_ink))
+    }
+
     /** A page in the bottom bar (TabBar.kt). */
     data class Tab(val label: String, val icon: Int, val onClick: () -> Unit)
 

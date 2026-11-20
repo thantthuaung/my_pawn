@@ -122,7 +122,7 @@ class CopyStore(private val folder: File, private val open: (File) -> CopyDb, pr
     data class Table(val name: String, val columns: List<String>)
 
     data class State(val generation: String, val change: Long, val schema: Long, val tables: List<Table>,
-                     val builtAt: String, val newest: String, val note: String)
+                     val builtAt: String, val newest: String, val note: String, val rules: Int = 0)
 
     enum class Applied { APPLIED, CAUGHT_UP, FULL_NEEDED, GAP, CHECK_FAILED }
 
@@ -152,7 +152,7 @@ class CopyStore(private val folder: File, private val open: (File) -> CopyDb, pr
             }
         }
         return State(meta["generation"].orEmpty(), meta["change"]?.toLong() ?: 0L, meta["schema"]?.toLong() ?: 0L, tables,
-            meta["built_at"].orEmpty(), meta["newest"].orEmpty(), meta["note"].orEmpty())
+            meta["built_at"].orEmpty(), meta["newest"].orEmpty(), meta["note"].orEmpty(), meta["rules"]?.toIntOrNull() ?: 0)
     }
 
     /** Reading the copy (Answers: the phone's pages while the laptop isn't connected). */
@@ -224,7 +224,7 @@ class CopyStore(private val folder: File, private val open: (File) -> CopyDb, pr
             val meta = mapOf(
                 "generation" to header.optString("generation"), "change" to header.getLong("change").toString(),
                 "schema" to header.optLong("schema").toString(), "built_at" to now, "newest" to header.optString("newest"),
-                "note" to header.optString("note"),
+                "note" to header.optString("note"), "rules" to header.optInt("rules").toString(),
                 "tables" to JSONArray(tables.map { JSONObject().put("name", it.name).put("columns", JSONArray(it.columns)) }).toString(),
             )
             meta.forEach { (key, value) -> fresh.exec("INSERT INTO _copy (key, value) VALUES (?, ?)", key, value) }
@@ -309,7 +309,7 @@ class CopyStore(private val folder: File, private val open: (File) -> CopyDb, pr
         val (mark, rows) = Fingerprint.of(copy, state.tables.map { it.name })
         GZIPOutputStream(out).bufferedWriter(Charsets.UTF_8).use { w ->
             val header = JSONObject().put("format", FORMAT).put("generation", state.generation).put("schema", state.schema)
-                .put("change", state.change).put("newest", newestIn(copy, state.tables)).put("note", "")
+                .put("change", state.change).put("newest", newestIn(copy, state.tables)).put("note", "").put("rules", state.rules)
                 .put("tables", JSONArray(state.tables.map { JSONObject().put("name", it.name).put("columns", JSONArray(it.columns)) }))
             w.write(header.toString()); w.write("\n")
             for (table in state.tables.sortedBy { it.name }) {

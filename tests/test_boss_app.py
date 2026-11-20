@@ -262,3 +262,12 @@ def test_the_closing_summary_shows_no_amount_on_the_lock_screen():
     assert '"POST"' not in today and 'laptop.reach("GET", "/app/today")' in today  # read-only
     assert "pulled(Screen.TODAY)" in today
     assert "Buzz.PAGE_TODAY -> showToday()" in main  # a tap on the buzz opens it
+
+
+
+def test_the_apps_code_uses_no_regex_flag_android_lacks():
+    """Boss OK 0.3.0: Android's regular expressions have no (?U) flag (the Mac's Java has): a class using
+    it can't even load on a phone, though its tests pass on the Mac."""
+    boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
+    for source in boss.glob("*.kt"):
+        assert not re.search(r'Regex\(\s*"[^"]*\(\?U\)', source.read_text(encoding="utf-8")), source.name

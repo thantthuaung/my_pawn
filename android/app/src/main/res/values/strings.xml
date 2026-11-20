@@ -187,6 +187,30 @@
     <string name="lookup_total_detail">Interest %1$s Ks · %2$s</string>
     <string name="lookup_old_pc_line">The PC\'s app is older: switch on By item number.</string>
 
+    <!-- 0.3.0: the copy of the records, while the laptop isn't connected -->
+    <string name="status_dot_up_to_date">Up to date</string>
+    <string name="status_dot_updating">Updating…</string>
+    <string name="status_dot_not_connected">Not connected</string>
+    <string name="copy_not_connected">Laptop not connected · copy from %1$s</string>
+    <string name="copy_deletes">This copy will be deleted on %1$s unless this phone connects to the shop\'s laptop.</string>
+    <string name="copy_mark">From the copy · %1$s</string>
+    <string name="copy_totals_for">Totals for %1$s</string>
+    <string name="copy_update_for_totals">Update Boss OK to see totals offline</string>
+    <string name="copy_date_wrong">The phone\'s date looks wrong: the laptop\'s last time was %1$s. Check the date and time in the phone\'s settings.</string>
+    <string name="copy_done_needs">Done needs the laptop.</string>
+    <string name="copy_approve_needs">Approving needs the laptop</string>
+    <string name="copy_approve_needs_hint">A request shows here when the laptop is connected again.</string>
+    <string name="copy_newer_title">Records kept on this phone</string>
+    <string name="copy_note_ok">OK</string>
+    <string name="about_copy">Copy of the records</string>
+    <string name="about_copy_none">Not yet: it comes when the laptop is connected</string>
+    <string name="about_copy_value">Change %1$s · last caught up %2$s</string>
+    <string name="about_copy_checked">Last full check: %1$s, %2$s</string>
+    <string name="about_copy_agreed">it agreed</string>
+    <string name="about_copy_differed">it differed (a fresh copy was taken)</string>
+    <string name="about_copy_saved">Saved: %1$d nightly copies%2$s</string>
+    <string name="about_copy_before">, and the copy before the last refresh</string>
+
     <!-- 0.2.0: More -->
     <string name="more_title">More</string>
 

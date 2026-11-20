@@ -266,7 +266,8 @@ class Answers(private val rows: Rows) {
     }
 
     companion object {
-        private val SPACES = Regex("(?U)\\s+")
+        // Spaces of any language (Android's regex has no (?U) flag: the same on the phone and the Mac)
+        private val SPACES = Regex("[\\s\\p{Z}]+")
         private val CODE = Regex("([A-Z]+)-?(\\p{Nd}+)")
         private val DEFAULT_CLOSING: LocalTime = LocalTime.of(18, 0)
 

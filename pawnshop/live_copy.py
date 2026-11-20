@@ -35,6 +35,10 @@ from pathlib import Path
 from pawnshop import about, db
 
 FORMAT = 1  # the copy's own format (the full copy's first line says it)
+# The rules and words Boss OK works out on its own while the laptop isn't connected (calc.py, the
+# answers in app_storage.py, strings.py): one more whenever they change, together with Boss OK's
+# Calc.RULES_VERSION (tests/shared/ has it). A phone with older ones than its copy's shows no totals offline.
+RULES = 1
 BATCH = 500  # changes in one answer, at most
 KEEP_DAYS = 30  # change numbers kept; a phone further behind takes a fresh full copy
 BACKUP_PAGES = 256  # a snapshot is taken this many pages at a time, so the Counter never waits long
@@ -238,7 +242,7 @@ def full_copy(conn: sqlite3.Connection, note: str = "") -> Full:
     try:
         tables = db.copy_tables(shot)
         header = {"format": FORMAT, "generation": generation(shot), "schema": db.schema_version(shot),
-                  "change": latest_change(shot), "newest": newest(shot),
+                  "change": latest_change(shot), "newest": newest(shot), "rules": RULES,
                   "tables": [{"name": t, "columns": columns(shot, t)} for t in tables], "note": note}
         out = io.BytesIO()
         digest, count = hashlib.sha256(), 0

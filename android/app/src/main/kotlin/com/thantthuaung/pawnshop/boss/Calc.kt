@@ -26,6 +26,13 @@ object Calc {
     private val THOUSAND = BigDecimal(1000)
     const val FORFEIT_AFTER_MONTHS = 12
 
+    /**
+     * The version of the rules and words this Boss OK works out on its own (the PC's live_copy.RULES).
+     * One more whenever they change on the PC, together. Offline, a copy with newer rules than these
+     * shows no totals ("Update Boss OK to see totals offline").
+     */
+    const val RULES_VERSION = 1
+
     // ------------------------------------------------------------ 3.1 Rates
 
     data class RateSettings(val rateLow: BigDecimal = BigDecimal("3"), val rateHigh: BigDecimal = BigDecimal("2.5"),

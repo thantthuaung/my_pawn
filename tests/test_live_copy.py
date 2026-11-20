@@ -8,6 +8,7 @@ and a fingerprint to check it against. Secrets never leave the PC. `live_copy.Mi
 in for the phone's copy."""
 import gzip
 import json
+from pathlib import Path
 import threading
 import time
 from datetime import date, timedelta
@@ -298,7 +299,8 @@ def test_the_buzz_wakes_the_moment_the_records_change(shop):
     conn = shop.repo.conn
     latest = live_copy.latest_change(conn)
     status, data = app.call("GET", f"/app/wait?copy={latest}&timeout=0")
-    assert data["copy"] == {"generation": live_copy.generation(conn), "latest": latest, "pc": live_copy.pc_build()}
+    assert data["copy"] == {"generation": live_copy.generation(conn), "latest": latest, "pc": live_copy.pc_build(),
+                            "rules": live_copy.RULES, "now": "2026-10-21 10:00:00"}
     made = loan(shop, "W-1")
     answer, has = {}, live_copy.latest_change(conn)
     thread = threading.Thread(target=lambda: answer.update(
@@ -461,3 +463,41 @@ def test_a_phone_that_deleted_its_copy_after_90_days_is_in_history(shop):
     [row] = [e for e in shop.repo.audit_entries() if e.what == COPY_LOG]
     assert log_cells(row)[3].text == "Boss's Samsung deleted its copy on 19 Jan 2027 (90 days without reaching the laptop)"
     assert app.call("POST", "/app/copy/deleted", {"on": "2027-01-19"}, token=None)[0] == 403
+
+
+# ============================================================== stage 4: the rules' version, the opening time
+
+
+def test_the_rules_version_travels_with_the_copy_and_the_wait(shop):
+    """Boss OK shows its own totals offline only if its rules are not older than the copy's: the
+    copy and the buzz's wait say which rules the PC has (and its clock, for the phone's date)."""
+    app = add_app(shop)
+    header = json.loads(gzip.decompress(mirror_of(app) and app.call("GET", "/app/copy/full", raw=True)[1]).split(b"\n")[0])
+    assert header["rules"] == live_copy.RULES == 1
+    status, data = app.call("GET", "/app/wait?copy=0&timeout=0")
+    assert data["copy"]["rules"] == live_copy.RULES and data["copy"]["now"] == "2026-10-21 10:00:00"
+    kotlin = (Path(__file__).parent.parent / "android/app/src/main/kotlin/com/thantthuaung/pawnshop/boss/Calc.kt").read_text()
+    assert f"const val RULES_VERSION = {live_copy.RULES}" in kotlin  # bumped together, at the same commit
+
+
+def test_the_opening_time_is_set_in_admin_beside_the_closing_time_and_copied(shop):
+    from test_phones_app import phones_section
+
+    from pawnshop.repo import OPENING_TIME
+
+    section = phones_section(shop)
+    assert (section.opening_input.text(), section.closing_input.text()) == ("9:00 AM", "6:00 PM")
+    start = live_copy.latest_change(shop.repo.conn)
+    section.opening_input.setText("8:30 am")
+    section.closing_button.click()
+    assert section.closing_saved.text() == "Saved. The shop opens at 8:30 AM and closes at 6:00 PM."
+    [row] = [e for e in shop.repo.audit_entries() if e.what == OPENING_TIME]
+    assert [c.text for c in log_cells(row)[2:5]] == ["Opening time", "9:00 AM → 8:30 AM", "Set in Admin"]
+    section.opening_input.setText("7:00 pm")
+    section.closing_button.click()
+    assert section.closing_error.text() == "The opening time must be before the closing time."
+    assert shop.repo.opening_time().strftime("%H:%M") == "08:30"
+    copied = shop.repo.conn.execute(
+        "SELECT s.value FROM copy_changes c JOIN settings s ON s.rowid = c.row_id WHERE c.tbl = 'settings' AND c.seq > ?"
+        " AND s.key = 'opening_time'", (start,)).fetchone()
+    assert copied[0] == "08:30"  # the phones get it with the copy

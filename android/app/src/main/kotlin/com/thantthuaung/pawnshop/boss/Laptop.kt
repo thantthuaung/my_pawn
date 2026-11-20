@@ -58,6 +58,12 @@ class Saved(context: Context) : CopyMarks {
     override var checkedPc: String get() = text("copy_checked_pc"); set(v) = prefs.edit().putString("copy_checked_pc", v).apply()
     override var deletedOn: String get() = text("copy_deleted_on"); set(v) = prefs.edit().putString("copy_deleted_on", v).apply()
 
+    // What the laptop last said of its copy (the service writes it; the pages read it): its newest change
+    // number (-1 not known), its rules' version, and its clock (the phone checks its own date against it)
+    var pcLatest: Long get() = prefs.getLong("copy_pc_latest", -1L); set(v) = prefs.edit().putLong("copy_pc_latest", v).apply()
+    var pcRules: Int get() = prefs.getInt("copy_pc_rules", 0); set(v) = prefs.edit().putInt("copy_pc_rules", v).apply()
+    var pcClock: String get() = text("copy_pc_clock"); set(v) = prefs.edit().putString("copy_pc_clock", v).apply()
+
     val isSetUp: Boolean get() = !token.isNullOrEmpty() && pin.isNotEmpty()
 
     /** This phone is no longer added (removed on the PC, or set up again). */

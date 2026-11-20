@@ -332,6 +332,11 @@ class BuzzService : Service() {
                 }
                 // 0.3.0: the copy follows the PC's changes (an older PC app says nothing about a copy)
                 val info = body.optJSONObject("copy")
+                if (info != null) { // 0.3.0: for the pages: the PC's newest number, its rules, its clock
+                    saved.pcLatest = info.optLong("latest", -1L)
+                    saved.pcRules = info.optInt("rules")
+                    saved.pcClock = info.optString("now")
+                }
                 if (sync != null && info != null) {
                     copyLatest = info.optLong("latest")
                     if (SystemClock.elapsedRealtime() >= copyPauseUntil) {

@@ -47,12 +47,16 @@ FETCH_LOG = "fetch"  # the change log's name for Boss OK's Items to fetch: done,
 # and the change log's name for one sent to a phone (old_value "sent"; new_value: JSON, its figures).
 CLOSING_TIME = "closing_time"
 DEFAULT_CLOSING_TIME = time(18, 0)
+# Boss OK 0.3.0: when the shop opens ("HH:MM", Admin, next to the closing time; 9:00 AM until set): between
+# it and the closing time, a phone's copy older than 15 minutes shows amber while the laptop isn't connected.
+OPENING_TIME = "opening_time"
+DEFAULT_OPENING_TIME = time(9, 0)
 SUMMARY_LOG = "closing_summary"
 SUMMARY_AT_CLOSING_TIME, SUMMARY_APP_CLOSING = "closing_time", "app_closing"  # why it was made
 COPY_LOG = "copy"  # the change log's name for the phones' live copies (Boss OK 0.3.0): full, differed, deleted
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP, *PHONE_KEYS,
-    CLOSING_TIME,
+    CLOSING_TIME, OPENING_TIME,
 }
 BOSS_SCREEN_ON, CUSTOMER_SCREEN_ON = "boss_screen_on", "customer_screen_on"  # which screen shows them
 CUSTOMER_SCREEN_OPEN = "customer_screen_open"  # "1" while it is open, so it opens again on start
@@ -1228,6 +1232,25 @@ class Repo:
                 return False
             self._put_setting(CLOSING_TIME, at.strftime("%H:%M"))
             self._audit(None, CLOSING_TIME, old.strftime("%H:%M"), at.strftime("%H:%M"), reason)  # from 6:00 PM, unset
+        return True
+
+    def opening_time(self) -> time:
+        """When the shop opens (Admin → Boss's phones, next to the closing time): 9:00 AM until it is set."""
+        value = self.get_setting(OPENING_TIME)
+        try:
+            return time.fromisoformat(value) if value else DEFAULT_OPENING_TIME
+        except ValueError:
+            return DEFAULT_OPENING_TIME
+
+    def set_opening_time(self, at: time, reason: str) -> bool:
+        """Set it in Admin (hours and minutes), logged. False if it did not change."""
+        at = at.replace(second=0, microsecond=0)
+        with transaction(self.conn):
+            old = self.opening_time()
+            if at == old:
+                return False
+            self._put_setting(OPENING_TIME, at.strftime("%H:%M"))
+            self._audit(None, OPENING_TIME, old.strftime("%H:%M"), at.strftime("%H:%M"), reason)  # from 9:00 AM, unset
         return True
 
     def add_closing_summary(self, day: date, why: str, figures: ClosingFigures) -> ClosingSummary:

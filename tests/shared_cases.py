@@ -298,7 +298,7 @@ def cases() -> dict:
             storage.close()
             repo.conn.close()
     answers = {"generation": GENERATION, "change": full.change, "fingerprint": full.fingerprint,
-               "newest": final["newest"], "cases": cases}
+               "newest": final["newest"], "rules": live_copy.RULES, "cases": cases}
     return {"copy": full.body, "answers": answers, "sync_start": start.body,
             "sync": {"start_change": start.change, "batches": batches, "final": final}}
 

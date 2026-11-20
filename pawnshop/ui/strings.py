@@ -19,7 +19,7 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    CLOSING_TIME, COPY_LOG, FETCH_LOG, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
+    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
     TxType,
 )
 
@@ -910,6 +910,11 @@ CLOSING_HINT = (
     "closes. In Boss OK the buzz must be on (More)."
 )
 CLOSING_TIME_FIELD = "Closing time"
+OPENING_TIME_FIELD = "Opening time"
+OPENING_TIME_HINT = ("Boss OK: between these times, a copy of the records older than 15 minutes shows amber while the "
+                     "laptop isn't connected.")
+OPENING_TIME_SAVED = "Saved. The shop opens at {opening} and closes at {closing}."
+OPENING_AFTER_CLOSING = "The opening time must be before the closing time."
 SAVE_CLOSING_TIME = "Save"
 CLOSING_TIME_SAVED = "Saved. Today's summary goes at {time}."
 CLOSING_TIME_NOT_READ = "Type a time with AM or PM, e.g. 6:00 PM (or 18:00)."
@@ -1245,6 +1250,7 @@ LOG_WHAT = {
     SUMMARY_LOG: "Closing summary",
     COPY_LOG: "Phone's copy",
     CLOSING_TIME: "Closing time",
+    OPENING_TIME: "Opening time",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -1312,7 +1318,7 @@ def change_value(what: str, value: str | None) -> str:
         return YES if value == "1" else NO
     if what == "special_rate":
         return ON if value == "1" else OFF
-    if what == CLOSING_TIME:
+    if what in (CLOSING_TIME, OPENING_TIME):
         try:
             return clock_time(datetime.combine(date.min, time.fromisoformat(value)))
         except ValueError:
