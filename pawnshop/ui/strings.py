@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 
@@ -19,7 +19,7 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    FETCH_LOG, PHONE_LOG, CaseStatus, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
+    CLOSING_TIME, FETCH_LOG, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
     TxType,
 )
 
@@ -902,6 +902,94 @@ PAGE_RUNNING = "Boss OK reaches this laptop at {addresses}, port {port}."
 PAGE_NOT_RUNNING = "The phone link starts with the first phone."
 PAGE_FAILED = "The phone link could not start ({error}). The password still works on the PC."
 
+# Boss OK's closing summary (spec 6.12, 0.2.4)
+CLOSING_TITLE = "Closing summary"
+CLOSING_HINT = (
+    "At closing time the boss's phone buzzes with today's summary: Total collected (the Reports figure), "
+    "the items given back and the receipts still with him. If the app is closed before then, it goes as it "
+    "closes. In Boss OK the buzz must be on (More)."
+)
+CLOSING_TIME_FIELD = "Closing time"
+SAVE_CLOSING_TIME = "Save"
+CLOSING_TIME_SAVED = "Saved. Today's summary goes at {time}."
+CLOSING_TIME_NOT_READ = "Type a time with AM or PM, e.g. 6:00 PM (or 18:00)."
+CLOSING_TIME_REASON = "Set in Admin"
+CLOSING_NO_PHONE = "No phone is added yet: no summary is made."
+CLOSING_NOT_YET = "Today: not made yet. It goes at {time}."
+CLOSING_MADE = "Today: made at {time}. {phones}"
+CLOSING_NO_PHONE_YET = "No phone has it yet: each gets it when it next connects today."
+CLOSING_SENT_TO = "Sent to {phones}."
+CLOSING_WHY_APP_CLOSED = "as the PC app closed"
+# Boss OK's Today page
+TODAY_SUMMARY_GOES = "The closing summary goes at {time}."
+TODAY_SUMMARY_SENT = "Closing summary sent at {time}."
+TODAY_SUMMARY_SENT_EARLY = "Closing summary sent at {time}, as the PC app closed."
+TODAY_CHANGED = "Changed after the summary at {time}"
+TODAY_SUMMARY_SAID = "The summary said: {line}"
+
+
+def items_out_text(count: int) -> str:
+    """12 items out"""
+    return "no items out" if count == 0 else "1 item out" if count == 1 else f"{count} items out"
+
+
+def receipts_with_you_text(count: int) -> str:
+    """2 receipts still with you"""
+    if count == 0:
+        return "no receipts with you"
+    return "1 receipt still with you" if count == 1 else f"{count} receipts still with you"
+
+
+def collected_text(collected: int) -> str:
+    """collected 4,250,000 Ks (or: nothing collected yet)"""
+    return f"collected {calc.format_ks(collected)} Ks" if collected else "nothing collected yet"
+
+
+def closing_line(figures: ClosingFigures) -> str:
+    """Today: collected 4,250,000 Ks · 12 items out · 2 receipts still with you"""
+    parts = [collected_text(figures.collected)]
+    if figures.collected or figures.items_out:
+        parts.append(items_out_text(figures.items_out))
+    parts.append(receipts_with_you_text(figures.with_boss))
+    return "Today: " + " · ".join(parts)
+
+
+def closing_warning(figures: ClosingFigures) -> str:
+    """Only if there are any: 3 items to fetch not marked Done · 1 count still open"""
+    parts = []
+    if figures.not_done:
+        parts.append("1 item to fetch not marked Done" if figures.not_done == 1
+                     else f"{figures.not_done} items to fetch not marked Done")
+    if figures.open_counts:
+        parts.append("1 count still open" if figures.open_counts == 1 else f"{figures.open_counts} counts still open")
+    return " · ".join(parts)
+
+
+def summary_said(figures: ClosingFigures) -> str:
+    """The Today page, when it changed after: The summary said: collected 4,250,000 Ks · 12 items out"""
+    parts = [collected_text(figures.collected)]
+    if figures.collected or figures.items_out:
+        parts.append(items_out_text(figures.items_out))
+    return TODAY_SUMMARY_SAID.format(line=" · ".join(parts))
+
+
+def closing_log_text(event: str | None, details: str | None) -> str:
+    """The change log: Sent to Boss's Samsung: Today: collected 4,250,000 Ks · 12 items out · …"""
+    try:
+        d = json.loads(details or "{}")
+        figures = ClosingFigures(*(int(d.get(name, 0)) for name in (
+            "collected", "items_out", "with_boss", "not_done", "open_counts")))
+    except (ValueError, TypeError):
+        return f"{event}: {details}"
+    text = f"Sent to {d.get('phone', '')}: {closing_line(figures)}"
+    warning = closing_warning(figures)
+    if warning:
+        text += f" · {warning}"
+    if d.get("made_at"):
+        made = clock_time(datetime.fromisoformat(d["made_at"]))
+        text += f" (made at {made}{', ' + CLOSING_WHY_APP_CLOSED if d.get('why') == 'app_closing' else ''})"
+    return text
+
 USE_YOUR_PHONE = "Use your phone"
 BOSS_CHECK_HINT = "Open Boss OK on the boss's phone and approve."
 STOP_ASKING = "Stop asking"
@@ -1088,6 +1176,8 @@ LOG_WHAT = {
     "past_forfeit_payment": "Payment past the 1-year date",
     "add_money_cancelled": "Add money cancelled",
     FETCH_LOG: "Item to fetch",
+    SUMMARY_LOG: "Closing summary",
+    CLOSING_TIME: "Closing time",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
     "lost_receipt_note": "Lost receipt note",
@@ -1155,6 +1245,11 @@ def change_value(what: str, value: str | None) -> str:
         return YES if value == "1" else NO
     if what == "special_rate":
         return ON if value == "1" else OFF
+    if what == CLOSING_TIME:
+        try:
+            return clock_time(datetime.combine(date.min, time.fromisoformat(value)))
+        except ValueError:
+            return value
     return value
 
 
@@ -1194,6 +1289,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return f"{PHONE_LOG_WHAT.get(old, name)}: {phone_log_text(old, new)}"
     if what == FETCH_LOG:
         return f"{name}: {fetch_log_text(old, new)}"
+    if what == SUMMARY_LOG:
+        return f"{name}: {closing_log_text(old, new)}"
     return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
 
 

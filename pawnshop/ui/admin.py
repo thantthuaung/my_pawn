@@ -39,6 +39,7 @@ from pawnshop.repo import (
     LATE_ENTRY,
     PAST_FORFEIT_PAYMENT,
     PHONE_LOG,
+    SUMMARY_LOG,
     AuditEntry,
     ItemCodeInUse,
     ItemNumberNotGiven,
@@ -184,6 +185,8 @@ def log_cells(entry: AuditEntry) -> list[Text]:
         change = s.phone_log_text(entry.old_value, entry.new_value)
     elif entry.what == FETCH_LOG:
         change = s.fetch_log_text(entry.old_value, entry.new_value)
+    elif entry.what == SUMMARY_LOG:
+        change = s.closing_log_text(entry.old_value, entry.new_value)
     else:
         change = f"{log_value(entry.what, entry.old_value)} → {log_value(entry.what, entry.new_value)}"
     what = s.PHONE_LOG_WHAT.get(entry.old_value, entry.what) if entry.what == PHONE_LOG else entry.what

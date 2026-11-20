@@ -18,9 +18,10 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from pawnshop import calc, security
+from pawnshop import calc, closing, security
 from pawnshop.repo import (
-    FETCH_CANCELLED, FETCH_PAID, PHONE_PEMS, PHONE_SETTINGS, PHONES, FetchItem, Loan, NotFound, Repo, Status,
+    FETCH_CANCELLED, FETCH_PAID, PHONE_PEMS, PHONE_SETTINGS, PHONES, SUMMARY_APP_CLOSING, FetchItem, Loan, NotFound, Repo,
+    Status,
 )
 from pawnshop.ui import strings as s
 
@@ -324,6 +325,73 @@ class RepoStorage:
             facts.update(total=calc.format_ks(quote.total), interest=calc.format_ks(quote.interest.collected),
                          months=s.months_text(quote.owed.months))
         return facts
+
+    # ------------------------------------------------------------ the closing summary (0.2.4)
+
+    def latest_summary_id(self) -> int:
+        """Today's newest closing summary's id, 0 if none (the buzz looks at it often)."""
+        with self.lock:
+            row = self.repo.conn.execute(
+                "SELECT COALESCE(MAX(id), 0) FROM closing_summaries WHERE business_date = ?",
+                (self._today().isoformat(),),
+            ).fetchone()
+        return row[0]
+
+    def latest_summary(self) -> dict | None:
+        """Today's newest closing summary, as the buzz shows it (None: none made today):
+        {id, line, warning}. Only today's: one from an earlier day is never sent."""
+        with self.lock:
+            summary = self.repo.latest_closing_summary(self._today())
+        if summary is None:
+            return None
+        return {"id": summary.id, "line": s.closing_line(summary.figures), "warning": s.closing_warning(summary.figures),
+                "time": s.clock_time(datetime.fromisoformat(summary.made_at))}
+
+    def summary_got(self, summary_id: int, phone_id: str, phone: str, at: str | None = None) -> bool:
+        """A phone has today's summary `summary_id` (it said so; or, as the app closes, it was
+        sent it): logged once for each phone. One from another day, or unknown: nothing."""
+        with self.lock:
+            try:
+                summary = self.repo.closing_summary(summary_id)
+            except NotFound:
+                return False
+            if summary.business_date != self._today():
+                return False
+            return self.repo.closing_summary_sent(summary_id, phone_id, phone, at)
+
+    def today_page(self) -> dict:
+        """Boss OK's Today page, live: today's figures now (Total collected as Reports works
+        it out), and the closing summary: when it goes, or when it was sent, and whether the
+        money changed after it. Read-only."""
+        today = self._today()
+        with self.lock:
+            now = closing.figures(self.repo, today)
+            latest = self.repo.latest_closing_summary(today)
+            at = s.clock_time(datetime.combine(today, self.repo.closing_time()))
+        page = {
+            "today": s.today_header(today),
+            "collected": calc.format_ks(now.collected),
+            "nothing": now.collected == 0,
+            "items_out": now.items_out,
+            "with_boss": now.with_boss,
+            "not_done": now.not_done,
+            "open_counts": now.open_counts,
+            "line": s.closing_line(now),
+            "warning": s.closing_warning(now),
+            "closing_time": at,
+            "sent": latest is not None,
+            "summary": s.TODAY_SUMMARY_GOES.format(time=at),
+            "changed": "",
+            "said": "",
+        }
+        if latest is not None:
+            made = s.clock_time(datetime.fromisoformat(latest.made_at))
+            early = latest.why == SUMMARY_APP_CLOSING
+            page["summary"] = (s.TODAY_SUMMARY_SENT_EARLY if early else s.TODAY_SUMMARY_SENT).format(time=made)
+            if closing.changed(latest, now):
+                page["changed"] = s.TODAY_CHANGED.format(time=made)
+                page["said"] = s.summary_said(latest.figures)
+        return page
 
     # ------------------------------------------------------------ the laptop's key and certificate (certs.ensure)
 

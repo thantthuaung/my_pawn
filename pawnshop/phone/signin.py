@@ -23,7 +23,8 @@ import secrets
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime
 from typing import Protocol
@@ -83,6 +84,12 @@ class Storage(Protocol):
     def lookup(self, typed: str) -> dict: ...
     def find(self, day: date, amount: int | None) -> dict: ...  # Look up by the first line (0.2.3)
     def loan(self, loan_id: int) -> dict: ...
+    # The closing summary (0.2.4): today's newest (its id, 0 if none), as the buzz shows it,
+    # once sent to a phone (logged once for each), and the live Today page.
+    def latest_summary_id(self) -> int: ...
+    def latest_summary(self) -> dict | None: ...
+    def summary_got(self, summary_id: int, phone_id: str, phone: str, at: str | None = None) -> bool: ...
+    def today_page(self) -> dict: ...
 
 
 def b64u(data: bytes) -> str:
@@ -218,6 +225,11 @@ class Signin:
         self.settings = Settings.load(storage.load_settings())
         self.phones: list[Phone] = [Phone.load(p) for p in storage.load_phones() if p.get("app_key")]
         self.computer = computer or computer_name()
+        self.closing = False  # the app is closing: the buzz's waits answer at once
+        self._answering: set[threading.Event] = set()  # the buzz's waits being answered now
+        # Closing summaries sent, until the phone says it has them: (phone id, summary id) → (phone, when
+        # sent, sent as the app closes)
+        self._unconfirmed: dict[tuple[str, int], tuple[str, str, bool]] = {}
 
     def log(self, event: str, **details: object) -> None:
         self.storage.log(event, details)
@@ -424,10 +436,12 @@ class Signin:
             return shown
 
     def wait_for_request(self, token: str | None, seen: str = "", timeout: float = WAIT_LONGEST,
-                         items_after: int | None = None) -> tuple[list[dict], int]:
+                         items_after: int | None = None, summary_after: int | None = None) -> tuple[list[dict], int]:
         """The app's buzz (B3): the requests waiting, as soon as there is one it has not
-        seen yet, or a new item to fetch (after `items_after`, if given), or after
-        `timeout` seconds (at most WAIT_LONGEST); with the newest item's id."""
+        seen yet, or a new item to fetch (after `items_after`, if given), or (0.2.4) a
+        closing summary of today's newer than `summary_after` (if given), or after `timeout`
+        seconds (at most WAIT_LONGEST), or at once when the app is closing; with the newest
+        item's id."""
         self.phone_for(token)
         deadline = time.monotonic() + max(0.0, min(timeout, WAIT_LONGEST))
         with self.changed:
@@ -436,9 +450,90 @@ class Signin:
                 latest = self.storage.latest_fetch()
                 left = deadline - time.monotonic()
                 new_item = items_after is not None and latest > items_after
-                if any(request["id"] != seen for request in shown) or new_item or left <= 0:
+                new_summary = summary_after is not None and self.storage.latest_summary_id() > summary_after
+                if any(request["id"] != seen for request in shown) or new_item or new_summary or left <= 0 or self.closing:
                     return shown, latest
                 self.changed.wait(min(left, ITEM_CHECK_SECONDS))
+
+    @contextmanager
+    def answering(self) -> Iterator[None]:
+        """Around one of the buzz's waits, until its answer has gone out (the app closing
+        waits for it: a closing summary just made goes to the phones waiting)."""
+        done = threading.Event()
+        with self.lock:
+            self._answering.add(done)
+        try:
+            yield
+        finally:
+            with self.lock:
+                self._answering.discard(done)
+            done.set()
+
+    def wake(self) -> None:
+        """Something new for the buzz (a closing summary): the waits look at once."""
+        with self.changed:
+            self.changed.notify_all()
+
+    def answer_waits(self, seconds: float) -> None:
+        """The app is closing: the buzz's waits answer now, with what they have (a closing
+        summary just made goes with them), and this waits up to `seconds` for those answers
+        to go out; then nothing more reads the database."""
+        with self.changed:
+            self.closing = True
+            pending = list(self._answering)
+            self.changed.notify_all()
+        deadline = time.monotonic() + seconds
+        for done in pending:
+            done.wait(max(0.0, deadline - time.monotonic()))
+
+    # ------------------------------------------------------------ the closing summary (0.2.4)
+
+    def summary_for(self, token: str | None, after: int) -> dict | None:
+        """Today's newest closing summary, if it is newer than the one the phone has."""
+        self.phone_for(token)
+        found = self.storage.latest_summary()
+        return found if found is not None and found["id"] > after else None
+
+    def summary_sent(self, token: str | None, summary_id: int) -> None:
+        """Its answer went out to this phone: logged once the phone says it has it (its next
+        wait names it), so a phone that went out of reach meanwhile is never logged as having it."""
+        phone = self.phone_for(token)
+        with self.lock:
+            self._unconfirmed[(phone.id, summary_id)] = (
+                phone.name, self.now().isoformat(sep=" ", timespec="seconds"), self.closing)
+
+    def summary_had(self, token: str | None, had: int) -> None:
+        """The newest summary the phone has, as its buzz asks: today's, logged once (now: when it had it)."""
+        phone = self.phone_for(token)
+        with self.lock:
+            self._unconfirmed.pop((phone.id, had), None)
+        if had > 0:
+            self.storage.summary_got(had, phone.id, phone.name)
+
+    def _sent_as_closing(self) -> list[tuple[tuple[str, int], tuple[str, str, bool]]]:
+        with self.lock:
+            return [(key, sent) for key, sent in self._unconfirmed.items() if sent[2]]
+
+    def wait_for_summaries(self, seconds: float) -> None:
+        """The app is closing: a moment for the phones just sent a summary to say they have it."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and self._sent_as_closing():
+            time.sleep(0.05)
+
+    def log_unconfirmed(self) -> None:
+        """The app is closing: a summary that went out as it closed but wasn't confirmed before
+        the link stopped is logged as sent, at the time it went out. One sent earlier and never
+        confirmed (the phone went out of reach) is not: that phone may not have it."""
+        left = self._sent_as_closing()
+        with self.lock:
+            self._unconfirmed = {}
+        for (phone_id, summary_id), (name, at, _) in left:
+            self.storage.summary_got(summary_id, phone_id, name, at)
+
+    def today(self, token: str | None) -> dict:
+        """Boss OK's Today page, live and read-only."""
+        self.phone_for(token)
+        return self.storage.today_page()
 
     # ------------------------------------------------------------ Items to fetch, Look up (spec 6.12)
 

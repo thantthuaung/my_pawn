@@ -283,6 +283,14 @@ class Ui(private val activity: Activity) {
         add(text(detail, 14f, R.color.on_navy), top = dp(2))
     }
 
+    /** An amber box (0.2.4): something to look at, in bold, and a line under it. */
+    fun notice(title: String, detail: String): LinearLayout = column().apply {
+        background = rounded(color(R.color.amber_back), radius = 18)
+        setPadding(dp(18), dp(12), dp(18), dp(12))
+        add(text(title, 17f, R.color.amber_ink, bold = true))
+        if (detail.isNotEmpty()) add(text(detail, 16f, R.color.amber_ink), top = dp(2))
+    }
+
     /** What an item card is made of, so Done can move its parts without drawing it again. */
     class ItemCard(val view: LinearLayout, val strike: View, val words: View, val tick: View, val button: Button)
 

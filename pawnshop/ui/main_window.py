@@ -343,6 +343,8 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error):
             log.error("The automatic backup when closing failed", exc_info=True)
         self.closing = True
+        self.store.check_closing(app_closing=True)  # before closing time: the closing summary goes now (0.2.4)
+        self.store.day_timer.stop()  # the app is ending: no more looks at the clock
         self.boss_screen.close()
         self.customer_screen.close()
         if self.store.phones is not None:

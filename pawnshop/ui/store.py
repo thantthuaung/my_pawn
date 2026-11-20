@@ -7,14 +7,16 @@ in the same process as soon as a job is created, given back or closed.
 """
 from __future__ import annotations
 
+import logging
+import sqlite3
 from collections.abc import Callable, Iterable
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from pawnshop import backup
+from pawnshop import backup, closing
 from pawnshop.repo import (
     APP_SIZE,
     BOSS_SCREEN_ON,
@@ -22,6 +24,7 @@ from pawnshop.repo import (
     ActionResult,
     CancelledAddMoney,
     CaseStatus,
+    ClosingSummary,
     CountJob,
     Loan,
     LostCase,
@@ -32,6 +35,8 @@ from pawnshop.repo import (
     WriteJob,
 )
 from pawnshop.ui.phone_service import PhoneService
+
+log = logging.getLogger("pawnshop")
 
 
 class Store(QObject):
@@ -58,7 +63,7 @@ class Store(QObject):
         self.night_lines: Callable[[], list[NewLoan]] = list  # tonight's unsaved list (Night entry sets this)
         self._today = today
         self._last_day = today()
-        self.day_timer = QTimer(self)  # looks at the PC clock every 30 seconds
+        self.day_timer = QTimer(self)  # looks at the PC clock every 30 seconds (the day; closing time)
         self.day_timer.timeout.connect(self.check_day)
         self.day_timer.start(30_000)
 
@@ -80,6 +85,30 @@ class Store(QObject):
         if day != self._last_day:
             self._last_day = day
             self.day_changed.emit()
+        self.check_closing()
+
+    def check_closing(self, *, app_closing: bool = False) -> ClosingSummary | None:
+        """Boss OK's closing summary (spec 6.12, 0.2.4): made at closing time (looked at every
+        30 seconds), or as the app closes before it (`app_closing`), while a phone is added; the
+        phone link sends it to each phone. Gives it if one was made."""
+        try:
+            summary = closing.make_if_due(self.repo, self.repo.now(), self.today(), app_closing=app_closing)
+        except sqlite3.Error:
+            log.error("The closing summary could not be made", exc_info=True)
+            return None
+        if summary is not None:
+            log.info("Closing summary made for %s (%s)", summary.business_date, summary.why)
+            if self.phones is not None:
+                self.phones.signin.wake()  # the phones waiting are told at once
+        return summary
+
+    def set_closing_time(self, at: time, reason: str) -> bool:
+        """Admin → Boss's phones → Closing summary: logged; a time already past today makes
+        the summary at once (if none was made today)."""
+        changed = self.repo.set_closing_time(at, reason)
+        if changed:
+            self.check_closing()
+        return changed
 
     # ------------------------------------------------------------ actions
 

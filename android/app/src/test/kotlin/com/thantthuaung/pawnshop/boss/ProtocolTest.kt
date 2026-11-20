@@ -153,4 +153,33 @@ class ProtocolTest {
         assertEquals(Found("", emptyList(), "No loan found for 20 Oct 2026 and 999,000.",
             "Check the date and amount on the first line of the receipt."), none)
     }
+
+    @Test
+    fun theClosingSummaryIsReadOnlyFromANewerPcApp() { // 0.2.4
+        val told = Summary.parse(JSONObject("""{"phone": "Boss's Samsung", "requests": [], "items": {"latest": 3, "new": []},
+            "summary": {"id": 7, "line": "Today: collected 4,250,000 Ks · 12 items out · 2 receipts still with you",
+            "warning": "3 items to fetch not marked Done · 1 count still open", "time": "6:00 PM"}}"""))
+        assertEquals(Summary(7, "Today: collected 4,250,000 Ks · 12 items out · 2 receipts still with you",
+            "3 items to fetch not marked Done · 1 count still open", "6:00 PM"), told)
+        assertNull(Summary.parse(JSONObject("""{"requests": [], "summary": null}"""))) // none new
+        assertNull(Summary.parse(JSONObject("""{"requests": [], "items": {"latest": 3, "new": []}}"""))) // an older PC app
+    }
+
+    @Test
+    fun theTodayPageIsRead() { // 0.2.4
+        val today = Today.parse(JSONObject("""{"today": "Fri 20 Nov 2026", "collected": "4,431,000", "nothing": false,
+            "items_out": 13, "with_boss": 2, "not_done": 0, "open_counts": 0,
+            "line": "Today: collected 4,431,000 Ks · 13 items out · 2 receipts still with you", "warning": "",
+            "closing_time": "6:00 PM", "sent": true, "summary": "Closing summary sent at 6:00 PM.",
+            "changed": "Changed after the summary at 6:00 PM",
+            "said": "The summary said: collected 4,250,000 Ks · 12 items out"}"""))
+        assertEquals(Today("Fri 20 Nov 2026", "4,431,000", false, 13, 2, 0, 0,
+            "Today: collected 4,431,000 Ks · 13 items out · 2 receipts still with you", "", "6:00 PM", true,
+            "Closing summary sent at 6:00 PM.", "Changed after the summary at 6:00 PM",
+            "The summary said: collected 4,250,000 Ks · 12 items out"), today)
+        val empty = Today.parse(JSONObject("""{"collected": "0", "nothing": true, "sent": false,
+            "summary": "The closing summary goes at 6:00 PM.", "changed": "", "said": ""}"""))
+        assertEquals(listOf(true, false, 0, "The closing summary goes at 6:00 PM.", ""),
+            listOf(empty.nothing, empty.sent, empty.itemsOut, empty.summary, empty.changed))
+    }
 }

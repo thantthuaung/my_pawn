@@ -2,6 +2,7 @@
 // Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
 package com.thantthuaung.pawnshop.boss
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,7 +11,9 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -20,18 +23,24 @@ import android.os.SystemClock
  * service waits on the shop's laptop over the Wi-Fi (no internet, no push service: the
  * laptop answers the moment the PC asks or an item comes out, or after 25 seconds, and it
  * asks again), and the phone buzzes with what the PC asks, or briefly for an item to fetch
- * (0.2.0). It keeps one quiet notification while it runs.
+ * (0.2.0), and (0.2.4) with the closing summary. It keeps one quiet notification while it runs.
  */
 object Buzz {
     private const val LISTENING = "listening"
     private const val ASKS = "asks"
     private const val ITEMS = "items"
+    private const val SUMMARY = "summary"
     const val LISTENING_ID = 1
     private const val ASK_ID = 2
+    private const val SUMMARY_ID = 3
     private const val ITEM_ID = 100 // + the item's id: one notification for each
     const val PAGE = "page" // which page a tap opens
     const val PAGE_APPROVE = "approve"
     const val PAGE_ITEMS = "items"
+    const val PAGE_TODAY = "today"
+
+    /** The closing summary showing (its figures go back in when the phone is unlocked); none after a restart. */
+    @Volatile private var summaryShown: Summary? = null
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
@@ -48,11 +57,16 @@ object Buzz {
                 vibrationPattern = longArrayOf(0, 250) // a short buzz
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
+            NotificationChannel(SUMMARY, context.getString(R.string.buzz_channel_summary), NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 400, 200, 400) // two buzzes
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            },
         ))
     }
 
     private fun open(context: Context, page: String = PAGE_ITEMS): PendingIntent = PendingIntent.getActivity(context,
-        if (page == PAGE_APPROVE) 1 else 2,
+        when (page) { PAGE_APPROVE -> 1; PAGE_TODAY -> 3; else -> 2 },
         Intent(context, MainActivity::class.java).putExtra(PAGE, page)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -121,6 +135,59 @@ object Buzz {
             .build())
     }
 
+    /** Locked: the lock screen is up, or the screen is off (it locks). */
+    fun locked(context: Context): Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+        !context.getSystemService(PowerManager::class.java).isInteractive
+
+    /**
+     * The closing summary (0.2.4): a buzz, and a tap opens the Today page. On a locked phone only
+     * "Closing summary · tap to see": no amounts. The full line ("Today: collected 4,250,000 Ks · …",
+     * and what is not done, if anything) only while the phone is unlocked: the service puts it in
+     * when the phone is unlocked and takes it out when the screen goes off, whatever Android's own
+     * lock-screen setting is ("show sensitive content" or not). A newer summary buzzes again.
+     */
+    fun summary(context: Context, summary: Summary) {
+        summaryShown = summary
+        manager(context).cancel(SUMMARY_ID) // a new one buzzes, even if the last is still showing
+        showSummary(context, full = !locked(context), alert = true)
+    }
+
+    /** The summary, as it is showing, with its figures (unlocked) or without (locked): no buzz again. */
+    fun summaryFor(context: Context, full: Boolean) {
+        if (manager(context).activeNotifications.none { it.id == SUMMARY_ID }) return // seen, or swiped away
+        showSummary(context, full = full && summaryShown != null, alert = false)
+    }
+
+    private fun showSummary(context: Context, full: Boolean, alert: Boolean) {
+        val hidden = Notification.Builder(context, SUMMARY)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.summary_notify_locked))
+            .build()
+        val builder = Notification.Builder(context, SUMMARY)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(hidden)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setOnlyAlertOnce(!alert)
+            .setAutoCancel(true)
+            .setContentIntent(open(context, PAGE_TODAY))
+        val shown = summaryShown
+        if (full && shown != null) {
+            val text = if (shown.warning.isEmpty()) shown.line else "${shown.line}\n${shown.warning}"
+            builder.setContentTitle(context.getString(R.string.summary_notify_title))
+                .setContentText(shown.line)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+        } else {
+            builder.setContentTitle(context.getString(R.string.summary_notify_locked))
+        }
+        manager(context).notify(SUMMARY_ID, builder.build())
+    }
+
+    /** The Today page is open: the summary's notification has done its job. */
+    fun clearSummary(context: Context) {
+        manager(context).cancel(SUMMARY_ID)
+    }
+
     /** The Items page is open: its notifications have done their job. */
     fun clearItems(context: Context) {
         manager(context).activeNotifications.filter { it.id >= ITEM_ID }.forEach { manager(context).cancel(it.id) }
@@ -146,11 +213,31 @@ class BuzzService : Service() {
     @Volatile private var running = false
     private var worker: Thread? = null
 
+    /** 0.2.4: the closing summary's figures go in when the phone is unlocked, and out when the screen goes off. */
+    private val lock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> Buzz.summaryFor(context, full = false)
+                Intent.ACTION_USER_PRESENT -> Buzz.summaryFor(context, full = true)
+            }
+        }
+    }
+    private var watching = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Buzz.channels(this)
         startForeground(Buzz.LISTENING_ID, Buzz.listening(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (!watching) {
+            val screen = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            // Only Android itself sends these two (protected broadcasts)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(lock, screen, RECEIVER_EXPORTED) else registerReceiver(lock, screen)
+            watching = true
+        }
         if (!running) {
             running = true
             worker = Thread(::listen, "boss-ok-buzz").apply { start() }
@@ -161,6 +248,10 @@ class BuzzService : Service() {
     override fun onDestroy() {
         running = false
         worker?.interrupt()
+        if (watching) {
+            unregisterReceiver(lock)
+            watching = false
+        }
         super.onDestroy()
     }
 
@@ -176,7 +267,7 @@ class BuzzService : Service() {
         while (running) {
             if (!saved.isSetUp || !saved.buzz) return stopSelf()
             try {
-                val path = "/app/wait?seen=$seen" + when {
+                val path = "/app/wait?seen=$seen&summary=${saved.summarySeen}" + when {
                     items != null -> "&items=$items"
                     first -> "&timeout=0"
                     else -> ""
@@ -188,6 +279,11 @@ class BuzzService : Service() {
                 NewItems.parse(body)?.let { told ->
                     if (items != null) told.new.forEach { Buzz.item(this, it) }
                     items = told.latest
+                }
+                // 0.2.4: today's closing summary, once (the laptop sends only one newer than the phone's)
+                Summary.parse(body)?.takeIf { it.id > saved.summarySeen }?.let { summary ->
+                    Buzz.summary(this, summary)
+                    saved.summarySeen = summary.id
                 }
                 val request = Waiting.list(body).firstOrNull()
                 when {

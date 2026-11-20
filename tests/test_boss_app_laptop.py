@@ -672,6 +672,8 @@ def test_migration_16_keeps_the_items_so_far_as_paid(tmp_path):
                                     ItemType.NORMAL) for n in (1, 2)])
     tx_ids = [repo.redeem(loan.id, today=TODAY, expected_total=repo.quote_redeem(loan, TODAY).total).transaction.id
               for loan in loans]
+    conn.execute("DROP TABLE closing_summary_phones")  # before 0.2.4 (migration 17)
+    conn.execute("DROP TABLE closing_summaries")
     conn.execute("DROP TABLE fetch_items")  # back to version 15's table, with two items, one done
     conn.execute("""CREATE TABLE fetch_items (id INTEGER PRIMARY KEY, transaction_id INTEGER NOT NULL UNIQUE
                     REFERENCES transactions (id), business_date TEXT NOT NULL, came_out_at TEXT NOT NULL,
@@ -684,7 +686,7 @@ def test_migration_16_keeps_the_items_so_far_as_paid(tmp_path):
 
     conn = db.connect(path)  # upgraded as it opens
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 16
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 17
         repo = Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
         kept = repo.fetch_items(TODAY)
         assert [(i.id, i.item_code, i.state, i.paid_at, i.done, i.done_by) for i in kept] == [

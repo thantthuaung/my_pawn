@@ -659,6 +659,39 @@ def _v16_items_while_counted(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX idx_fetch_items_buzz ON fetch_items (buzz)")
 
 
+def _v17_closing_summaries(conn: sqlite3.Connection) -> None:
+    # 20 Nov 2026 (spec 6.12, Boss OK 0.2.4): the closing summary on the boss's phone. A row
+    # for each summary made (at closing time, or as the app closed before it), with the
+    # figures it said; and a row for each phone it was sent to (so it goes once to each).
+    conn.execute(
+        """
+        CREATE TABLE closing_summaries (
+            id            INTEGER PRIMARY KEY,
+            business_date TEXT    NOT NULL,
+            made_at       TEXT    NOT NULL,
+            why           TEXT    NOT NULL CHECK (why IN ('closing_time', 'app_closing')),
+            collected     INTEGER NOT NULL,
+            items_out     INTEGER NOT NULL,
+            with_boss     INTEGER NOT NULL,
+            not_done      INTEGER NOT NULL,
+            open_counts   INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_closing_summaries_day ON closing_summaries (business_date)")
+    conn.execute(
+        """
+        CREATE TABLE closing_summary_phones (
+            summary_id INTEGER NOT NULL REFERENCES closing_summaries (id),
+            phone_id   TEXT    NOT NULL,
+            phone      TEXT    NOT NULL,
+            sent_at    TEXT    NOT NULL,
+            PRIMARY KEY (summary_id, phone_id)
+        )
+        """
+    )
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -678,6 +711,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v14_boss_ok_app_only,
     _v15_items_to_fetch,
     _v16_items_while_counted,
+    _v17_closing_summaries,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -24,8 +24,8 @@ from pawnshop.phone.certs import Certs
 from pawnshop.phone.signin import WAIT_LONGEST, NotAPhone, Signin, SigninError, Waiting
 
 # The Boss OK app's requests, as PHONE_APP_PLAN.md describes them (2: Items to fetch, Look up;
-# 3: Look up by the receipt's first line)
-APP_API = 3
+# 3: Look up by the receipt's first line; 4: the closing summary and the Today page)
+APP_API = 4
 NOT_HERE = b"Not here. Scan Admin's QR code in the Boss OK app."
 
 
@@ -95,9 +95,22 @@ def _handler(signin: Signin,
                     seen = query.get("seen", [""])[0]
                     timeout = float(query.get("timeout", [WAIT_LONGEST])[0])
                     after = int(query["items"][0]) if query.get("items", [""])[0].strip() else None
-                    requests, latest = signin.wait_for_request(token, seen, timeout, after)
-                    new = signin.items_after(token, after) if after is not None and latest > after else []
-                    self._json(200, {"phone": phone.name, "requests": requests, "items": {"latest": latest, "new": new}})
+                    # 0.2.4: the newest closing summary the phone has (an older app doesn't ask)
+                    had = int(query["summary"][0]) if query.get("summary", [""])[0].strip() else None
+                    if had is not None:
+                        signin.summary_had(token, had)  # the one it has: logged as got, once
+                    with signin.answering():
+                        requests, latest = signin.wait_for_request(token, seen, timeout, after, had)
+                        new = signin.items_after(token, after) if after is not None and latest > after else []
+                        answer = {"phone": phone.name, "requests": requests, "items": {"latest": latest, "new": new}}
+                        summary = signin.summary_for(token, had) if had is not None else None
+                        if had is not None:
+                            answer["summary"] = summary
+                        self._json(200, answer)
+                        if summary is not None:  # it went out: logged when the phone says it has it
+                            signin.summary_sent(token, summary["id"])
+                elif method == "GET" and path == "/app/today":  # 0.2.4: the Today page
+                    self._json(200, signin.today(token))
                 elif method == "GET" and path == "/app/items":
                     self._json(200, signin.items(token))
                 elif method == "GET" and path.startswith("/app/items/") and path[len("/app/items/"):].isdigit():

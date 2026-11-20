@@ -236,3 +236,29 @@ def test_the_added_note_goes_away_by_itself():
     assert "listNote = null" in forget[:200]
     shown = int(re.search(r"const val ADDED_SHOWN_MS = (\d+)L", main).group(1))
     assert 3000 <= shown <= 8000  # long enough to read, short enough to be "a few seconds"
+
+
+def test_the_closing_summary_shows_no_amount_on_the_lock_screen():
+    """Boss OK 0.2.4 (spec 6.12): the lock screen says only "Closing summary · tap to see"; the
+    full line goes in only while the phone is unlocked, whatever Android's own lock-screen
+    setting is (checked on the virtual phone; this guards the code). The Today page only reads."""
+    boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
+    buzz = (boss / "Buzz.kt").read_text(encoding="utf-8")
+    show = buzz[buzz.index("private fun showSummary("):buzz.index("fun clearSummary(")]
+    assert ".setVisibility(Notification.VISIBILITY_PRIVATE)" in show and ".setPublicVersion(hidden)" in show
+    hidden = show[show.index("val hidden"):show.index("val builder")]
+    assert "R.string.summary_notify_locked" in hidden and "shown" not in hidden and ".setContentText" not in hidden
+    assert "if (full && shown != null)" in show  # the figures only when asked for in full
+    summary = buzz[buzz.index("fun summary("):buzz.index("fun summaryFor(")]
+    assert "full = !locked(context)" in summary
+    service = buzz[buzz.index("class BuzzService"):]
+    assert "Intent.ACTION_SCREEN_OFF -> Buzz.summaryFor(context, full = false)" in service
+    assert "Intent.ACTION_USER_PRESENT -> Buzz.summaryFor(context, full = true)" in service
+    assert "&summary=${saved.summarySeen}" in service and "saved.summarySeen = summary.id" in service
+    words = (ANDROID / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
+    assert '<string name="summary_notify_locked">Closing summary · tap to see</string>' in words
+    main = (boss / "MainActivity.kt").read_text(encoding="utf-8")
+    today = main[main.index("private fun showToday("):main.index("the boss's recent OKs")]
+    assert '"POST"' not in today and 'laptop.reach("GET", "/app/today")' in today  # read-only
+    assert "pulled(Screen.TODAY)" in today
+    assert "Buzz.PAGE_TODAY -> showToday()" in main  # a tap on the buzz opens it

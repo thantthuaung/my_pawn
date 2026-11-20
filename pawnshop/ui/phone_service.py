@@ -25,6 +25,9 @@ from pawnshop.ui import strings as s
 from pawnshop.ui.qr import lan_addresses
 
 log = logging.getLogger("pawnshop")
+CLOSE_SECONDS = 3.0  # as the app closes, how long it waits for the phones' answers to go out
+CONFIRM_SECONDS = 1.5  # ... and for a phone sent a closing summary to say it has it
+LAST_ANSWERS_SECONDS = 0.5
 
 
 class PhoneService:
@@ -127,17 +130,25 @@ class PhoneService:
             self.start()
 
     def close(self) -> None:
-        """The app is closing: what still waits is cancelled (logged); the link stops."""
+        """The app is closing: what still waits is cancelled (logged); the phones waiting are
+        answered (with a closing summary made as it closes, 0.2.4), up to a few seconds; the
+        link stops; then nothing more reads the database."""
         if self.closed:
             return
         self.closed = True
         try:
             self.signin.cancel_all()
+            self.signin.answer_waits(CLOSE_SECONDS)
+            self.signin.wait_for_summaries(CONFIRM_SECONDS)
         finally:
-            if self.server is not None:
-                self.server.stop()
-            self.server = None
-            self.storage.close()
+            try:
+                if self.server is not None:
+                    self.server.stop()
+                    self.signin.answer_waits(LAST_ANSWERS_SECONDS)  # any that came in meanwhile
+                self.signin.log_unconfirmed()
+            finally:
+                self.server = None
+                self.storage.close()
 
     def reload(self) -> None:
         """After a restore: the phones and settings as they are now in the database."""

@@ -1,7 +1,8 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""Admin → Boss's phones (spec 6.12): the phones, adding and removing one, and this laptop
-on the Wi-Fi (its address now, for information, and the port).
+"""Admin → Boss's phones (spec 6.12): the phones, adding and removing one, the closing
+summary's time (Boss OK 0.2.4), and this laptop on the Wi-Fi (its address now, for
+information, and the port).
 
 Adding the first phone takes the boss password once, on the PC. After that, adding or
 removing a phone takes the boss's OK on his phone ("Type the password here instead"
@@ -10,10 +11,13 @@ scanning the QR code in the Boss OK app.
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
+from pawnshop import closing
 from pawnshop.phone.signin import ADD_CODE_SECONDS, Phone, SigninError
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_check import BossCheck
@@ -50,6 +54,11 @@ def _hint(text: str) -> QLabel:
     return label(text, "secondary", wrap=True)
 
 
+def _hide(*widgets: QWidget) -> None:
+    for widget in widgets:
+        widget.hide()
+
+
 def _column(width: int) -> tuple[QHBoxLayout, QVBoxLayout]:
     """A column of fixed width at the left of a card (as admin.py's): with a maximum
     width instead, Qt plans wrapped text as if it were full width, and squashes the
@@ -75,6 +84,7 @@ class PhonesSection(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(20)
         layout.addWidget(self._phones_card())
+        layout.addWidget(self._closing_card())
         layout.addWidget(self._laptop_card())
         self.add_timer = QTimer(self)
         self.add_timer.setInterval(ADD_POLL_MS)
@@ -284,6 +294,64 @@ class PhonesSection(QWidget):
     def _not_approved(self) -> None:
         self.pending = None
 
+    # ------------------------------------------------------------ the closing summary (Boss OK 0.2.4)
+
+    def _closing_card(self) -> Card:
+        card = Card(s.CLOSING_TITLE, s.CLOSING_HINT)
+        card.body.setSpacing(16)
+        line, column = _column(LAPTOP_COLUMN)
+        self.closing_input = QLineEdit()
+        tabular(self.closing_input)
+        time_line, time_column = _column(160)
+        time_column.addLayout(field(s.CLOSING_TIME_FIELD, self.closing_input))
+        column.addLayout(time_line)
+        self.closing_error = message("", "danger")
+        self.closing_saved = message("", "success")
+        for widget in (self.closing_error, self.closing_saved):
+            widget.hide()
+            column.addWidget(widget)
+        self.closing_today = message("", "info")
+        column.addWidget(self.closing_today)
+        card.body.addLayout(line)
+        self.closing_button = button(s.SAVE_CLOSING_TIME, "primary")
+        self.closing_button.setProperty("variant", "tall")
+        card.body.addWidget(self.closing_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.closing_button.clicked.connect(self.save_closing_time)
+        self.closing_input.returnPressed.connect(self.save_closing_time)
+        self.closing_input.textEdited.connect(lambda: _hide(self.closing_error, self.closing_saved))
+        return card
+
+    def save_closing_time(self) -> None:
+        """Logged (the change log); a time already past today makes today's summary at once."""
+        _hide(self.closing_error, self.closing_saved)
+        at = closing.parse_time(self.closing_input.text())
+        if at is None:
+            set_message(self.closing_error, s.CLOSING_TIME_NOT_READ, "danger")
+            self.closing_input.setFocus()
+            return
+        changed = self.store.set_closing_time(at, s.CLOSING_TIME_REASON)
+        self._show_closing()
+        set_message(self.closing_saved, s.CLOSING_TIME_SAVED.format(time=self.closing_input.text())
+                    if changed else s.NOTHING_CHANGED, "success" if changed else "info")
+
+    def _show_closing(self) -> None:
+        """The time, and today's summary: not made yet, or made and which phones have it."""
+        repo = self.store.repo
+        at = s.clock_time(datetime.combine(self.store.today(), repo.closing_time()))
+        self.closing_input.setText(at)
+        summary = repo.latest_closing_summary(self.store.today())
+        if not self.service.has_phones():
+            text = s.CLOSING_NO_PHONE
+        elif summary is None:
+            text = s.CLOSING_NOT_YET.format(time=at)
+        else:
+            phones = repo.closing_summary_phones(summary.id)
+            sent = s.CLOSING_SENT_TO.format(phones=", ".join(
+                f"{phone} ({s.clock_time(datetime.fromisoformat(when))})" for phone, when in phones))
+            made = s.clock_time(datetime.fromisoformat(summary.made_at))
+            text = s.CLOSING_MADE.format(time=made, phones=sent if phones else s.CLOSING_NO_PHONE_YET)
+        set_message(self.closing_today, text, "info")
+
     # ------------------------------------------------------------ this laptop on the Wi-Fi
 
     def _laptop_card(self) -> Card:
@@ -360,6 +428,8 @@ class PhonesSection(QWidget):
         self._show_address()
         self.port_input.setText(str(self.service.signin.settings.port))
         self._port_edited()
+        _hide(self.closing_error, self.closing_saved)
+        self._show_closing()
 
     def hideEvent(self, event: QHideEvent) -> None:
         """Left (another section, tab, or Lock): the QR code goes."""

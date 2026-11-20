@@ -16,8 +16,8 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from dataclasses import asdict, dataclass, replace
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
@@ -43,8 +43,15 @@ PHONE_LOG = "phone"  # the change log's name for phone sign-in rows (old_value: 
 # The boss's OKs: how each request ended (Admin → Change log → Boss's OKs only; the app's recent OKs).
 PHONE_OKS = ("approved", "refused", "expired", "cancelled", "check_failed")
 FETCH_LOG = "fetch"  # the change log's name for Boss OK's Items to fetch: done, put_back or not_done (spec 6.12)
+# Boss OK's closing summary (spec 6.12, 0.2.4): when it goes ("HH:MM", Admin → Boss's phones; 6:00 pm until set),
+# and the change log's name for one sent to a phone (old_value "sent"; new_value: JSON, its figures).
+CLOSING_TIME = "closing_time"
+DEFAULT_CLOSING_TIME = time(18, 0)
+SUMMARY_LOG = "closing_summary"
+SUMMARY_AT_CLOSING_TIME, SUMMARY_APP_CLOSING = "closing_time", "app_closing"  # why it was made
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP, *PHONE_KEYS,
+    CLOSING_TIME,
 }
 BOSS_SCREEN_ON, CUSTOMER_SCREEN_ON = "boss_screen_on", "customer_screen_on"  # which screen shows them
 CUSTOMER_SCREEN_OPEN = "customer_screen_open"  # "1" while it is open, so it opens again on start
@@ -511,6 +518,29 @@ class FetchItem:
     @property
     def done(self) -> bool:
         return self.done_at is not None
+
+
+@dataclass(frozen=True)
+class ClosingFigures:
+    """What Boss OK's closing summary says (spec 6.12, 0.2.4)."""
+
+    collected: int  # Reports → Counter report → Total collected, for the day (the same code)
+    items_out: int  # items given back to customers that day: its redeems, of every kind
+    with_boss: int  # receipts for the boss to write, not given back yet (from any day)
+    not_done: int  # Items to fetch not marked Done yet (as the list shows them: the day's, and earlier ones)
+    open_counts: int  # Send to count, not counted or cancelled yet (from any day)
+
+
+@dataclass(frozen=True)
+class ClosingSummary:
+    """A closing summary made: for which day, when, why (closing time, or the app closing
+    before it), and what it said."""
+
+    id: int
+    business_date: date
+    made_at: str
+    why: str
+    figures: ClosingFigures
 
 
 @dataclass(frozen=True)
@@ -1164,6 +1194,87 @@ class Repo:
             event = ("put_back" if item.state == FETCH_CANCELLED else "done") if done else "not_done"
             self._audit(item.loan_id, FETCH_LOG, event, json.dumps(details, ensure_ascii=False), None)
         return True
+
+    # ------------------------------------------------------------ Boss OK's closing summary (spec 6.12, 0.2.4)
+
+    def closing_time(self) -> time:
+        """When the closing summary goes (Admin → Boss's phones): 6:00 pm until it is set."""
+        value = self.get_setting(CLOSING_TIME)
+        try:
+            return time.fromisoformat(value) if value else DEFAULT_CLOSING_TIME
+        except ValueError:
+            return DEFAULT_CLOSING_TIME
+
+    def set_closing_time(self, at: time, reason: str) -> bool:
+        """Set it in Admin (hours and minutes), logged. False if it did not change."""
+        at = at.replace(second=0, microsecond=0)
+        with transaction(self.conn):
+            old = self.closing_time()
+            if at == old:
+                return False
+            self._put_setting(CLOSING_TIME, at.strftime("%H:%M"))
+            self._audit(None, CLOSING_TIME, old.strftime("%H:%M"), at.strftime("%H:%M"), reason)  # from 6:00 PM, unset
+        return True
+
+    def add_closing_summary(self, day: date, why: str, figures: ClosingFigures) -> ClosingSummary:
+        """A closing summary for `day`, made now: the phones are sent it (the newest of the day)."""
+        if why not in (SUMMARY_AT_CLOSING_TIME, SUMMARY_APP_CLOSING):
+            raise InvalidInput(f"a closing summary is made at closing time or as the app closes, not {why!r}")
+        with transaction(self.conn):
+            cur = self.conn.execute(
+                "INSERT INTO closing_summaries (business_date, made_at, why, collected, items_out, with_boss, not_done,"
+                " open_counts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (day.isoformat(), self._stamp(), why, figures.collected, figures.items_out, figures.with_boss,
+                 figures.not_done, figures.open_counts),
+            )
+        return self.closing_summary(cur.lastrowid)
+
+    @staticmethod
+    def _closing_summary(row: sqlite3.Row) -> ClosingSummary:
+        return ClosingSummary(row["id"], date.fromisoformat(row["business_date"]), row["made_at"], row["why"],
+                              ClosingFigures(row["collected"], row["items_out"], row["with_boss"], row["not_done"],
+                                             row["open_counts"]))
+
+    def closing_summary(self, summary_id: int) -> ClosingSummary:
+        row = self.conn.execute("SELECT * FROM closing_summaries WHERE id = ?", (summary_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"closing summary {summary_id} not found")
+        return self._closing_summary(row)
+
+    def latest_closing_summary(self, day: date) -> ClosingSummary | None:
+        """The day's newest closing summary, if one was made."""
+        row = self.conn.execute(
+            "SELECT * FROM closing_summaries WHERE business_date = ? ORDER BY id DESC LIMIT 1", (day.isoformat(),)
+        ).fetchone()
+        return None if row is None else self._closing_summary(row)
+
+    def closing_summary_sent(self, summary_id: int, phone_id: str, phone: str, at: str | None = None) -> bool:
+        """A phone has it (at `at`; None: now): once for each phone, with a change-log row at
+        that time (History shows it, with the phone). False if that phone had it already."""
+        stamp = at or self._stamp()
+        with transaction(self.conn):
+            summary = self.closing_summary(summary_id)
+            cur = self.conn.execute(
+                "INSERT OR IGNORE INTO closing_summary_phones (summary_id, phone_id, phone, sent_at) VALUES (?, ?, ?, ?)",
+                (summary_id, phone_id, phone, stamp),
+            )
+            if cur.rowcount == 0:
+                return False
+            details = {"phone": phone, "day": summary.business_date.isoformat(), "made_at": summary.made_at,
+                       "why": summary.why, **asdict(summary.figures)}
+            self.conn.execute(
+                "INSERT INTO audit_log (at, loan_id, what, old_value, new_value, reason) VALUES (?, NULL, ?, 'sent', ?, NULL)",
+                (stamp, SUMMARY_LOG, json.dumps(details, ensure_ascii=False)),
+            )
+        return True
+
+    def closing_summary_phones(self, summary_id: int) -> list[tuple[str, str]]:
+        """Which phones a summary went to, and when: [(phone, sent_at)], first first."""
+        rows = self.conn.execute(
+            "SELECT phone, sent_at FROM closing_summary_phones WHERE summary_id = ? ORDER BY sent_at, phone",
+            (summary_id,),
+        )
+        return [(row["phone"], row["sent_at"]) for row in rows]
 
     def loan_by_item_code(self, code: str) -> Loan | None:
         """The loan with this item number (any capitals), for Boss OK's Look up."""

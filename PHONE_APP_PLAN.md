@@ -30,8 +30,14 @@
   moment it is sent to count (Counting, then Paid in the same place, or Cancelled: put it back);
   pull to refresh (AndroidX SwipeRefreshLayout 1.2.0) on Items, Approve, the Look up results and
   Recent OKs.
-- **Next:** the demo (`DEMO.md`), then the shop test (`WINDOWS_CHECKLIST.md`, part 6), with
-  the zip made when Thant goes to the shop.
+- **Boss OK 0.2.4 (20 Nov 2026, Thant's word; the demo was cancelled):** the closing summary.
+  At the closing time set in Admin (6:00 PM until set), or as the PC app closes before it, the
+  boss's phone buzzes with today's summary: Total collected (Reports' own figure), the items
+  given back, the receipts still with him, and only if any, what is not done (spec 6.12). The
+  lock screen says only "Closing summary · tap to see"; the full line only while unlocked. A
+  tap opens the Today page (also in More), live and read-only (API 4 below). Migration 17.
+- **Next:** the shop test (`WINDOWS_CHECKLIST.md`, part 6), with the zip made when Thant goes
+  to the shop. The demo of 20 Nov was cancelled; the AI assistant (planned 19 Nov) is on hold.
 
 ## Decisions for Thant (made overnight, 18 Nov 2026: the safer choice each time)
 
@@ -260,6 +266,26 @@ says `"api": 3`. Boss OK 0.2.3 against an older PC app says to use By item numbe
   or cancelled. `latest` and `items=` are now the buzz's number, not an item's id: a new
   item and a cancelled count each take the next one (not turning paid), so `new` holds both;
   an older Boss OK works as before with it.
+
+**API 4 (Boss OK 0.2.4, 20 Nov 2026): the closing summary and the Today page.** `/app/hello`
+says `"api": 4`.
+
+- `GET /app/wait?…&summary=<id>`: `id` is the newest closing summary the phone has (0 for
+  none). The wait also answers at once when there is one of today's newer than it, and the
+  answer adds `summary: {id, line, warning, time}` (or `null`): `line` "Today: collected
+  4,250,000 Ks · 12 items out · 2 receipts still with you", `warning` "3 items to fetch not
+  marked Done · 1 count still open" or empty, `time` when it was made ("6:00 PM"). Only
+  today's, never an earlier day's. The phone buzzes and keeps its id, and its next wait names
+  it: then the laptop logs that this phone has it (once). Without `summary=` (an older Boss OK)
+  nothing changes.
+- `GET /app/today` → `{today, collected, nothing, items_out, with_boss, not_done, open_counts,
+  line, warning, closing_time, sent, summary, changed, said}`: today's figures now (`collected`
+  as Reports shows it, with commas; `nothing`: none yet), `summary` the summary's state in words
+  ("The closing summary goes at 6:00 PM.", "Closing summary sent at 6:00 PM."), and if money
+  came in after it, `changed` ("Changed after the summary at 6:00 PM") and `said` ("The summary
+  said: collected 4,250,000 Ks · 12 items out"). Read-only.
+- The app closing answers the waiting phones at once (with a summary made as it closes) and
+  waits a moment for them before the link stops.
 
 ## The signing key
 

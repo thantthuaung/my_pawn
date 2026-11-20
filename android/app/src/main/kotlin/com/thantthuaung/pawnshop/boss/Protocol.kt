@@ -206,3 +206,34 @@ data class Found(val matches: String, val loans: List<FoundLoan>, val problem: S
         }
     }
 }
+
+/**
+ * The closing summary (0.2.4), as the buzz is given it: none from an older PC app, or none
+ * new. `line`: "Today: collected 4,250,000 Ks · 12 items out · 2 receipts still with you";
+ * `warning` only if something is not done ("3 items to fetch not marked Done · 1 count still
+ * open"); `time`: when it was made, as the PC writes it.
+ */
+data class Summary(val id: Long, val line: String, val warning: String, val time: String) {
+    companion object {
+        fun parse(body: JSONObject): Summary? {
+            val r = body.optJSONObject("summary") ?: return null
+            return Summary(r.getLong("id"), r.optString("line"), r.optString("warning"), r.optString("time"))
+        }
+    }
+}
+
+/**
+ * The Today page (0.2.4), live and read-only: today's figures as the PC works them out (Total
+ * collected is Reports' own), what is not done yet, and the closing summary: when it goes, when
+ * it was sent, and if money came in after it, what it said.
+ */
+data class Today(val today: String, val collected: String, val nothing: Boolean, val itemsOut: Int, val withBoss: Int,
+                 val notDone: Int, val openCounts: Int, val line: String, val warning: String, val closingTime: String,
+                 val sent: Boolean, val summary: String, val changed: String, val said: String) {
+    companion object {
+        fun parse(r: JSONObject) = Today(r.optString("today"), r.optString("collected"), r.optBoolean("nothing"),
+            r.optInt("items_out"), r.optInt("with_boss"), r.optInt("not_done"), r.optInt("open_counts"),
+            r.optString("line"), r.optString("warning"), r.optString("closing_time"), r.optBoolean("sent"),
+            r.optString("summary"), r.optString("changed"), r.optString("said"))
+    }
+}

@@ -189,6 +189,20 @@
     <!-- 0.2.0: More -->
     <string name="more_title">More</string>
 
+    <!-- 0.2.4: the closing summary and the Today page -->
+    <string name="buzz_channel_summary">Closing summary</string>
+    <string name="summary_notify_title">Closing summary</string>
+    <string name="summary_notify_locked">Closing summary · tap to see</string>
+    <string name="today_title">Today</string>
+    <string name="today_collected">Collected today</string>
+    <string name="today_nothing">Nothing collected yet</string>
+    <string name="today_collected_detail">As in Reports: Total collected</string>
+    <string name="today_items_out">Items out</string>
+    <string name="today_with_you">Receipts still with you</string>
+    <string name="today_not_done">Not done yet</string>
+    <string name="today_read_only">Read-only. It updates by itself; pull down to refresh.</string>
+    <string name="today_old_pc">The PC\'s app is older: it has no Today page yet.</string>
+
     <!-- What went wrong -->
     <string name="error_unreachable">The shop\'s laptop does not answer. Is this phone on the shop\'s Wi-Fi, and the app open on the PC?</string>
     <string name="error_not_found">The shop\'s laptop is not on this Wi-Fi. Is this phone on the shop\'s Wi-Fi, and the app open on the PC?</string>

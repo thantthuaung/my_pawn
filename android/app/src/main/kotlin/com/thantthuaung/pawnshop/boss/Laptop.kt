@@ -45,6 +45,8 @@ class Saved(context: Context) {
     var computer: String get() = prefs.getString("computer", "") ?: ""; set(v) = prefs.edit().putString("computer", v).apply()
     var phoneName: String get() = prefs.getString("phone", "") ?: ""; set(v) = prefs.edit().putString("phone", v).apply()
     var buzz: Boolean get() = prefs.getBoolean("buzz", false); set(v) = prefs.edit().putBoolean("buzz", v).apply()
+    /** The newest closing summary this phone has buzzed with (0.2.4): the laptop sends only a newer one. */
+    var summarySeen: Long get() = prefs.getLong("summary", 0L); set(v) = prefs.edit().putLong("summary", v).apply()
 
     val isSetUp: Boolean get() = !token.isNullOrEmpty() && pin.isNotEmpty()
 

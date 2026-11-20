@@ -60,7 +60,8 @@ import java.util.concurrent.Executors
  * OKs, the boss password, the buzz, this phone).
  */
 class MainActivity : ComponentActivity() {
-    private enum class Screen { SETUP, SCAN, ADDING, ITEMS, ITEM, APPROVE, LOOKUP, LOAN, MORE, PASSWORD, HISTORY, CHANGE_PASSWORD, ABOUT }
+    private enum class Screen { SETUP, SCAN, ADDING, ITEMS, ITEM, APPROVE, LOOKUP, LOAN, MORE, PASSWORD, HISTORY, CHANGE_PASSWORD, ABOUT,
+        TODAY }
 
     private lateinit var ui: Ui
     private lateinit var saved: Saved
@@ -96,6 +97,13 @@ class MainActivity : ComponentActivity() {
     private var lastList = 0L
     private var item: FetchDetail? = null
     private var itemId = 0
+
+    // What the Today page shows (0.2.4), kept between polls.
+    private var todayData: Today? = null
+    private var todayProblem: String? = null
+    private var todayOld = false // the PC's app has no Today page yet
+    private var todayFetching = false
+    private var lastToday = 0L
 
     // What the Look up page shows.
     private var lookupTyped = ""
@@ -141,7 +149,7 @@ class MainActivity : ComponentActivity() {
                     Screen.SCAN -> { stopScan(); showSetup(null) }
                     Screen.ADDING -> Unit
                     Screen.PASSWORD -> outward { showApprove() }
-                    Screen.HISTORY, Screen.CHANGE_PASSWORD -> outward { showMore() }
+                    Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.TODAY -> outward { showMore() }
                     Screen.ABOUT -> if (saved.isSetUp) outward { showMore() } else showSetup(null)
                     Screen.ITEM -> backToList()
                     Screen.LOAN -> backToLookup()
@@ -162,9 +170,13 @@ class MainActivity : ComponentActivity() {
         testLook(intent)
     }
 
-    /** A tap on a buzz: the OK opens Approve, an item the list; else the list. */
+    /** A tap on a buzz: the OK opens Approve, an item the list, the closing summary (0.2.4) Today; else the list. */
     private fun openPage(intent: Intent?) {
-        if (intent?.getStringExtra(Buzz.PAGE) == Buzz.PAGE_APPROVE) showApprove() else showItems()
+        when (intent?.getStringExtra(Buzz.PAGE)) {
+            Buzz.PAGE_APPROVE -> showApprove()
+            Buzz.PAGE_TODAY -> showToday()
+            else -> showItems()
+        }
     }
 
     /** Only in a test build (debuggable): the QR code's text handed to the app, for a phone with no camera to point. */
@@ -330,6 +342,7 @@ class MainActivity : ComponentActivity() {
             Screen.LOOKUP -> if (!byCode && found != null) searchLine(jump = false) else refreshed()
             Screen.LOAN -> fetchLoan()
             Screen.HISTORY -> loadHistory()
+            Screen.TODAY -> fetchToday(now = true)
             else -> refreshed()
         }
     }
@@ -1246,6 +1259,7 @@ class MainActivity : ComponentActivity() {
         if (!saved.isSetUp) return showSetup(null)
         val parts = mutableListOf<View>()
         if (screen == Screen.MORE || result?.first == getString(R.string.buzz_notify_refused)) result?.let { parts += ui.note(it.first, it.second) }
+        parts += ui.button(getString(R.string.today_title), Ui.Kind.SECOND) { inward { showToday() } }
         parts += ui.button(getString(R.string.recent_title), Ui.Kind.SECOND) { inward { showHistory() } }
         parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { inward { showChangePassword() } }
         parts += buzzCard()
@@ -1302,7 +1316,7 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------ asking the laptop while the app is open
 
     private val tabScreens = setOf(Screen.ITEMS, Screen.ITEM, Screen.APPROVE, Screen.LOOKUP, Screen.LOAN, Screen.MORE,
-        Screen.PASSWORD, Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.ABOUT)
+        Screen.PASSWORD, Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.ABOUT, Screen.TODAY)
 
     private val poll = object : Runnable {
         override fun run() {
@@ -1310,6 +1324,7 @@ class MainActivity : ComponentActivity() {
             if (!resumed || !saved.isSetUp || screen !in tabScreens) return
             fetch()
             if (screen == Screen.ITEMS) fetchList()
+            if (screen == Screen.TODAY) fetchToday()
             if (screen == Screen.ITEM && SystemClock.elapsedRealtime() - lastList >= POLL_MS) {
                 lastList = SystemClock.elapsedRealtime()
                 fetchItem()
@@ -1377,6 +1392,7 @@ class MainActivity : ComponentActivity() {
         status = "" to null
         list = null
         listNote = null
+        todayData = null
         lookup = null
         found = null
         shownLoan = null
@@ -1459,6 +1475,78 @@ class MainActivity : ComponentActivity() {
             problem, back { showApprove() },
         )))
         field.requestFocus()
+    }
+
+    // ------------------------------------------------------------ Today (0.2.4)
+
+    /**
+     * Today, live and read-only: Total collected (Reports' own figure), the items given back and
+     * the receipts still with the boss; what is not done yet; and the closing summary: when it
+     * goes, when it was sent, or, if money came in after it, "Changed after the summary at …" and
+     * what it said. It updates by itself; pull it down to refresh. `again`: drawn again in place.
+     */
+    private fun showToday(again: Boolean = false) {
+        if (!saved.isSetUp) return showSetup(null)
+        if (!again) Buzz.clearSummary(this)
+        show(Screen.TODAY, tabPage(Screen.MORE, getString(R.string.today_title), todayParts()) { pulled(Screen.TODAY) })
+        if (!again) {
+            startPolling()
+            fetchToday(now = true)
+        }
+    }
+
+    private fun todayParts(): List<View> {
+        val parts = mutableListOf<View>()
+        val data = todayData
+        if (data == null) {
+            parts += when {
+                todayOld -> ui.note(getString(R.string.today_old_pc), null)
+                todayProblem != null -> ui.note(todayProblem!!, false)
+                else -> small(getString(R.string.loading))
+            }
+            parts += back { showMore() }
+            return parts
+        }
+        todayProblem?.let { parts += ui.bar(it, amber = true) } // the figures below are from the last answer
+        parts += ui.totalBox(getString(R.string.today_collected),
+            if (data.nothing) getString(R.string.today_nothing) else getString(R.string.lookup_found_amount, data.collected),
+            getString(R.string.today_collected_detail))
+        parts += ui.card(ui.pairs(listOf(
+            getString(R.string.today_items_out) to data.itemsOut.toString(),
+            getString(R.string.today_with_you) to data.withBoss.toString(),
+        )))
+        if (data.warning.isNotEmpty()) parts += ui.notice(getString(R.string.today_not_done), data.warning)
+        if (data.changed.isNotEmpty()) parts += ui.notice(data.changed, data.said)
+        else parts += ui.text(data.summary, 16f, R.color.secondary, bold = true)
+        parts += small(getString(R.string.today_read_only))
+        parts += back { showMore() }
+        return parts
+    }
+
+    /** The figures from the laptop; drawn again only if they changed. `now`: not waiting for the next poll. */
+    private fun fetchToday(now: Boolean = false) {
+        val at = SystemClock.elapsedRealtime()
+        if (todayFetching || (!now && at - lastToday < TODAY_POLL_MS)) return
+        todayFetching = true
+        lastToday = at
+        io.execute {
+            val outcome = runCatching { Today.parse(laptop.reach("GET", "/app/today")) }
+            main.post {
+                todayFetching = false
+                if (screen == Screen.TODAY) refreshed()
+                val before = Triple(todayData, todayProblem, todayOld)
+                outcome.onSuccess {
+                    todayData = it
+                    todayProblem = null
+                    todayOld = false
+                }.onFailure { error ->
+                    if (error is LaptopError && error.notAPhone) return@post removed()
+                    if (error is LaptopError && error.message == "Not here") todayOld = true // an older PC app
+                    else todayProblem = error.message ?: getString(R.string.error_unreachable)
+                }
+                if (screen == Screen.TODAY && Triple(todayData, todayProblem, todayOld) != before) showToday(again = true)
+            }
+        }
     }
 
     // ------------------------------------------------------------ the boss's recent OKs
@@ -1623,5 +1711,6 @@ class MainActivity : ComponentActivity() {
         const val FIND_EVERY_MS = 30_000L
         const val TICK_SHOWN_MS = 1100L
         const val ADDED_SHOWN_MS = 5000L // the green "Added" note on Items
+        const val TODAY_POLL_MS = 10_000L // the Today page asks again by itself
     }
 }
