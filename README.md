@@ -914,6 +914,22 @@ saved first, as before every upgrade. A phone added in Boss OK keeps working.
 It runs the app's own tests, builds it, checks it is signed with Boss OK's key, and
 puts it in `dist/Boss-OK-<version>.apk`.
 
+**What it is built with** (`android/app/build.gradle.kts`, exact versions, each at least
+two weeks old when chosen): AndroidX Activity, CameraX and SwipeRefreshLayout, and ZXing
+for the QR code. For its tests on the Mac only (never in the app): JUnit, org.json, and
+**sqlite-jdbc 3.54.1.0** (Boss OK 0.3.0: SQLite on the Mac, to check the phone's answers on
+a copy of the records the PC made). Boss OK 0.3.0's encrypted copy on the phone will add
+SQLCipher for Android 4.20.0.
+
+**The PC and the phone agree (Boss OK 0.3.0).** `tests/shared/` holds the cases both must
+pass: the spec's section 4 tables, 10,000 random loans with the PC's figures, and a made-up
+shop's copy with the PC's own answers on it. After a change to the PC's rules or to what it
+answers the phone, `tests/test_shared_cases.py` fails until the files are made again:
+
+    venv/bin/python scripts/make_shared_cases.py
+
+then the app's own tests (`scripts/build_boss_app.py`) must pass against the new files.
+
 **Putting it on a phone.** First turn on the phone's Developer options (Samsung:
 Settings → About phone → Software information → tap **Build number** 7 times →
 your PIN). If USB debugging is greyed out on a Samsung, turn off Settings → Security

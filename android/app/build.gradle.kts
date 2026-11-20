@@ -65,4 +65,15 @@ dependencies {
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0") // pull to refresh (0.2.3)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814") // Android's own JSON, for the tests on the Mac
+    // 0.3.0: SQLite on the Mac, for the tests only: the phone's answers are checked on a copy of the
+    // records the PC made (tests/shared/). Released 29 Oct 2026.
+    testImplementation("org.xerial:sqlite-jdbc:3.54.1.0")
+}
+
+// 0.3.0: the cases the PC and the phone both pass (the PC's tests/shared/, made by
+// scripts/make_shared_cases.py): section 4's tables, 10,000 random loans, a copy and its answers.
+val sharedCases = rootProject.file("../tests/shared")
+tasks.withType<Test>().configureEach {
+    systemProperty("boss.shared", sharedCases.absolutePath)
+    inputs.dir(sharedCases)
 }

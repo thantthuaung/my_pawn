@@ -5,8 +5,10 @@
 The first half is every test case from section 4 of PAWN_SHOP_SPEC.md.
 The second half covers edge cases and the assumptions in section 10.
 """
+import json
 from datetime import date
 from decimal import Decimal as D
+from pathlib import Path
 
 import pytest
 
@@ -21,154 +23,82 @@ def options(owed):
     return [(option.months, option.is_all) for option in calc.renew_options(owed)]
 
 
-# ================================================= Section 4: rates
+# ================================================= Section 4, from the shared file
+# tests/shared/section4.json: the same cases Boss OK's CalcTest runs (Boss OK 0.3.0), so the
+# PC and the phone can never disagree; tests/test_shared_cases.py checks it against the spec.
+
+SECTION4 = json.loads((Path(__file__).parent / "shared" / "section4.json").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize(
-    "amount, rate",
-    [
-        (199_999, D("3")),
-        (2_000_000, D("3")),
-        (2_000_001, D("2.5")),
-        (2_400_000, D("2.5")),
-    ],
-)
-def test_rate(amount, rate):
-    assert calc.pick_rate(amount, SETTINGS) == rate
+@pytest.mark.parametrize("case", SECTION4["rates"], ids=lambda c: str(c["amount"]))
+def test_rate(case):
+    assert calc.pick_rate(case["amount"], SETTINGS) == D(case["rate"])
 
 
-# ========================================== Section 4: months owed
+@pytest.mark.parametrize("case", SECTION4["months_owed"], ids=lambda c: f"{c['start']}-{c['today']}")
+def test_months_owed(case):
+    owed = calc.months_owed(date.fromisoformat(case["start"]), date.fromisoformat(case["today"]))
+    assert owed.months == D(case["months"])
+    assert (owed.reason is MonthsReason.PAID_AHEAD) == case.get("paid_ahead", False)
 
 
-@pytest.mark.parametrize(
-    "start, today, owed",
-    [
-        (date(2026, 10, 1), date(2026, 10, 1), D("1")),
-        (date(2026, 10, 1), date(2026, 10, 20), D("1")),
-        (date(2026, 10, 1), date(2026, 11, 1), D("1")),
-        (date(2026, 10, 1), date(2026, 11, 2), D("1")),
-        (date(2026, 10, 1), date(2026, 11, 3), D("1.5")),
-        (date(2026, 10, 1), date(2026, 11, 11), D("1.5")),
-        (date(2026, 10, 1), date(2026, 11, 12), D("2")),
-        (date(2026, 9, 10), date(2026, 10, 21), D("2")),
-        (date(2027, 1, 31), date(2027, 2, 28), D("1")),
-        (date(2027, 1, 31), date(2027, 3, 31), D("2")),
-        (date(2026, 11, 10), date(2026, 11, 1), D("0")),  # paid ahead
-    ],
-)
-def test_months_owed(start, today, owed):
-    assert calc.months_owed(start, today).months == owed
+@pytest.mark.parametrize("case", SECTION4["rounding"], ids=lambda c: c["exact"])
+def test_rounding(case):
+    assert calc.round_interest(D(case["exact"])) == case["collected"]
+    if "difference" in case:
+        assert case["collected"] - D(case["exact"]) == D(case["difference"])
 
 
-# ============================================= Section 4: rounding
-
-
-@pytest.mark.parametrize(
-    "exact, collected, difference",
-    [
-        ("27300", 27_500, "200"),
-        ("13650", 13_500, "-150"),
-        ("6450", 6_500, "50"),
-        ("6150", 6_000, "-150"),
-        ("15000", 15_000, "0"),
-        ("17062.50", 17_000, "-62.50"),
-        ("1249", 1_000, None),
-        ("1250", 1_500, None),
-        ("1749", 1_500, None),
-        ("1750", 2_000, None),
-        ("0", 0, None),
-    ],
-)
-def test_rounding(exact, collected, difference):
-    assert calc.round_interest(D(exact)) == collected
-    if difference is not None:
-        assert collected - D(exact) == D(difference)
-
-
-# ============================================ Section 4: scenarios
-
-
-def test_scenario_1_redeem():
-    q = calc.quote_redeem(455_000, D("3"), date(2026, 9, 10), TODAY)
-    assert q.owed.months == 2
-    assert q.interest.rate == D("3")
-    assert q.interest.exact == 27_300
-    assert q.interest.collected == 27_500
-    assert q.total == 482_500
-
-
-def test_scenario_2_renew_all():
-    q = calc.quote_renew(455_000, D("3"), date(2026, 9, 10), TODAY, 2)
-    assert options(q.owed) == [(1, False), (2, True)]  # "1 month", "2 months · all"
-    assert q.total == 27_500
-    assert q.new_start == date(2026, 11, 10)
-    assert calc.paper_line(q.new_start, 455_000) == "10 Nov 2026 · 455,000"
-
-
-def test_scenario_3_renew_one_month():
-    q = calc.quote_renew(455_000, D("3"), date(2026, 9, 10), TODAY, 1)
-    assert q.interest.exact == 13_650
-    assert q.total == 13_500
-    assert q.new_start == date(2026, 10, 10)
-
-
-def test_scenario_4_renew_with_half_month():
-    start, today = date(2026, 10, 1), date(2026, 11, 5)
+def check_scenario(case: dict) -> None:
+    """One of section 4's full scenarios, as Boss OK's CalcTest checks it too."""
+    expect = case["expect"]
+    if case["kind"] == "forfeit":
+        assert calc.forfeit_date(date.fromisoformat(case["start"])).isoformat() == expect["forfeit_date"]
+        return
+    amount, rate = case["amount"], D(case["rate"])
+    start, today = date.fromisoformat(case["start"]), date.fromisoformat(case["today"])
     owed = calc.months_owed(start, today)
-    assert owed.months == D("1.5")
-    assert options(owed) == [(1, False), (D("1.5"), True)]  # "1 month", "All 1½ months"
-
-    one = calc.quote_renew(300_000, D("3"), start, today, 1)
-    assert one.total == 9_000
-    assert one.new_start == date(2026, 11, 1)
-
-    all_ = calc.quote_renew(300_000, D("3"), start, today, D("1.5"))
-    assert all_.total == 13_500
-    assert all_.new_start == today
-
-
-def test_scenario_5_partial_payment():
-    q = calc.quote_partial(215_000, D("3"), date(2026, 9, 25), TODAY, 100_000, SETTINGS)
-    assert q.owed.months == 1
-    assert q.interest.exact == 6_450
-    assert q.interest.collected == 6_500
-    assert q.total == 106_500
-    assert q.new_amount == 115_000
-    assert q.new_rate == D("3")
-    assert q.new_start == TODAY
-    assert calc.paper_line(q.new_start, q.new_amount) == "21 Oct 2026 · 115,000"
-
-
-def test_scenario_6_partial_payment_crossing_threshold():
-    q = calc.quote_partial(2_400_000, D("2.5"), date(2026, 10, 1), TODAY, 500_000, SETTINGS)
-    assert q.owed.months == 1
-    assert q.interest.collected == 60_000
-    assert q.total == 560_000
-    assert q.new_amount == 1_900_000
-    assert q.new_rate == D("3")
-    assert q.rate_changed
-
-
-def test_scenario_7_paid_ahead():
-    start = date(2026, 11, 10)
-    today = date(2026, 11, 1)
-
-    redeem = calc.quote_redeem(455_000, D("3"), start, today)
-    assert redeem.interest.collected == 0
-    assert redeem.total == 455_000
-
-    assert calc.renew_options(calc.months_owed(start, today)) == []  # renew disabled
-    with pytest.raises(ValueError):
-        calc.quote_renew(455_000, D("3"), start, today, 1)
-
-    later = calc.quote_redeem(455_000, D("3"), start, date(2026, 11, 12))
-    assert later.owed.months == 1
-    assert later.interest.exact == 13_650
-    assert later.interest.collected == 13_500
+    if "options" in expect:
+        assert options(owed) == [(D(months), is_all) for months, is_all in expect["options"]]
+    if case["kind"] == "redeem":
+        quote = calc.quote_redeem(amount, rate, start, today)
+        interest, total = quote.interest, quote.total
+    elif case["kind"] == "renew":
+        if expect.get("refused"):
+            with pytest.raises(ValueError):
+                calc.quote_renew(amount, rate, start, today, D(case["months_paid"]))
+            return
+        quote = calc.quote_renew(amount, rate, start, today, D(case["months_paid"]))
+        interest, total = quote.interest, quote.total
+        assert quote.new_start.isoformat() == expect["new_start"]
+        if "paper_line" in expect:
+            assert calc.paper_line(quote.new_start, amount) == expect["paper_line"]
+    else:
+        quote = calc.quote_partial(amount, rate, start, today, case["principal_paid"], SETTINGS)
+        interest, total = quote.interest, quote.total
+        assert quote.new_amount == expect["new_amount"] and quote.new_rate == D(expect["new_rate"])
+        assert quote.rate_changed == expect.get("rate_changed", False)
+        if "new_start" in expect:
+            assert quote.new_start.isoformat() == expect["new_start"]
+        if "paper_line" in expect:
+            assert calc.paper_line(quote.new_start, quote.new_amount) == expect["paper_line"]
+    if "months" in expect:
+        assert owed.months == D(expect["months"])
+    if "exact" in expect:
+        assert interest.exact == D(expect["exact"])
+    if "interest" in expect:
+        assert interest.collected == expect["interest"]
+    assert total == expect.get("total", total)
 
 
-def test_scenario_8_forfeit_date():
-    assert calc.forfeit_date(date(2026, 11, 10)) == date(2027, 11, 10)
+@pytest.mark.parametrize("case", SECTION4["scenarios"], ids=lambda c: c["name"])
+def test_scenario(case):
+    check_scenario(case)
+
+
+def test_scenario_1_rate_is_the_loans():
+    q = calc.quote_redeem(455_000, D("3"), date(2026, 9, 10), TODAY)
+    assert q.interest.rate == D("3")
 
 
 # =============================================== Extra: add_months

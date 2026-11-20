@@ -1,0 +1,63 @@
+{
+ "_about": "PAWN_SHOP_SPEC.md section 4, the test cases. Both tests/test_calc.py (the PC) and Boss OK's CalcTest (the phone) run every one. tests/test_shared_cases.py checks the three tables against the spec. Today is 2026-10-21 unless a case says otherwise.",
+ "settings": {"rate_low": "3", "rate_high": "2.5", "threshold": 2000000},
+ "rates": [
+  {"amount": 199999, "rate": "3"},
+  {"amount": 2000000, "rate": "3"},
+  {"amount": 2000001, "rate": "2.5"},
+  {"amount": 2400000, "rate": "2.5"}
+ ],
+ "months_owed": [
+  {"start": "2026-10-01", "today": "2026-10-01", "months": "1"},
+  {"start": "2026-10-01", "today": "2026-10-20", "months": "1"},
+  {"start": "2026-10-01", "today": "2026-11-01", "months": "1"},
+  {"start": "2026-10-01", "today": "2026-11-02", "months": "1"},
+  {"start": "2026-10-01", "today": "2026-11-03", "months": "1.5"},
+  {"start": "2026-10-01", "today": "2026-11-11", "months": "1.5"},
+  {"start": "2026-10-01", "today": "2026-11-12", "months": "2"},
+  {"start": "2026-09-10", "today": "2026-10-21", "months": "2"},
+  {"start": "2027-01-31", "today": "2027-02-28", "months": "1"},
+  {"start": "2027-01-31", "today": "2027-03-31", "months": "2"},
+  {"start": "2026-11-10", "today": "2026-11-01", "months": "0", "paid_ahead": true}
+ ],
+ "rounding": [
+  {"exact": "27300", "collected": 27500, "difference": "200"},
+  {"exact": "13650", "collected": 13500, "difference": "-150"},
+  {"exact": "6450", "collected": 6500, "difference": "50"},
+  {"exact": "6150", "collected": 6000, "difference": "-150"},
+  {"exact": "15000", "collected": 15000, "difference": "0"},
+  {"exact": "17062.50", "collected": 17000, "difference": "-62.50"},
+  {"exact": "1249", "collected": 1000},
+  {"exact": "1250", "collected": 1500},
+  {"exact": "1749", "collected": 1500},
+  {"exact": "1750", "collected": 2000},
+  {"exact": "0", "collected": 0}
+ ],
+ "scenarios": [
+  {"name": "1. Redeem", "kind": "redeem", "amount": 455000, "rate": "3", "start": "2026-09-10", "today": "2026-10-21",
+   "expect": {"months": "2", "exact": "27300", "interest": 27500, "total": 482500}},
+  {"name": "2. Renew all", "kind": "renew", "amount": 455000, "rate": "3", "start": "2026-09-10", "today": "2026-10-21",
+   "months_paid": "2", "expect": {"options": [["1", false], ["2", true]], "total": 27500, "new_start": "2026-11-10",
+   "paper_line": "10 Nov 2026 · 455,000"}},
+  {"name": "3. Renew 1 month", "kind": "renew", "amount": 455000, "rate": "3", "start": "2026-09-10", "today": "2026-10-21",
+   "months_paid": "1", "expect": {"exact": "13650", "total": 13500, "new_start": "2026-10-10"}},
+  {"name": "4. Renew with a half month: 1 month", "kind": "renew", "amount": 300000, "rate": "3", "start": "2026-10-01",
+   "today": "2026-11-05", "months_paid": "1", "expect": {"months": "1.5", "options": [["1", false], ["1.5", true]],
+   "total": 9000, "new_start": "2026-11-01"}},
+  {"name": "4. Renew with a half month: all 1½", "kind": "renew", "amount": 300000, "rate": "3", "start": "2026-10-01",
+   "today": "2026-11-05", "months_paid": "1.5", "expect": {"total": 13500, "new_start": "2026-11-05"}},
+  {"name": "5. Partial payment", "kind": "partial", "amount": 215000, "rate": "3", "start": "2026-09-25", "today": "2026-10-21",
+   "principal_paid": 100000, "expect": {"months": "1", "exact": "6450", "interest": 6500, "total": 106500,
+   "new_amount": 115000, "new_rate": "3", "new_start": "2026-10-21", "paper_line": "21 Oct 2026 · 115,000"}},
+  {"name": "6. Partial payment crossing the threshold", "kind": "partial", "amount": 2400000, "rate": "2.5",
+   "start": "2026-10-01", "today": "2026-10-21", "principal_paid": 500000, "expect": {"months": "1", "interest": 60000,
+   "total": 560000, "new_amount": 1900000, "new_rate": "3", "rate_changed": true}},
+  {"name": "7. Paid ahead: redeem", "kind": "redeem", "amount": 455000, "rate": "3", "start": "2026-11-10", "today": "2026-11-01",
+   "expect": {"interest": 0, "total": 455000, "options": []}},
+  {"name": "7. Paid ahead: renew is not allowed", "kind": "renew", "amount": 455000, "rate": "3", "start": "2026-11-10",
+   "today": "2026-11-01", "months_paid": "1", "expect": {"refused": true}},
+  {"name": "7. Paid ahead: on 12 Nov 2026", "kind": "redeem", "amount": 455000, "rate": "3", "start": "2026-11-10",
+   "today": "2026-11-12", "expect": {"months": "1", "exact": "13650", "interest": 13500}},
+  {"name": "8. Forfeit date", "kind": "forfeit", "start": "2026-11-10", "expect": {"forfeit_date": "2027-11-10"}}
+ ]
+}

@@ -39,10 +39,30 @@
 - **Boss OK 0.3.0 (20 Nov 2026, Thant's word; built in stages, each tested, committed and reported):
   a live copy of the records on the boss's phones** (spec 6.12; API 5 below). Stage 1, the PC's side,
   is done: change numbers (migration 18), the changes, a full copy, the fingerprint, and each
-  phone's copy in Admin. Next: stage 2 (the same rules on the phone: the calculations and the
-  answers, checked against the PC's on the same files), 3 (the encrypted copy on the phone), 4
+  phone's copy in Admin. Stage 2 is done: the PC's rules, words and answers in Boss OK (Calc,
+  Words, Answers), checked against the PC's on the same files (`tests/shared/`). Next: stage 3 (the encrypted copy on the phone), 4
   (the phone's pages from the copy), 5 (restore a PC from a phone), 6 (payments taken on paper),
   7 (the home and shop tests, the battery over a full day).
+- **A PC restored from an older USB backup must never wipe newer records from the phones**
+  (Thant, 20 Nov 2026; built in stages 3 and 5, each with tests):
+  - *Stage 3, the phone:* before a fresh full copy replaces its copy, the phone keeps the old one
+    as **"Copy before the refresh on <date, time>"**, besides the 7 nightly ones, usable for
+    Restore like them. One is kept; a later refresh replaces it only with a copy at least as
+    new, so the newest records are never lost by two refreshes in a row.
+  - *Stage 3, the PC and the phone:* "newer" is told by the records themselves: the newest time
+    on them (the newest change-log row, payment or loan change, all stamped by the PC's clock),
+    and by change numbers when both are of the same generation. A restore notes what it
+    restored (the backup's generation, change number and newest time). A phone that comes back
+    with more than that gets: in Admin (that phone's line) and in History, "Boss's Samsung had
+    newer records than this PC (change 18,500; this PC 18,200). Its copy was kept on the phone."
+    (times instead of numbers when they aren't comparable); the phone shows the same note, and
+    its old copy is the "Copy before the refresh".
+  - *Stage 5, the PC:* before Admin → Backup → Restore from a backup file, the backup's newest
+    time (and change number) is compared with each phone's (the PC keeps, for each phone, the
+    newest time of the records it last caught up with). If a phone is newer: "Boss's Samsung
+    has newer records (2:14 PM today). Restore from the phone instead?" (Restore from the phone /
+    Restore the file anyway / Go back).
+  - Tests for all three.
 - **Next:** the shop test (`WINDOWS_CHECKLIST.md`, part 6), with the zip made when Thant goes
   to the shop. The demo of 20 Nov was cancelled; the AI assistant (planned 19 Nov) is on hold.
 
