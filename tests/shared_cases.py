@@ -8,6 +8,9 @@ in tests/shared/ so the two can never disagree:
 - calc_random.jsonl.gz: 10,000 loans, made up at random (always the same ones), with what
   the PC's calc.py works out for each: months owed, interest, totals, renew and partial
   payments, add money, the 1-year dates, and how the amounts are written.
+- sync_start.copy.gz and sync_changes.json (stage 3): a full copy of the same shop taken part way
+  through its day, the PC's own answers to "the changes after it" until the end (in small batches),
+  and what the copy must then be (its change number, fingerprint, row counts and newest time).
 - copy_case.copy.gz and copy_answers.json: a full copy (as a phone gets it) of a made-up shop
   with every kind of loan the phone shows, and the PC's own answers on it (Look up, Items to
   fetch, Today) on three days. The phone's code must give the same answers from the copy.
@@ -148,12 +151,14 @@ def _loan(repo: Repo, day: date, code: str, name: str, amount: int, item_type: I
     return made
 
 
-def build_shop(path: Path, clock: list[datetime]) -> Repo:
+def build_shop(path: Path, clock: list[datetime], marks: dict | None = None) -> Repo:
     """Every kind of loan the phone shows: active, with the boss, special rate, done, done with
     no receipt, forfeited, reported lost, counting, past its 1-year date, paid ahead, two on the
     same first line; Items to fetch in every state (and one from the day before, not done);
-    every kind of payment; a go-live date; a closing summary, and money after it."""
+    every kind of payment; a go-live date; a closing summary, and money after it. `marks`
+    gets "start": a full copy taken part way through (the sync case starts from it)."""
     conn = db.connect(path, now=lambda: clock[0])
+    conn.execute("UPDATE settings SET value = ? WHERE key = ?", (GENERATION, db.COPY_GENERATION))
     repo = Repo(conn, now=lambda: clock[0])
     repo._put_setting(PHONES, json.dumps([{"id": "p1", "name": "Boss's Samsung", "app_key": "x"}]))  # items to fetch
     clock[0] = datetime(2025, 9, 1, 20, 0)
@@ -181,6 +186,8 @@ def build_shop(path: Path, clock: list[datetime]) -> Repo:
     yesterday = DAY - timedelta(days=1)
     clock[0] = datetime.combine(yesterday, time(16, 30))
     repo.redeem(w12.id, today=yesterday, expected_total=repo.quote_redeem(repo.get_loan(w12.id), yesterday).total)
+    if marks is not None:
+        marks["start"] = live_copy.full_copy(conn)
     # Today
     clock[0] = datetime.combine(DAY, time(9, 15))
     repo.redeem(w1.id, today=DAY, expected_total=repo.quote_redeem(repo.get_loan(w1.id), DAY).total)
@@ -234,7 +241,6 @@ def build_shop(path: Path, clock: list[datetime]) -> Repo:
     repo.redeem(w14.id, today=after, expected_total=repo.quote_redeem(repo.get_loan(w14.id), after).total)
     clock[0] = datetime.combine(after, time(15, 0))
     assert closing.make_if_due(repo, clock[0], after, app_closing=True) is not None
-    conn.execute("UPDATE settings SET value = ? WHERE key = ?", (GENERATION, db.COPY_GENERATION))
     return repo
 
 
@@ -245,15 +251,34 @@ FINDS = [("2026-09-10", 455_000), ("2026-09-10", None), ("2026-09-12", 300_000),
          ("2025-09-15", 800_000)]
 
 
+SYNC_BATCH = 25  # changes in each of the sync case's answers (small: several batches)
+
+
 def copy_case() -> tuple[bytes, dict]:
-    """The full copy a phone would get of the made-up shop, and the PC's answers on it."""
+    made = cases()
+    return made["copy"], made["answers"]
+
+
+def cases() -> dict:
+    """The made-up shop: its full copy a phone would get and the PC's answers on it, and the sync
+    case (a copy from part way through, the PC's changes after it, and what it must come to)."""
     with tempfile.TemporaryDirectory(prefix="pawnshop-shared-") as folder:
         path = Path(folder) / "shop.db"
         clock = [datetime(2025, 9, 1, 9, 0)]
-        repo = build_shop(path, clock)
+        marks: dict = {}
+        repo = build_shop(path, clock, marks)
         full = live_copy.full_copy(repo.conn)
+        start, batches, after = marks["start"], [], marks["start"].change
+        while True:
+            answer = live_copy.changes(repo.conn, after, GENERATION, SYNC_BATCH)
+            batches.append(answer)
+            after = answer["to"]
+            if after == answer["latest"]:
+                break
+        final = {"change": full.change, "fingerprint": full.fingerprint, "rows": full.rows,
+                 "counts": live_copy.counts(repo.conn), "newest": live_copy.newest(repo.conn)}
         storage = RepoStorage(path, now=lambda: clock[0])
-        cases = []
+        cases: list[dict] = []
         try:
             for day, at in ((DAY, time(18, 45)), (DAY + timedelta(days=1), time(16, 0)), (DAY + timedelta(days=2), time(9, 0))):
                 clock[0] = datetime.combine(day, at)
@@ -272,8 +297,10 @@ def copy_case() -> tuple[bytes, dict]:
         finally:
             storage.close()
             repo.conn.close()
-    return full.body, {"generation": GENERATION, "change": full.change, "fingerprint": full.fingerprint,
-                       "cases": cases}
+    answers = {"generation": GENERATION, "change": full.change, "fingerprint": full.fingerprint,
+               "newest": final["newest"], "cases": cases}
+    return {"copy": full.body, "answers": answers, "sync_start": start.body,
+            "sync": {"start_change": start.change, "batches": batches, "final": final}}
 
 
 def copy_lines(body: bytes) -> list[bytes]:
@@ -285,7 +312,9 @@ def write_all(folder: Path = SHARED) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     with gzip.GzipFile(folder / "calc_random.jsonl.gz", "wb", mtime=0) as out:
         out.write(random_calc_lines(random_calc_cases()))
-    body, answers = copy_case()
-    (folder / "copy_case.copy.gz").write_bytes(body)
-    (folder / "copy_answers.json").write_text(json.dumps(answers, ensure_ascii=False, indent=1) + "\n",
+    made = cases()
+    (folder / "copy_case.copy.gz").write_bytes(made["copy"])
+    (folder / "copy_answers.json").write_text(json.dumps(made["answers"], ensure_ascii=False, indent=1) + "\n",
                                               encoding="utf-8")
+    (folder / "sync_start.copy.gz").write_bytes(made["sync_start"])
+    (folder / "sync_changes.json").write_text(json.dumps(made["sync"], ensure_ascii=False) + "\n", encoding="utf-8")

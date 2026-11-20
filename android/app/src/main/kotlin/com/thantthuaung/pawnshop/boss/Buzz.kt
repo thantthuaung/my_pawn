@@ -13,10 +13,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import org.json.JSONObject
 
 /**
  * The buzz (PHONE_APP_PLAN.md, B3): a switch in the app, off to start. While it is on, a
@@ -74,7 +79,7 @@ object Buzz {
     fun listening(context: Context): Notification = Notification.Builder(context, LISTENING)
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(context.getString(R.string.buzz_listening))
-        .setContentText(context.getString(R.string.buzz_listening_detail))
+        .setContentText(context.getString(if (Saved(context).buzz) R.string.buzz_listening_detail else R.string.buzz_listening_copy))
         .setOngoing(true)
         .setContentIntent(open(context))
         .build()
@@ -238,6 +243,7 @@ class BuzzService : Service() {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(lock, screen, RECEIVER_EXPORTED) else registerReceiver(lock, screen)
             watching = true
         }
+        if (network == null) watchWifi()
         if (!running) {
             running = true
             worker = Thread(::listen, "boss-ok-buzz").apply { start() }
@@ -247,6 +253,9 @@ class BuzzService : Service() {
 
     override fun onDestroy() {
         running = false
+        synchronized(wake) { wake.notifyAll() }
+        network?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        network = null
         worker?.interrupt()
         if (watching) {
             unregisterReceiver(lock)
@@ -255,19 +264,47 @@ class BuzzService : Service() {
         super.onDestroy()
     }
 
+    private val wake = Object() // the loop's pause, cut short when the phone is back on a Wi-Fi
+    private var network: ConnectivityManager.NetworkCallback? = null
+
+    private fun appVersion(): Long = packageManager.getPackageInfo(packageName, 0).longVersionCode
+
+    private fun rest(ms: Long): Boolean {
+        synchronized(wake) {
+            try {
+                wake.wait(ms)
+            } catch (stopped: InterruptedException) {
+                return false
+            }
+        }
+        return running
+    }
+
     private fun listen() {
         val saved = Saved(this)
         val laptop = Laptop(this, saved)
+        // 0.3.0: the copy of the records (none if the encrypted store can't open on this phone)
+        val store = runCatching { Copies.get(this) }.getOrNull()
+        val sync = store?.let { CopySync(it, LaptopCopyLink(laptop), saved, appVersion()) }
         var seen = ""
         var items: Int? = null // the newest item it knows of: none yet (or an older PC app, with no items)
         var first = true // the first time it asks at once, to learn the newest item: no buzz for old ones
         var pause = 0L
         var lastFind = 0L
         var findEvery = FIND_FIRST_MS
+        var copyLatest: Long? = null // the PC's newest change number, as its last answer said
+        var copyPauseUntil = 0L // after a copy that failed: not again before this (no fast loop)
         while (running) {
-            if (!saved.isSetUp || !saved.buzz) return stopSelf()
+            if (!saved.isSetUp) return stopSelf()
+            sync?.let { runCatching { it.expireIfDue() } }
             try {
-                val path = "/app/wait?seen=$seen&summary=${saved.summarySeen}" + when {
+                val resting = SystemClock.elapsedRealtime() < copyPauseUntil
+                val copy = when {
+                    sync == null -> ""
+                    resting && copyLatest != null -> "&copy=$copyLatest" // what the PC has: the wait doesn't wake for it
+                    else -> "&copy=${store.state()?.change ?: -1}"
+                }
+                val path = "/app/wait?seen=$seen&summary=${saved.summarySeen}$copy" + when {
                     items != null -> "&items=$items"
                     first -> "&timeout=0"
                     else -> ""
@@ -277,52 +314,102 @@ class BuzzService : Service() {
                 pause = 0
                 findEvery = FIND_FIRST_MS
                 NewItems.parse(body)?.let { told ->
-                    if (items != null) told.new.forEach { Buzz.item(this, it) }
+                    if (items != null && saved.buzz) told.new.forEach { Buzz.item(this, it) }
                     items = told.latest
                 }
                 // 0.2.4: today's closing summary, once (the laptop sends only one newer than the phone's)
                 Summary.parse(body)?.takeIf { it.id > saved.summarySeen }?.let { summary ->
-                    Buzz.summary(this, summary)
+                    if (saved.buzz) Buzz.summary(this, summary)
                     saved.summarySeen = summary.id
                 }
                 val request = Waiting.list(body).firstOrNull()
                 when {
                     request == null -> Buzz.clear(this)
                     request.id != seen -> {
-                        Buzz.ask(this, request)
+                        if (saved.buzz) Buzz.ask(this, request)
                         seen = request.id
                     }
                 }
+                // 0.3.0: the copy follows the PC's changes (an older PC app says nothing about a copy)
+                val info = body.optJSONObject("copy")
+                if (sync != null && info != null) {
+                    copyLatest = info.optLong("latest")
+                    if (SystemClock.elapsedRealtime() >= copyPauseUntil) {
+                        try {
+                            sync.contact()
+                            val pc = info.optString("pc")
+                            sync.catchUp(info.optLong("latest"), info.optString("generation"))
+                            if (sync.checkDue(pc)) sync.check(pc)
+                        } catch (error: LaptopError) {
+                            if (error.notAPhone) throw error
+                            copyPauseUntil = SystemClock.elapsedRealtime() + COPY_PAUSE_MS
+                        } catch (error: Exception) { // a copy cut short or that doesn't add up: the old one stays in use
+                            copyPauseUntil = SystemClock.elapsedRealtime() + COPY_PAUSE_MS
+                        }
+                    }
+                }
             } catch (error: LaptopError) {
-                if (error.notAPhone) { // removed on the PC: nothing to listen for
+                if (error.notAPhone) { // removed on the PC: nothing to listen for, and the copy goes
                     saved.buzz = false
                     Buzz.clear(this)
+                    runCatching { Copies.forget(this) }
                     return stopSelf()
                 }
                 // Not there (the shop closed, or the phone away from it): where it was, now and
-                // then, and the whole Wi-Fi less and less often (it costs battery).
+                // then, and the whole Wi-Fi less and less often (it costs battery). Back on a
+                // Wi-Fi: at once (0.3.0).
                 if (error.unreachable && SystemClock.elapsedRealtime() - lastFind > findEvery) {
                     lastFind = SystemClock.elapsedRealtime()
                     try { laptop.find(); continue } catch (ignored: LaptopError) { }
                     findEvery = (findEvery * 2).coerceAtMost(FIND_LONGEST_MS)
                 }
                 pause = (pause * 2).coerceIn(5_000L, PAUSE_LONGEST_MS)
-                try { Thread.sleep(pause) } catch (stopped: InterruptedException) { return }
+                if (!rest(pause)) return
             }
         }
     }
 
+    /** Back on a Wi-Fi: the loop tries the laptop at once, where it was and then on this Wi-Fi. */
+    private fun watchWifi() {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(net: Network) {
+                synchronized(wake) { wake.notifyAll() }
+            }
+        }
+        val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        runCatching { manager.registerNetworkCallback(wifi, callback) }.onSuccess { network = callback }
+    }
+
     private companion object {
+        const val COPY_PAUSE_MS = 60_000L // a copy that failed: tried again a minute later
         const val FIND_FIRST_MS = 10 * 60_000L // then 20, 40, 60 minutes while it is not found
         const val FIND_LONGEST_MS = 60 * 60_000L
         const val PAUSE_LONGEST_MS = 5 * 60_000L // between tries where it was
     }
 }
 
-/** After the phone restarts, or Boss OK is updated: the buzz goes on again if it was on. */
+/** After the phone restarts, or Boss OK is updated: the connection to the laptop (the copy, and the buzz if it is on) again. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val saved = Saved(context)
-        if (saved.buzz && saved.isSetUp) Buzz.start(context)
+        if (Saved(context).isSetUp) Buzz.start(context)
+    }
+}
+
+/** The copy's questions to the laptop (API 5), over the phone link. */
+class LaptopCopyLink(private val laptop: Laptop) : CopyLink {
+    private fun enc(text: String) = java.net.URLEncoder.encode(text, "UTF-8")
+
+    override fun changes(after: Long, generation: String, limit: Int): JSONObject =
+        laptop.call("GET", "/app/copy/changes?after=$after&generation=${enc(generation)}&limit=$limit", readMs = 30_000)
+
+    override fun full(reason: String, had: CopyStore.State?, newest: String): ByteArray = laptop.download(
+        "/app/copy/full?reason=$reason" + (had?.let { "&had=${it.change}&generation=${enc(it.generation)}&newest=${enc(newest)}" } ?: ""))
+
+    override fun fingerprint(change: Long, mine: String): JSONObject =
+        laptop.call("GET", "/app/copy/fingerprint?change=$change&mine=$mine", readMs = 60_000)
+
+    override fun deleted(on: String, reason: String) {
+        laptop.call("POST", "/app/copy/deleted", JSONObject().put("on", on).put("reason", reason))
     }
 }

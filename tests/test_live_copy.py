@@ -11,6 +11,7 @@ import json
 import threading
 import time
 from datetime import date, timedelta
+from urllib.parse import quote
 
 import pytest
 from helpers import PASSWORD, TODAY, add_app
@@ -297,7 +298,7 @@ def test_the_buzz_wakes_the_moment_the_records_change(shop):
     conn = shop.repo.conn
     latest = live_copy.latest_change(conn)
     status, data = app.call("GET", f"/app/wait?copy={latest}&timeout=0")
-    assert data["copy"] == {"generation": live_copy.generation(conn), "latest": latest}
+    assert data["copy"] == {"generation": live_copy.generation(conn), "latest": latest, "pc": live_copy.pc_build()}
     made = loan(shop, "W-1")
     answer, has = {}, live_copy.latest_change(conn)
     thread = threading.Thread(target=lambda: answer.update(
@@ -341,6 +342,8 @@ def test_admin_shows_how_far_each_phones_copy_is(shop):
     assert first == (f"Copy: change {latest:,} of {latest:,} · caught up 21 Oct 2026 · 10:00 AM"
                      " · check agreed 21 Oct 2026 · 10:00 AM")
     assert second == f"Copy: change {mirror.change - len(answer['changes']):,} of {latest:,} · not caught up yet"
+    shop.phones.remove_phone(shop.phones.signin.phones[1].id)  # removed in Admin: what the PC knew of its copy goes
+    assert [c.phone for c in shop.repo.phone_copies().values()] == ["Boss's Samsung"]
 
 
 def test_nothing_a_phone_asks_changes_the_shops_records(shop):
@@ -357,3 +360,104 @@ def test_nothing_a_phone_asks_changes_the_shops_records(shop):
     app.call("GET", f"/app/copy/fingerprint?change={mirror.change}&mine={mirror.fingerprint()[0]}")
     assert live_copy.fingerprint(conn, tables) == before
     assert s.copy_detail(None, 5) == "Copy: none yet"
+
+
+# ============================================================== stage 3: newer records on a phone, its deletion
+
+
+def mirror_of(app):
+    status, body = app.call("GET", "/app/copy/full?reason=first", raw=True)
+    assert status == 200
+    return Mirror.from_full(body)
+
+
+def catch_up_app(app, mirror):
+    while True:
+        status, answer = app.call("GET", f"/app/copy/changes?after={mirror.change}&generation={mirror.generation}")
+        assert status == 200 and mirror.apply(answer)
+        if answer["to"] == answer["latest"]:
+            return
+
+
+def test_the_records_newest_time_travels_with_the_copy(shop):
+    app = add_app(shop)
+    redeem(shop, loan(shop, "W-1"))
+    conn = shop.repo.conn
+    stamps = [conn.execute(f'SELECT MAX("{c}") FROM "{t}"').fetchone()[0] for t, c in live_copy.STAMPS]
+    assert live_copy.newest(conn) == max(s for s in stamps if s) == "2026-10-21 10:00:00"
+    mirror = mirror_of(app)
+    header = json.loads(gzip.decompress(live_copy.full_copy(conn).body).split(b"\n")[0])
+    assert header["newest"] == live_copy.newest(mirror.conn) and header["note"] == ""
+    status, data = app.call("GET", f"/app/wait?copy={mirror.change}&timeout=0")
+    assert data["copy"]["pc"] == live_copy.pc_build() and len(live_copy.pc_build()) == 16
+
+
+def test_a_phone_with_newer_records_than_a_restored_pc_is_told_and_its_copy_kept(shop, tmp_path):
+    """The PC restored from an older USB backup: a phone that has more than it is noted in History
+    and in Admin, and its fresh copy's header says so (it keeps its old copy on the phone)."""
+    from test_phones_app import phones_section
+
+    app = add_app(shop)
+    redeem(shop, loan(shop, "W-1"))
+    older = backup.back_up_to(shop.repo.conn, tmp_path, shop.db_path, shop.repo.now())  # the USB backup
+    backup_change = live_copy.latest_change(shop.repo.conn)
+    for n in range(2, 5):
+        redeem(shop, loan(shop, f"W-{n}"))  # money taken after the backup
+    mirror = mirror_of(app)
+    catch_up_app(app, mirror)
+    phone_change = mirror.change
+    assert phone_change > backup_change
+    shop.store.restore(older, "The laptop's disk was replaced")
+    app.port = shop.phones.server.port  # the phone link started again (the tests' free port)
+    assert live_copy.restored_from(shop.repo.conn) == {"generation": mirror.generation, "change": backup_change}
+    status, answer = app.call("GET", f"/app/copy/changes?after={phone_change}&generation={mirror.generation}")
+    assert answer["full"]  # another generation: a fresh copy
+    newest = live_copy.newest(mirror.conn)
+    pc_change = live_copy.latest_change(shop.repo.conn)  # this PC's, as the phone asks (the History row then takes one)
+    status, body = app.call(
+        "GET", f"/app/copy/full?reason=generation&had={phone_change}&generation={mirror.generation}"
+               f"&newest={quote(newest)}", raw=True)
+    header = json.loads(gzip.decompress(body).split(b"\n")[0])
+    note = (f"Boss's Samsung had newer records than this PC (change {phone_change:,}; this PC {pc_change:,})."
+            " Its copy was kept on the phone.")
+    assert header["note"] == note
+    [newer] = [e for e in shop.repo.audit_entries() if e.what == COPY_LOG and e.old_value == "newer"]
+    assert log_cells(newer)[3].text == note  # in History
+    section = phones_section(shop)
+    assert section.phone_rows[0].copy_line.text().endswith("\n" + note)
+    fresh = Mirror.from_full(body)  # the fresh copy is this PC's records, its History note included
+    assert fresh.change == pc_change + 1 and fresh.generation == live_copy.generation(shop.repo.conn)
+    assert fresh.conn.execute("SELECT COUNT(*) FROM audit_log WHERE what = 'copy' AND old_value = 'newer'").fetchone()[0] == 1
+
+
+def test_newer_by_time_when_the_change_numbers_cant_be_compared(shop):
+    app = add_app(shop)
+    redeem(shop, loan(shop, "W-1"))
+    later = "2026-10-21 14:30:00"
+    status, body = app.call("GET", f"/app/copy/full?reason=generation&had=900&generation=from-before&newest={quote(later)}",
+                            raw=True)
+    header = json.loads(gzip.decompress(body).split(b"\n")[0])
+    assert header["note"] == ("Boss's Samsung had newer records than this PC (its newest from 21 Oct 2026 · 2:30 PM;"
+                              " this PC's from 21 Oct 2026 · 10:00 AM). Its copy was kept on the phone.")
+
+
+def test_a_phone_that_isnt_newer_gets_no_note(shop):
+    app = add_app(shop)
+    redeem(shop, loan(shop, "W-1"))
+    mirror = mirror_of(app)
+    newest = live_copy.newest(mirror.conn)
+    for had, gen, when in ((mirror.change, mirror.generation, newest), (mirror.change - 2, mirror.generation, newest),
+                           (5, "from-before", "2026-10-20 09:00:00"), (5, "from-before", newest)):
+        status, body = app.call("GET", f"/app/copy/full?reason=behind&had={had}&generation={gen}&newest={quote(when)}",
+                                raw=True)
+        assert json.loads(gzip.decompress(body).split(b"\n")[0])["note"] == ""
+    assert not [e for e in shop.repo.audit_entries() if e.what == COPY_LOG and e.old_value == "newer"]
+
+
+def test_a_phone_that_deleted_its_copy_after_90_days_is_in_history(shop):
+    app = add_app(shop)
+    status, data = app.call("POST", "/app/copy/deleted", {"on": "2027-01-19", "reason": "90 days"})
+    assert status == 200 and data == {"logged": True}
+    [row] = [e for e in shop.repo.audit_entries() if e.what == COPY_LOG]
+    assert log_cells(row)[3].text == "Boss's Samsung deleted its copy on 19 Jan 2027 (90 days without reaching the laptop)"
+    assert app.call("POST", "/app/copy/deleted", {"on": "2027-01-19"}, token=None)[0] == 403

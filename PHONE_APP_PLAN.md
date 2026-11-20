@@ -40,7 +40,9 @@
   a live copy of the records on the boss's phones** (spec 6.12; API 5 below). Stage 1, the PC's side,
   is done: change numbers (migration 18), the changes, a full copy, the fingerprint, and each
   phone's copy in Admin. Stage 2 is done: the PC's rules, words and answers in Boss OK (Calc,
-  Words, Answers), checked against the PC's on the same files (`tests/shared/`). Next: stage 3 (the encrypted copy on the phone), 4
+  Words, Answers), checked against the PC's on the same files (`tests/shared/`). Stage 3 is done:
+  the encrypted copy on the phone (SQLCipher 4.20.0), kept up to date in the background, with its
+  checks, saved copies, newer-records notes and deletion (spec 6.12). Next: stage 4
   (the phone's pages from the copy), 5 (restore a PC from a phone), 6 (payments taken on paper),
   7 (the home and shop tests, the battery over a full day).
 - **A PC restored from an older USB backup must never wipe newer records from the phones**
@@ -338,6 +340,12 @@ is read-only: none of these change the records.
   is the PC's; null at another number (catch up and ask again). A difference is in History.
 - Never copied: the password, the phones and their tokens, the laptop's key and certificate,
   the port, and the PC's own folders, screens and app size.
+- Stage 3: the wait's `copy` adds `pc` (this PC app's build: a new one, the phone checks its copy
+  in full). The full copy's header adds `newest` (the records' newest time) and `note`. A phone
+  replacing a copy says so: `/app/copy/full?reason=…&had=<its change>&generation=<its generation>
+  &newest=<its newest time>`; if it is newer than these records (a restore from an older backup),
+  History has it and the header's `note` says it for the phone. `POST /app/copy/deleted {on,
+  reason}`: the phone deleted its copy by itself (90 days without reaching the laptop): History.
 
 ## The signing key
 

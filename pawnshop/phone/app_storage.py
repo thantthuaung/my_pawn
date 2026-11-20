@@ -406,9 +406,27 @@ class RepoStorage:
         with self.lock:
             return live_copy.changes(self.conn, after, generation, limit)
 
-    def copy_full(self) -> live_copy.Full:
+    def copy_full(self, note: str = "") -> live_copy.Full:
         with self.lock:
-            return live_copy.full_copy(self.conn)
+            return live_copy.full_copy(self.conn, note)
+
+    def copy_compare(self, generation: str, change: int, newest: str) -> live_copy.Newer | None:
+        with self.lock:
+            return live_copy.compare(self.conn, generation, change, newest)
+
+    def copy_phone_newer(self, phone: str, newer: live_copy.Newer) -> None:
+        with self.lock:
+            self.repo.copy_phone_newer(phone, {
+                "phone_change": newer.phone_change, "pc_change": newer.pc_change, "phone_newest": newer.phone_newest,
+                "pc_newest": newer.pc_newest, "comparable": newer.comparable})
+
+    def copy_phone_forget(self, phone_id: str) -> None:
+        with self.lock:
+            self.repo.copy_phone_forget(phone_id)
+
+    def copy_phone_deleted(self, phone: str, on: str, reason: str) -> None:
+        with self.lock:
+            self.repo.copy_phone_deleted(phone, on, reason)
 
     def copy_fingerprint(self) -> tuple[str, int, str, int]:
         """(the generation, the change number, the fingerprint, how many rows) of the records

@@ -65,12 +65,29 @@ def test_the_random_loans_are_what_the_pc_works_out():
     assert committed.count(b"\n") == shared_cases.RANDOM_CASES
 
 
-def test_the_copy_and_the_answers_are_the_pcs():
-    body, answers = shared_cases.copy_case()
+def test_the_copy_the_answers_and_the_sync_case_are_the_pcs():
+    made = shared_cases.cases()
     committed = json.loads((SHARED / "copy_answers.json").read_text(encoding="utf-8"))
-    assert committed == json.loads(json.dumps(answers)), (
+    assert committed == json.loads(json.dumps(made["answers"])), (
         "the PC's answers changed: run scripts/make_shared_cases.py, then Boss OK's tests")
-    assert shared_cases.copy_lines((SHARED / "copy_case.copy.gz").read_bytes()) == shared_cases.copy_lines(body)
+    assert shared_cases.copy_lines((SHARED / "copy_case.copy.gz").read_bytes()) == shared_cases.copy_lines(made["copy"])
+    assert shared_cases.copy_lines((SHARED / "sync_start.copy.gz").read_bytes()) == shared_cases.copy_lines(made["sync_start"])
+    assert json.loads((SHARED / "sync_changes.json").read_text(encoding="utf-8")) == json.loads(json.dumps(made["sync"]))
+
+
+def test_the_sync_case_brings_its_start_to_the_end():
+    """The phone's sync test (CopySyncTest) applies these PC-made answers to the start copy: on the PC,
+    the same comes to the end's fingerprint (several batches, updates by id, nothing twice)."""
+    sync = json.loads((SHARED / "sync_changes.json").read_text(encoding="utf-8"))
+    mirror = live_copy.Mirror.from_full((SHARED / "sync_start.copy.gz").read_bytes())
+    assert mirror.change == sync["start_change"] and len(sync["batches"]) >= 3
+    for answer in sync["batches"]:
+        assert mirror.apply(answer)
+    final = sync["final"]
+    assert (mirror.change, *mirror.fingerprint()) == (final["change"], final["fingerprint"], final["rows"])
+    assert mirror.counts() == final["counts"] and live_copy.newest(mirror.conn) == final["newest"]
+    updated = {(table, row) for answer in sync["batches"] for _, table, row, _ in answer["changes"]}
+    assert len(updated) < sum(len(a["changes"]) for a in sync["batches"])  # rows changed more than once: replaced by id
 
 
 def test_the_copy_is_a_good_copy_with_every_kind_of_loan():

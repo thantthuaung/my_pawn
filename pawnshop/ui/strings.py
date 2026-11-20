@@ -931,6 +931,19 @@ COPY_REASONS = {
 COPY_NONE = "Copy: none yet"
 
 
+def copy_newer_text(phone: str, newer) -> str:
+    """Boss's Samsung had newer records than this PC (change 18,500; this PC 18,200). Its copy was kept on the phone."""
+    if newer.comparable:
+        than = f"change {newer.phone_change:,}; this PC {newer.pc_change:,}"
+    else:
+        mine = log_time(newer.pc_newest) if newer.pc_newest else "none"
+        than = f"its newest from {log_time(newer.phone_newest)}; this PC's from {mine}"
+    return f"{phone} had newer records than this PC ({than}). Its copy was kept on the phone."
+
+
+COPY_DELETED_REASONS = {"90 days": "90 days without reaching the laptop"}
+
+
 def copy_log_text(event: str | None, details: str | None) -> str:
     """The change log: A fresh full copy to Boss's Samsung at change 18,432 (its first copy)"""
     try:
@@ -943,13 +956,24 @@ def copy_log_text(event: str | None, details: str | None) -> str:
         return f"A fresh full copy to {phone} at change {change:,}" + (f" ({why})" if why else "")
     if event == "differed":
         return f"{phone}'s copy differed from the PC's at change {change:,}: it takes a fresh full copy"
+    if event == "newer":
+        from pawnshop.live_copy import Newer
+
+        return copy_newer_text(phone, Newer(int(d.get("phone_change") or 0), int(d.get("pc_change") or 0),
+                                            d.get("phone_newest", ""), d.get("pc_newest", ""), bool(d.get("comparable"))))
+    if event == "deleted":
+        on = d.get("on", "")
+        when = change_value("pawn_date", on) if on else "–"
+        why = COPY_DELETED_REASONS.get(d.get("reason", ""), d.get("reason", ""))
+        return f"{phone} deleted its copy on {when}" + (f" ({why})" if why else "")
     return f"{event}: {details}"
 
 
-def copy_detail(copy: PhoneCopy | None, latest: int) -> str:
-    """Admin → Boss's phones, under each phone: Copy: change 18,432 of 18,432 · caught up 20 Nov 2026 · 2:14 PM"""
+def copy_detail(copy: PhoneCopy | None, latest: int, newer: dict | None = None) -> str:
+    """Admin → Boss's phones, under each phone: Copy: change 18,432 of 18,432 · caught up 20 Nov 2026 · 2:14 PM
+    (and, if it came with newer records than this PC since its last restore, that note)."""
     if copy is None:
-        return COPY_NONE
+        return COPY_NONE + ("\n" + copy_log_text("newer", json.dumps(newer)) if newer else "")
     text = f"Copy: change {copy.change:,} of {latest:,}"
     if copy.caught_up_at:
         text += f" · {'caught up' if copy.change == latest else 'last caught up'} {log_time(copy.caught_up_at)}"
@@ -957,6 +981,8 @@ def copy_detail(copy: PhoneCopy | None, latest: int) -> str:
         text += " · not caught up yet"
     if copy.checked_at:
         text += f" · check {'agreed' if copy.check_ok else 'differed'} {log_time(copy.checked_at)}"
+    if newer:
+        text += "\n" + copy_log_text("newer", json.dumps(newer))
     return text
 
 

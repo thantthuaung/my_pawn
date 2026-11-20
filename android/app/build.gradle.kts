@@ -63,6 +63,10 @@ dependencies {
     implementation("androidx.camera:camera-view:1.6.2")
     implementation("com.google.zxing:core:3.5.4") // QR codes, on the phone (no internet)
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0") // pull to refresh (0.2.3)
+    // 0.3.0: the copy of the records, encrypted (SQLCipher for Android; released 27 Oct 2026). It brings
+    // androidx.sqlite 2.7.0 (1 Jul 2026), its own SQLite, built with the encryption.
+    implementation("net.zetetic:sqlcipher-android:4.20.0")
+    implementation("androidx.sqlite:sqlite:2.7.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814") // Android's own JSON, for the tests on the Mac
     // 0.3.0: SQLite on the Mac, for the tests only: the phone's answers are checked on a copy of the

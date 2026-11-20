@@ -20,22 +20,37 @@ No Qt here.
 """
 from __future__ import annotations
 
+import functools
 import gzip
 import hashlib
 import io
 import json
 import sqlite3
 import struct
+import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from pawnshop import db
+from pawnshop import about, db
 
 FORMAT = 1  # the copy's own format (the full copy's first line says it)
 BATCH = 500  # changes in one answer, at most
 KEEP_DAYS = 30  # change numbers kept; a phone further behind takes a fresh full copy
 BACKUP_PAGES = 256  # a snapshot is taken this many pages at a time, so the Counter never waits long
+
+
+# Every time stamped on the records, by the PC's clock ("YYYY-MM-DD HH:MM:SS"): the newest of them
+# says how new a copy's records are (Boss OK works it out the same way on its copy).
+STAMPS = (
+    ("audit_log", "at"), ("closing_summaries", "made_at"), ("closing_summary_phones", "sent_at"),
+    ("count_jobs", "created_at"), ("count_jobs", "closed_at"), ("fetch_items", "came_out_at"),
+    ("fetch_items", "paid_at"), ("fetch_items", "cancelled_at"), ("fetch_items", "done_at"),
+    ("loans", "created_at"), ("loans", "updated_at"), ("lost_case_steps", "at"), ("lost_cases", "opened_at"),
+    ("lost_cases", "closed_at"), ("transactions", "created_at"), ("write_jobs", "created_at"),
+    ("write_jobs", "given_back_at"),
+)
+RESTORED = "copy_restored"  # what a restore brought back: its generation and change number (left out of the copy)
 
 
 class CopyError(Exception):
@@ -86,6 +101,65 @@ def _row(conn: sqlite3.Connection, table: str, row_id: int) -> list | None:
     clause = f"{where} AND rowid = ?" if where else " WHERE rowid = ?"
     found = conn.execute(f'SELECT * FROM "{table}"{clause}', (*params, row_id)).fetchone()
     return None if found is None else list(found)
+
+
+def newest(conn: sqlite3.Connection) -> str:
+    """The newest time on the records ("" for none): how new a copy is, whatever its generation."""
+    have = set(db.copy_tables(conn))
+    parts = [f'SELECT MAX("{column}") AS x FROM "{table}"' for table, column in STAMPS if table in have]
+    row = conn.execute(f"SELECT MAX(x) FROM ({' UNION ALL '.join(parts)})").fetchone()
+    return row[0] or ""
+
+
+@functools.lru_cache(maxsize=1)
+def pc_build() -> str:
+    """This PC app's own build (its program files, or the .exe), so a phone can tell when the PC
+    app was updated and check its copy in full (Boss OK 0.3.0)."""
+    digest = hashlib.sha256(f"{about.VERSION}|{db.SCHEMA_VERSION}".encode())
+    if getattr(sys, "frozen", False):
+        exe = Path(sys.executable)
+        digest.update(f"{exe.stat().st_size}|{exe.stat().st_mtime_ns}".encode())
+    else:
+        package = Path(__file__).parent
+        for path in sorted(package.rglob("*.py")):
+            digest.update(path.relative_to(package).as_posix().encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def restored_from(conn: sqlite3.Connection) -> dict:
+    """What the last restore brought back: {generation, change} ({} if none since)."""
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (RESTORED,)).fetchone()
+    try:
+        return json.loads(row[0]) if row else {}
+    except ValueError:
+        return {}
+
+
+@dataclass(frozen=True)
+class Newer:
+    """A phone came with newer records than this PC (after a restore from an older backup)."""
+
+    phone_change: int
+    pc_change: int
+    phone_newest: str
+    pc_newest: str
+    comparable: bool  # the same generation: the change numbers can be compared
+
+
+def compare(conn: sqlite3.Connection, phone_generation: str, phone_change: int, phone_newest: str) -> Newer | None:
+    """Is a phone's copy (that needs a fresh one) newer than these records? By change number when
+    it is of the generation this PC was restored from (or this PC's own), else by the newest time."""
+    current, latest, mine = generation(conn), latest_change(conn), newest(conn)
+    restored = restored_from(conn)
+    same_line = phone_generation and phone_generation in (current, restored.get("generation"))
+    if same_line:
+        base = latest if phone_generation == current else restored.get("change", latest)
+        if phone_change > base:
+            return Newer(phone_change, latest, phone_newest, mine, True)
+        return None
+    if phone_newest and phone_newest > mine:
+        return Newer(phone_change, latest, phone_newest, mine, False)
+    return None
 
 
 # ------------------------------------------------------------ the fingerprint
@@ -155,16 +229,17 @@ class Full:
     rows: int
 
 
-def full_copy(conn: sqlite3.Connection) -> Full:
+def full_copy(conn: sqlite3.Connection, note: str = "") -> Full:
     """A fresh full copy: the header (the format, the generation, the schema's version, the
-    change number it is at, each table and its columns), every copied row, and an end line
-    with how many rows and their fingerprint, so a phone can tell it got all of it."""
+    change number it is at, the records' newest time, each table and its columns, and a note for
+    the phone if any), every copied row, and an end line with how many rows and their
+    fingerprint, so a phone can tell it got all of it."""
     shot = snapshot(conn)
     try:
         tables = db.copy_tables(shot)
         header = {"format": FORMAT, "generation": generation(shot), "schema": db.schema_version(shot),
-                  "change": latest_change(shot),
-                  "tables": [{"name": t, "columns": columns(shot, t)} for t in tables]}
+                  "change": latest_change(shot), "newest": newest(shot),
+                  "tables": [{"name": t, "columns": columns(shot, t)} for t in tables], "note": note}
         out = io.BytesIO()
         digest, count = hashlib.sha256(), 0
         with gzip.GzipFile(fileobj=out, mode="wb", compresslevel=6, mtime=0) as packed:

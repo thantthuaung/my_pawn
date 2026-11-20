@@ -94,7 +94,11 @@ class Storage(Protocol):
     # one, a fresh full copy, the fingerprint now, and how far each phone's copy is.
     def copy_latest(self) -> tuple[str, int]: ...
     def copy_changes(self, after: int, generation: str, limit: int = ...) -> dict: ...
-    def copy_full(self) -> object: ...
+    def copy_full(self, note: str = "") -> object: ...
+    def copy_compare(self, generation: str, change: int, newest: str) -> object: ...
+    def copy_phone_newer(self, phone: str, newer: object) -> None: ...
+    def copy_phone_deleted(self, phone: str, on: str, reason: str) -> None: ...
+    def copy_phone_forget(self, phone_id: str) -> None: ...
     def copy_fingerprint(self) -> tuple[str, int, str, int]: ...
     def copy_phone_at(self, phone_id: str, phone: str, change: int) -> None: ...
     def copy_phone_checked(self, phone_id: str, phone: str, change: int, agreed: bool) -> None: ...
@@ -359,6 +363,9 @@ class Signin:
             phone = next(p for p in self.phones if p.id == phone_id)
             self.phones.remove(phone)
             self._save_phones()
+        forget = getattr(self.storage, "copy_phone_forget", None)  # 0.3.0: what the PC knew of its copy
+        if forget is not None:
+            forget(phone.id)
         self.log("phone removed", phone=phone.name)
         return phone
 
@@ -555,9 +562,13 @@ class Signin:
         self.storage.copy_phone_at(phone.id, phone.name, change)
 
     def copy_latest(self, token: str | None) -> dict:
+        """The generation and newest change number, and this PC app's build (a new build: the
+        phone checks its copy in full)."""
         self.phone_for(token)
         current, latest = self.storage.copy_latest()
-        return {"generation": current, "latest": latest}
+        from pawnshop.live_copy import pc_build
+
+        return {"generation": current, "latest": latest, "pc": pc_build()}
 
     def copy_changes(self, token: str | None, after: int, generation: str, limit: int | None = None) -> dict:
         """The changes after the phone's number (read-only for the phone; never a secret)."""
@@ -567,9 +578,25 @@ class Signin:
             self.storage.copy_phone_at(phone.id, phone.name, after)
         return answer
 
-    def copy_full(self, token: str | None):
-        self.phone_for(token)
-        return self.storage.copy_full()
+    def copy_full(self, token: str | None, had: int = 0, had_generation: str = "", had_newest: str = "",
+                  note_newer: Callable[[str, object], str] | None = None):
+        """A fresh full copy. `had…`: the copy the phone has now (it keeps it as "Copy before the
+        refresh"). If it is newer than these records (this PC restored from an older backup),
+        History says so and the copy's header carries the note for the phone (`note_newer`
+        words it)."""
+        phone = self.phone_for(token)
+        note = ""
+        if had_generation:
+            newer = self.storage.copy_compare(had_generation, had, had_newest)
+            if newer is not None:
+                self.storage.copy_phone_newer(phone.name, newer)
+                note = note_newer(phone.name, newer) if note_newer else "newer"
+        return self.storage.copy_full(note)
+
+    def copy_deleted(self, token: str | None, on: str, reason: str) -> None:
+        """The phone deleted its copy by itself (90 days without reaching the laptop): History."""
+        phone = self.phone_for(token)
+        self.storage.copy_phone_deleted(phone.name, on[:10], reason[:80])
 
     def copy_full_sent(self, token: str | None, change: int, reason: str) -> None:
         """A fresh full copy went out to this phone: in History, with why."""

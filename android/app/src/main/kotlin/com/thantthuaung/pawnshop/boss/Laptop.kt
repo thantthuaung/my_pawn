@@ -32,7 +32,7 @@ class LaptopError(message: String, val notAPhone: Boolean = false, val wait: Int
                   val unreachable: Boolean = false) : Exception(message)
 
 /** What the app keeps (only on this phone: nothing goes to a backup, see AndroidManifest.xml). */
-class Saved(context: Context) {
+class Saved(context: Context) : CopyMarks {
     private val prefs: SharedPreferences = context.getSharedPreferences("boss", Context.MODE_PRIVATE)
 
     var token: String? get() = prefs.getString("token", null); set(v) = prefs.edit().putString("token", v).apply()
@@ -47,6 +47,16 @@ class Saved(context: Context) {
     var buzz: Boolean get() = prefs.getBoolean("buzz", false); set(v) = prefs.edit().putBoolean("buzz", v).apply()
     /** The newest closing summary this phone has buzzed with (0.2.4): the laptop sends only a newer one. */
     var summarySeen: Long get() = prefs.getLong("summary", 0L); set(v) = prefs.edit().putLong("summary", v).apply()
+
+    // 0.3.0: the copy of the records (CopySync): when the laptop last answered, the last full check, …
+    private fun text(key: String) = prefs.getString(key, "") ?: ""
+    override var contactAt: String get() = text("copy_contact"); set(v) = prefs.edit().putString("copy_contact", v).apply()
+    override var caughtUpAt: String get() = text("copy_caught_up"); set(v) = prefs.edit().putString("copy_caught_up", v).apply()
+    override var checkedAt: String get() = text("copy_checked"); set(v) = prefs.edit().putString("copy_checked", v).apply()
+    override var checkOk: Boolean get() = prefs.getBoolean("copy_check_ok", false); set(v) = prefs.edit().putBoolean("copy_check_ok", v).apply()
+    override var checkedApp: Long get() = prefs.getLong("copy_checked_app", 0L); set(v) = prefs.edit().putLong("copy_checked_app", v).apply()
+    override var checkedPc: String get() = text("copy_checked_pc"); set(v) = prefs.edit().putString("copy_checked_pc", v).apply()
+    override var deletedOn: String get() = text("copy_deleted_on"); set(v) = prefs.edit().putString("copy_deleted_on", v).apply()
 
     val isSetUp: Boolean get() = !token.isNullOrEmpty() && pin.isNotEmpty()
 
@@ -102,6 +112,25 @@ class Laptop(private val context: Context, private val saved: Saved) {
     /** One call to the laptop at `address` (null: where it was last). */
     fun call(method: String, path: String, body: JSONObject? = null, address: String? = null, pin: String = saved.pin,
              port: Int = saved.port, token: String? = saved.token, timeoutMs: Int = 4000, readMs: Int = 10_000): JSONObject {
+        val (status, bytes) = exchange(method, path, body, address, pin, port, token, timeoutMs, readMs)
+        val text = String(bytes, Charsets.UTF_8)
+        val data = if (text.isBlank()) JSONObject() else JSONObject(text)
+        if (status == HttpURLConnection.HTTP_OK) return data
+        throw LaptopError(data.optString("error", context.getString(R.string.error_refused)),
+            notAPhone = data.optBoolean("not_a_phone"), wait = data.optInt("wait"))
+    }
+
+    /** 0.3.0: a download, as it comes (a fresh full copy of the records: gzip). */
+    fun download(path: String, readMs: Int = 120_000): ByteArray {
+        val (status, bytes) = exchange("GET", path, null, null, saved.pin, saved.port, saved.token, 5000, readMs)
+        if (status == HttpURLConnection.HTTP_OK) return bytes
+        val data = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrDefault(JSONObject())
+        throw LaptopError(data.optString("error", context.getString(R.string.error_refused)),
+            notAPhone = data.optBoolean("not_a_phone"), wait = data.optInt("wait"))
+    }
+
+    private fun exchange(method: String, path: String, body: JSONObject?, address: String?, pin: String, port: Int,
+                         token: String?, timeoutMs: Int, readMs: Int): Pair<Int, ByteArray> {
         val host = address ?: saved.address
         if (host.isEmpty()) throw LaptopError(context.getString(R.string.error_no_address), unreachable = true)
         val url = URL("https", host, port, path)
@@ -125,11 +154,7 @@ class Laptop(private val context: Context, private val saved: Saved) {
             }
             val status = connection.responseCode
             val stream = if (status < 400) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val data = if (text.isBlank()) JSONObject() else JSONObject(text)
-            if (status == HttpURLConnection.HTTP_OK) return data
-            throw LaptopError(data.optString("error", context.getString(R.string.error_refused)),
-                notAPhone = data.optBoolean("not_a_phone"), wait = data.optInt("wait"))
+            return status to (stream?.use { it.readBytes() } ?: ByteArray(0))
         } catch (error: IOException) {
             throw LaptopError(context.getString(R.string.error_unreachable), unreachable = true)
         } finally {

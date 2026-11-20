@@ -918,8 +918,9 @@ puts it in `dist/Boss-OK-<version>.apk`.
 two weeks old when chosen): AndroidX Activity, CameraX and SwipeRefreshLayout, and ZXing
 for the QR code. For its tests on the Mac only (never in the app): JUnit, org.json, and
 **sqlite-jdbc 3.54.1.0** (Boss OK 0.3.0: SQLite on the Mac, to check the phone's answers on
-a copy of the records the PC made). Boss OK 0.3.0's encrypted copy on the phone will add
-SQLCipher for Android 4.20.0.
+a copy of the records the PC made). In the app since Boss OK 0.3.0: **SQLCipher for Android
+4.20.0** (with AndroidX SQLite 2.7.0), the encrypted database the phone keeps its copy of the
+records in.
 
 **The PC and the phone agree (Boss OK 0.3.0).** `tests/shared/` holds the cases both must
 pass: the spec's section 4 tables, 10,000 random loans with the PC's figures, and a made-up

@@ -17,6 +17,7 @@ backup file under a real name.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -163,8 +164,23 @@ def restore(conn: sqlite3.Connection, source: Path) -> None:
         copy.backup(conn)
     finally:
         copy.close()
+    restored = live_copy_marks(conn)
     db.migrate(conn)
+    if restored is not None:  # what was restored, for telling a phone with newer records apart (Boss OK 0.3.0)
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('copy_restored', ?)"
+            " ON CONFLICT (key) DO UPDATE SET value = excluded.value", (restored,))
     db.refresh_live_copy(conn)  # the phones take a fresh full copy of what was restored (Boss OK 0.3.0)
+
+
+def live_copy_marks(conn: sqlite3.Connection) -> str | None:
+    """The restored records' generation and change number, before the restore gives them a new
+    generation (none from a backup before Boss OK 0.3.0: then the phones' copies are told apart by time)."""
+    if not db.has_live_copy(conn):
+        return json.dumps({})
+    gen = conn.execute("SELECT value FROM settings WHERE key = 'copy_generation'").fetchone()
+    seq = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'copy_changes'").fetchone()
+    return json.dumps({"generation": gen[0] if gen else "", "change": seq[0] if seq else 0})
 
 
 def before_upgrade_copy(conn: sqlite3.Connection, db_path: Path, version: int, now: datetime) -> Path:

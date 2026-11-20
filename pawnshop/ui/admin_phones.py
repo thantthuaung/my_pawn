@@ -180,7 +180,8 @@ class PhonesSection(QWidget):
         top.addStretch()
         texts.addLayout(top)
         texts.addWidget(tabular(_hint(s.phone_detail(phone.added, phone.last_used))))
-        row.copy_line = tabular(_hint(s.copy_detail(self.copies.get(phone.id), self.latest_change)))  # Boss OK 0.3.0
+        row.copy_line = tabular(_hint(s.copy_detail(self.copies.get(phone.id), self.latest_change,
+                                                    self.newer_notes.get(phone.name))))  # Boss OK 0.3.0
         texts.addWidget(row.copy_line)
         layout.addLayout(texts, 1)
         remove = button(s.REMOVE_PHONE, "dangerOutline")
@@ -195,6 +196,7 @@ class PhonesSection(QWidget):
         self.phone_rows: list[QFrame] = []
         self.copies = self.store.repo.phone_copies()  # how far each phone's copy is, and the PC's newest
         self.latest_change = live_copy.latest_change(self.store.repo.conn)
+        self.newer_notes = self.store.repo.copy_newer_notes()  # phones that had newer records than this PC
         phones = list(self.service.signin.phones) if self.service else []
         for phone in phones:
             row = self._phone_row(phone)

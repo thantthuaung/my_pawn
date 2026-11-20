@@ -55,6 +55,51 @@ object Shared {
         return conn
     }
 
+    fun bytes(name: String): ByteArray = File(folder, name).readBytes()
+
+    /** A copy's database on the Mac: plain SQLite in a file (on the phone it is SQLCipher, CipherDb). */
+    class JdbcCopyDb(file: File) : CopyDb {
+        private val conn: Connection = DriverManager.getConnection("jdbc:sqlite:${file.path}")
+        private val rows = rows(conn)
+
+        private fun bind(st: java.sql.PreparedStatement, args: Array<out Any?>) =
+            args.forEachIndexed { i, value -> if (value == null) st.setNull(i + 1, java.sql.Types.NULL) else st.setObject(i + 1, value) }
+
+        override fun query(sql: String, vararg args: Any?): List<Map<String, Any?>> = rows.query(sql, *args)
+
+        override fun values(sql: String, vararg args: Any?): List<List<Any?>> = conn.prepareStatement(sql).use { st ->
+            bind(st, args)
+            st.executeQuery().use { rs ->
+                val found = mutableListOf<List<Any?>>()
+                while (rs.next()) found += (1..rs.metaData.columnCount).map { i -> rs.getObject(i).let { if (it is Int) it.toLong() else it } }
+                found
+            }
+        }
+
+        override fun exec(sql: String, vararg args: Any?) {
+            conn.prepareStatement(sql).use { st -> bind(st, args); st.execute() }
+        }
+
+        override fun <T> inTransaction(block: () -> T): T {
+            conn.autoCommit = false
+            try {
+                val result = block()
+                conn.commit()
+                return result
+            } catch (error: Throwable) {
+                conn.rollback()
+                throw error
+            } finally {
+                conn.autoCommit = true
+            }
+        }
+
+        override fun close() = conn.close()
+    }
+
+    /** A copy store in a new folder, as on the phone (plain SQLite, and a fixed test key for the saved copies). */
+    fun store(folder: File) = CopyStore(folder, { JdbcCopyDb(it) }, SoftSealer(ByteArray(32) { it.toByte() }))
+
     /** The copy read as Answers reads the phone's own (values: Long, String or null). */
     fun rows(conn: Connection) = Rows { sql, args ->
         conn.prepareStatement(sql).use { st ->

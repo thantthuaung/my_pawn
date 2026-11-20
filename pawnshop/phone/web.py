@@ -36,6 +36,13 @@ class _Server(ThreadingHTTPServer):
     allow_reuse_address = sys.platform != "win32"
 
 
+def note_newer(phone: str, newer) -> str:
+    """The note for a phone that had newer records than this PC (History, Admin and the phone say the same)."""
+    from pawnshop.ui import strings as s
+
+    return s.copy_newer_text(phone, newer)
+
+
 def _handler(signin: Signin,
              new_password_problem: Callable[[str, str], str | None] | None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
@@ -126,9 +133,15 @@ def _handler(signin: Signin,
                     self._json(200, signin.copy_changes(token, after, query.get("generation", [""])[0], limit))
                 elif method == "GET" and path == "/app/copy/full":
                     query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                    full = signin.copy_full(token)
+                    had = int(query["had"][0]) if query.get("had", [""])[0].strip() else 0
+                    full = signin.copy_full(token, had, query.get("generation", [""])[0], query.get("newest", [""])[0],
+                                            note_newer)
                     self._send(200, full.body, "application/gzip", {"X-Copy-Change": str(full.change)})
                     signin.copy_full_sent(token, full.change, query.get("reason", ["asked"])[0][:20])  # it went out
+                elif method == "POST" and path == "/app/copy/deleted":  # the phone deleted its copy by itself
+                    body = self._body()
+                    signin.copy_deleted(token, str(body.get("on", "")), str(body.get("reason", "")))
+                    self._json(200, {"logged": True})
                 elif method == "GET" and path == "/app/copy/fingerprint":
                     query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                     change = int(query["change"][0]) if query.get("change", [""])[0].strip() else None

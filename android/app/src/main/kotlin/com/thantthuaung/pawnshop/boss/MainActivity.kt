@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
             }
         })
         if (saved.isSetUp) openPage(intent) else showSetup(null)
-        if (saved.isSetUp && saved.buzz) Buzz.start(this) // in case it was stopped
+        if (saved.isSetUp) Buzz.start(this) // the connection to the laptop: the copy (0.3.0), and the buzz if it is on
         testScan(intent)
         testLook(intent)
     }
@@ -623,6 +623,7 @@ class MainActivity : ComponentActivity() {
                         saved.addresses = listOf(address) + link.addresses
                         saved.computer = computer
                         saved.token = token
+                        Buzz.start(this) // 0.3.0: connected from now on: the copy of the records comes at once
                         listNote = getString(R.string.added, saved.phoneName) to true
                         main.removeCallbacks(forgetAdded)
                         main.postDelayed(forgetAdded, ADDED_SHOWN_MS) // it goes by itself
@@ -1303,7 +1304,8 @@ class MainActivity : ComponentActivity() {
 
     private fun buzzOff() {
         saved.buzz = false
-        Buzz.stop(this)
+        Buzz.clear(this)
+        Buzz.start(this) // 0.3.0: it stays connected for the copy, without buzzing (its notification says so)
         showMore()
     }
 
@@ -1383,10 +1385,11 @@ class MainActivity : ComponentActivity() {
         else updateChrome() // the header's dot, the bars and the badge
     }
 
-    /** Removed on the PC (or set up again): this phone starts again from the beginning. */
+    /** Removed on the PC (or set up again): this phone starts again from the beginning, and its copy goes (0.3.0). */
     private fun removed() {
         saved.forget()
         Keys.delete()
+        runCatching { Copies.forget(this) }
         waiting = null
         result = null
         status = "" to null

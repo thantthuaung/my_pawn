@@ -96,8 +96,9 @@
     <string name="buzz_notify_refused">The buzz needs notifications. Turn the switch on again and allow them.</string>
     <string name="buzz_channel_listening">Listening for the shop\'s PC</string>
     <string name="buzz_channel_asks">The PC asks for your OK</string>
-    <string name="buzz_listening">Boss OK is listening for the shop\'s PC</string>
-    <string name="buzz_listening_detail">It buzzes when the PC asks for your OK. Turn it off in Boss OK.</string>
+    <string name="buzz_listening">Boss OK is connected to the shop\'s PC</string>
+    <string name="buzz_listening_detail">It keeps a copy of the records and buzzes when the PC asks for your OK.</string>
+    <string name="buzz_listening_copy">It keeps a copy of the shop\'s records up to date. The buzz is off.</string>
     <string name="buzz_asks">The PC asks for your OK</string>
     <string name="buzz_asks_locked">Unlock the phone and open Boss OK.</string>
 

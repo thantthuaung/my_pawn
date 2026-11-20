@@ -1346,6 +1346,36 @@ class Repo:
             self._audit(None, COPY_LOG, "full", json.dumps({"phone": phone, "change": change, "reason": reason},
                                                            ensure_ascii=False), None)
 
+    def copy_phone_forget(self, phone_id: str) -> None:
+        """A phone removed in Admin: what the PC knew of its copy goes (its copy goes on the phone)."""
+        with transaction(self.conn):
+            self.conn.execute("DELETE FROM copy_phones WHERE phone_id = ?", (phone_id,))
+
+    def copy_phone_newer(self, phone: str, details: dict) -> None:
+        """A phone came with newer records than this PC (restored from an older backup): its
+        copy was kept on the phone. In History; Admin shows it on that phone's line."""
+        with transaction(self.conn):
+            self._audit(None, COPY_LOG, "newer", json.dumps({"phone": phone, **details}, ensure_ascii=False), None)
+
+    def copy_phone_deleted(self, phone: str, on: str, reason: str) -> None:
+        """A phone says it deleted its copy (90 days without reaching the laptop): in History."""
+        with transaction(self.conn):
+            self._audit(None, COPY_LOG, "deleted", json.dumps({"phone": phone, "on": on, "reason": reason},
+                                                              ensure_ascii=False), None)
+
+    def copy_newer_notes(self) -> dict[str, dict]:
+        """The phones that came with newer records than this PC since its last restore: their
+        newest note, by the phone's name (Admin shows it on that phone's line)."""
+        restored = self.conn.execute("SELECT MAX(id) FROM audit_log WHERE what = 'restore'").fetchone()[0] or 0
+        notes = {}
+        for row in self.conn.execute(
+            "SELECT new_value FROM audit_log WHERE what = ? AND old_value = 'newer' AND id > ? ORDER BY id",
+            (COPY_LOG, restored),
+        ):
+            details = json.loads(row["new_value"] or "{}")
+            notes[details.get("phone", "")] = details
+        return notes
+
     def loan_by_item_code(self, code: str) -> Loan | None:
         """The loan with this item number (any capitals), for Boss OK's Look up."""
         row = self.conn.execute("SELECT id FROM loans WHERE item_code = ? COLLATE NOCASE", (code.strip(),)).fetchone()

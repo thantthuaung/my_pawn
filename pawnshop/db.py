@@ -754,7 +754,7 @@ SCHEMA_VERSION = len(MIGRATIONS)
 # computer's own (folders, screens, its app size, the copy's generation).
 COPY_LEFT_OUT = (
     "password_hash", "password_salt", "phone_settings", "phones", "phone_laptop", "phone_laptop_key",
-    "copy_generation", "backup_folder", "export_folder", "last_backup_at", "last_backup_file",
+    "copy_generation", "copy_restored", "backup_folder", "export_folder", "last_backup_at", "last_backup_file",
     "boss_screen_on", "customer_screen_on", "customer_screen_open", "app_size",
 )
 COPY_INTERNAL = ("copy_changes", "copy_phones")  # the copy's own bookkeeping: never copied
