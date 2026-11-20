@@ -49,6 +49,7 @@ CLOSING_TIME = "closing_time"
 DEFAULT_CLOSING_TIME = time(18, 0)
 SUMMARY_LOG = "closing_summary"
 SUMMARY_AT_CLOSING_TIME, SUMMARY_APP_CLOSING = "closing_time", "app_closing"  # why it was made
+COPY_LOG = "copy"  # the change log's name for the phones' live copies (Boss OK 0.3.0): full, differed, deleted
 _PROTECTED_SETTINGS = {
     "password_hash", "password_salt", "schema_version", SAMPLE_MARKER, GO_LIVE, SHOP_NAME, *AUTHORSHIP, *PHONE_KEYS,
     CLOSING_TIME,
@@ -541,6 +542,19 @@ class ClosingSummary:
     made_at: str
     why: str
     figures: ClosingFigures
+
+
+@dataclass(frozen=True)
+class PhoneCopy:
+    """How far a phone's live copy is (Boss OK 0.3.0), as Admin shows it."""
+
+    phone_id: str
+    phone: str
+    change: int  # the newest change number it has
+    caught_up_at: str | None  # when it last had the PC's newest
+    checked_at: str | None  # its last full check, and whether it agreed
+    check_ok: bool | None
+    full_at: str | None  # its last fresh full copy
 
 
 @dataclass(frozen=True)
@@ -1275,6 +1289,62 @@ class Repo:
             (summary_id,),
         )
         return [(row["phone"], row["sent_at"]) for row in rows]
+
+    # ------------------------------------------------------------ the phones' live copies (Boss OK 0.3.0)
+
+    def _phone_copy(self, phone_id: str) -> PhoneCopy | None:
+        row = self.conn.execute("SELECT * FROM copy_phones WHERE phone_id = ?", (phone_id,)).fetchone()
+        if row is None:
+            return None
+        ok = None if row["check_ok"] is None else bool(row["check_ok"])
+        return PhoneCopy(row["phone_id"], row["phone"], row["change"], row["caught_up_at"], row["checked_at"], ok,
+                         row["full_at"])
+
+    def phone_copies(self) -> dict[str, PhoneCopy]:
+        """Each phone's copy, by its id (a phone with none yet: not there)."""
+        rows = self.conn.execute("SELECT phone_id FROM copy_phones").fetchall()
+        return {row[0]: self._phone_copy(row[0]) for row in rows}
+
+    def copy_phone_at(self, phone_id: str, phone: str, change: int, latest: int) -> None:
+        """A phone says which change number its copy has. Written only when that moves on,
+        or when it has just caught up with the PC's newest (not on every question)."""
+        with transaction(self.conn):
+            known = self._phone_copy(phone_id)
+            caught = known.caught_up_at if known else None
+            if change == latest and (known is None or known.change != change or caught is None):
+                caught = self._stamp()
+            if known is not None and (known.change, known.caught_up_at, known.phone) == (change, caught, phone):
+                return
+            self.conn.execute(
+                "INSERT INTO copy_phones (phone_id, phone, change, caught_up_at) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (phone_id) DO UPDATE SET phone = excluded.phone, change = excluded.change,"
+                " caught_up_at = excluded.caught_up_at",
+                (phone_id, phone, change, caught),
+            )
+
+    def copy_phone_checked(self, phone_id: str, phone: str, change: int, agreed: bool) -> None:
+        """A phone's full check at `change`: agreed, or not (then it takes a fresh full copy; logged)."""
+        with transaction(self.conn):
+            self.conn.execute(
+                "INSERT INTO copy_phones (phone_id, phone, change, checked_at, check_ok) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT (phone_id) DO UPDATE SET phone = excluded.phone, checked_at = excluded.checked_at,"
+                " check_ok = excluded.check_ok",
+                (phone_id, phone, change, self._stamp(), int(agreed)),
+            )
+            if not agreed:
+                self._audit(None, COPY_LOG, "differed", json.dumps({"phone": phone, "change": change},
+                                                                   ensure_ascii=False), None)
+
+    def copy_phone_full(self, phone_id: str, phone: str, change: int, reason: str) -> None:
+        """A fresh full copy went to a phone (at `change`): in History, with why."""
+        with transaction(self.conn):
+            self.conn.execute(
+                "INSERT INTO copy_phones (phone_id, phone, change, full_at) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (phone_id) DO UPDATE SET phone = excluded.phone, full_at = excluded.full_at",
+                (phone_id, phone, change, self._stamp()),
+            )
+            self._audit(None, COPY_LOG, "full", json.dumps({"phone": phone, "change": change, "reason": reason},
+                                                           ensure_ascii=False), None)
 
     def loan_by_item_code(self, code: str) -> Loan | None:
         """The loan with this item number (any capitals), for Boss OK's Look up."""

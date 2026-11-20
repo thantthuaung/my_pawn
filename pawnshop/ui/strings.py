@@ -19,7 +19,7 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    CLOSING_TIME, FETCH_LOG, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
+    CLOSING_TIME, COPY_LOG, FETCH_LOG, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
     TxType,
 )
 
@@ -920,6 +920,46 @@ CLOSING_MADE = "Today: made at {time}. {phones}"
 CLOSING_NO_PHONE_YET = "No phone has it yet: each gets it when it next connects today."
 CLOSING_SENT_TO = "Sent to {phones}."
 CLOSING_WHY_APP_CLOSED = "as the PC app closed"
+# The phones' live copy (Boss OK 0.3.0)
+COPY_REASONS = {
+    "first": "its first copy",
+    "generation": "the records were upgraded or restored",
+    "behind": "it was too far behind",
+    "check": "its check found a difference",
+    "asked": "asked for on the phone",
+}
+COPY_NONE = "Copy: none yet"
+
+
+def copy_log_text(event: str | None, details: str | None) -> str:
+    """The change log: A fresh full copy to Boss's Samsung at change 18,432 (its first copy)"""
+    try:
+        d = json.loads(details or "{}")
+    except ValueError:
+        d = {}
+    phone, change = d.get("phone", ""), int(d.get("change") or 0)
+    if event == "full":
+        why = COPY_REASONS.get(d.get("reason", ""), d.get("reason", ""))
+        return f"A fresh full copy to {phone} at change {change:,}" + (f" ({why})" if why else "")
+    if event == "differed":
+        return f"{phone}'s copy differed from the PC's at change {change:,}: it takes a fresh full copy"
+    return f"{event}: {details}"
+
+
+def copy_detail(copy: PhoneCopy | None, latest: int) -> str:
+    """Admin → Boss's phones, under each phone: Copy: change 18,432 of 18,432 · caught up 20 Nov 2026 · 2:14 PM"""
+    if copy is None:
+        return COPY_NONE
+    text = f"Copy: change {copy.change:,} of {latest:,}"
+    if copy.caught_up_at:
+        text += f" · {'caught up' if copy.change == latest else 'last caught up'} {log_time(copy.caught_up_at)}"
+    else:
+        text += " · not caught up yet"
+    if copy.checked_at:
+        text += f" · check {'agreed' if copy.check_ok else 'differed'} {log_time(copy.checked_at)}"
+    return text
+
+
 # Boss OK's Today page
 TODAY_SUMMARY_GOES = "The closing summary goes at {time}."
 TODAY_SUMMARY_SENT = "Closing summary sent at {time}."
@@ -1177,6 +1217,7 @@ LOG_WHAT = {
     "add_money_cancelled": "Add money cancelled",
     FETCH_LOG: "Item to fetch",
     SUMMARY_LOG: "Closing summary",
+    COPY_LOG: "Phone's copy",
     CLOSING_TIME: "Closing time",
     # Admin's old Lost receipt marks (the change log keeps them; now the Lost receipts tab).
     "lost_receipt": "Receipt lost",
@@ -1291,6 +1332,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return f"{name}: {fetch_log_text(old, new)}"
     if what == SUMMARY_LOG:
         return f"{name}: {closing_log_text(old, new)}"
+    if what == COPY_LOG:
+        return f"{name}: {copy_log_text(old, new)}"
     return f"{name}: {change_value(what, old)} → {change_value(what, new)}"
 
 

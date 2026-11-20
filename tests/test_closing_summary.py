@@ -386,7 +386,7 @@ def test_an_older_boss_ok_gets_no_summary(shop):
     status, data = app.call("GET", "/app/wait?timeout=0")  # Boss OK 0.2.3 doesn't ask for it
     assert status == 200 and "summary" not in data
     assert not summary_rows(shop)
-    assert app.call("GET", "/app/hello")[1]["api"] == 4
+    assert app.call("GET", "/app/hello")[1]["api"] == 5
     assert app.call("GET", "/app/today", token=None)[0] == 403  # only an added phone
     assert app.call("GET", "/app/wait?summary=0&timeout=0", token=None)[0] == 403
 
@@ -450,13 +450,16 @@ def test_opened_again_the_same_day_it_arrives_then_and_at_closing_time_only_if_o
 def test_migration_17_adds_the_summaries_to_an_older_database(tmp_path):
     path = tmp_path / "shop.db"
     conn = db.connect(path)
+    db.drop_copy_triggers(conn)  # and before 0.3.0 (migration 18)
+    conn.execute("DROP TABLE copy_changes")
+    conn.execute("DROP TABLE copy_phones")
     conn.execute("DROP TABLE closing_summary_phones")
     conn.execute("DROP TABLE closing_summaries")
     conn.execute("UPDATE settings SET value = '16' WHERE key = 'schema_version'")
     conn.close()
     conn = db.connect(path)
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 17
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 18
         assert conn.execute("SELECT COUNT(*) FROM closing_summaries").fetchone()[0] == 0
     finally:
         conn.close()

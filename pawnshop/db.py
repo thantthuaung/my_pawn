@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -692,6 +693,37 @@ def _v17_closing_summaries(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v18_live_copy(conn: sqlite3.Connection) -> None:
+    # 20 Nov 2026 (spec 6.12, Boss OK 0.3.0): the boss's phones keep a live, read-only copy of
+    # the records. Every row written gets a running change number (copy_changes, by the
+    # triggers install_copy_triggers makes after every upgrade); the phones fetch what is new.
+    # copy_phones: how far each phone's copy is (for Admin), never copied itself.
+    conn.execute(
+        """
+        CREATE TABLE copy_changes (
+            seq    INTEGER PRIMARY KEY AUTOINCREMENT,
+            tbl    TEXT    NOT NULL,
+            row_id INTEGER NOT NULL,
+            at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime'))
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_copy_changes_at ON copy_changes (at)")
+    conn.execute(
+        """
+        CREATE TABLE copy_phones (
+            phone_id     TEXT    PRIMARY KEY,
+            phone        TEXT    NOT NULL,
+            change       INTEGER NOT NULL DEFAULT 0,
+            caught_up_at TEXT,
+            checked_at   TEXT,
+            check_ok     INTEGER,
+            full_at      TEXT
+        )
+        """
+    )
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -712,9 +744,87 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v15_items_to_fetch,
     _v16_items_while_counted,
     _v17_closing_summaries,
+    _v18_live_copy,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
+
+# The boss's phones' live copy (spec 6.12, Boss OK 0.3.0). Settings that stay on this PC and
+# are never copied: the secrets (the password, the phones' tokens, the laptop's key) and this
+# computer's own (folders, screens, its app size, the copy's generation).
+COPY_LEFT_OUT = (
+    "password_hash", "password_salt", "phone_settings", "phones", "phone_laptop", "phone_laptop_key",
+    "copy_generation", "backup_folder", "export_folder", "last_backup_at", "last_backup_file",
+    "boss_screen_on", "customer_screen_on", "customer_screen_open", "app_size",
+)
+COPY_INTERNAL = ("copy_changes", "copy_phones")  # the copy's own bookkeeping: never copied
+COPY_GENERATION = "copy_generation"  # a new one after an upgrade or a restore: the phones take a fresh full copy
+
+
+def copy_tables(conn: sqlite3.Connection) -> list[str]:
+    """The tables the phones copy: every one but SQLite's own and the copy's bookkeeping."""
+    internal = ", ".join(f"'{name}'" for name in COPY_INTERNAL)
+    rows = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        f" AND name NOT IN ({internal}) ORDER BY name"
+    )
+    return [row[0] for row in rows]
+
+
+def has_live_copy(conn: sqlite3.Connection) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'copy_changes'"
+    ).fetchone() is not None
+
+
+def drop_copy_triggers(conn: sqlite3.Connection) -> None:
+    for (name,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'copy\\_%' ESCAPE '\\'"
+    ).fetchall():
+        conn.execute(f'DROP TRIGGER "{name}"')
+
+
+def install_copy_triggers(conn: sqlite3.Connection) -> None:
+    """Every table the phones copy gets a change number for each row written (inserted,
+    changed or deleted), whatever wrote it: the Counter, Night entry, an Admin correction, a
+    restore. Made again after every upgrade, so a table added later is never left out."""
+    drop_copy_triggers(conn)
+    left_out = ", ".join(f"'{key}'" for key in COPY_LEFT_OUT)
+    for table in copy_tables(conn):
+        when_new = f" WHEN NEW.key NOT IN ({left_out})" if table == "settings" else ""
+        when_old = f" WHEN OLD.key NOT IN ({left_out})" if table == "settings" else ""
+        conn.execute(
+            f'CREATE TRIGGER "copy_{table}_insert" AFTER INSERT ON "{table}"{when_new} BEGIN'
+            f" INSERT INTO copy_changes (tbl, row_id) VALUES ('{table}', NEW.rowid); END"
+        )
+        conn.execute(
+            f'CREATE TRIGGER "copy_{table}_update" AFTER UPDATE ON "{table}"{when_new} BEGIN'
+            f" INSERT INTO copy_changes (tbl, row_id) VALUES ('{table}', NEW.rowid);"
+            f" INSERT INTO copy_changes (tbl, row_id) SELECT '{table}', OLD.rowid WHERE OLD.rowid <> NEW.rowid; END"
+        )
+        conn.execute(
+            f'CREATE TRIGGER "copy_{table}_delete" AFTER DELETE ON "{table}"{when_old} BEGIN'
+            f" INSERT INTO copy_changes (tbl, row_id) VALUES ('{table}', OLD.rowid); END"
+        )
+
+
+def new_copy_generation(conn: sqlite3.Connection) -> None:
+    """The records were upgraded or replaced: the phones' copies no longer follow these change
+    numbers, so each takes a fresh full copy (and what Admin knew of them is forgotten)."""
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        (COPY_GENERATION, secrets.token_hex(8)),
+    )
+    conn.execute("DELETE FROM copy_phones")
+
+
+def refresh_live_copy(conn: sqlite3.Connection) -> None:
+    """After an upgrade or a restore: the triggers made again, and a new generation."""
+    if not has_live_copy(conn):
+        return
+    with transaction(conn):
+        install_copy_triggers(conn)
+        new_copy_generation(conn)
 
 
 @contextmanager
@@ -747,6 +857,8 @@ def migrate(conn: sqlite3.Connection) -> None:
         )
     if version == SCHEMA_VERSION:
         return
+    upgraded = False
+    drop_copy_triggers(conn)  # made again once the steps are done (a step may remake a table)
     # Links between tables are not enforced while a step changes the tables (a table
     # made again: SQLite's own way), only checked by the step; on again afterwards.
     conn.execute("PRAGMA foreign_keys = OFF")
@@ -759,8 +871,11 @@ def migrate(conn: sqlite3.Connection) -> None:
                     " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                     (str(step + 1),),
                 )
+            upgraded = True
     finally:
         conn.execute("PRAGMA foreign_keys = ON")
+    if upgraded:
+        refresh_live_copy(conn)  # the phones' copies: the triggers on every table, and a fresh start
 
 
 def connect(path: Path, now: Callable[[], datetime] = datetime.now) -> sqlite3.Connection:
@@ -772,6 +887,7 @@ def connect(path: Path, now: Callable[[], datetime] = datetime.now) -> sqlite3.C
     conn = sqlite3.connect(path, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA recursive_triggers = ON")  # a REPLACE that deletes a row gets its change number too
     try:
         version = schema_version(conn)
         if 0 < version < SCHEMA_VERSION:

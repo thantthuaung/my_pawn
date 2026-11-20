@@ -296,7 +296,7 @@ def test_a_version_11_database_is_upgraded_after_a_copy_is_saved(tmp_path):
     version_11_database(path)
     conn = db.connect(path, now=lambda: datetime(2026, 11, 17, 9, 30, 5))
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 17
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 18
         [copy] = (tmp_path / "backups").iterdir()
         assert copy.name == "pawnshop_before_upgrade_v11_2026-11-17_093005.db"
         old = sqlite3.connect(copy)

@@ -17,7 +17,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from pawnshop import closing
+from pawnshop import closing, live_copy
 from pawnshop.phone.signin import ADD_CODE_SECONDS, Phone, SigninError
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_check import BossCheck
@@ -180,6 +180,8 @@ class PhonesSection(QWidget):
         top.addStretch()
         texts.addLayout(top)
         texts.addWidget(tabular(_hint(s.phone_detail(phone.added, phone.last_used))))
+        row.copy_line = tabular(_hint(s.copy_detail(self.copies.get(phone.id), self.latest_change)))  # Boss OK 0.3.0
+        texts.addWidget(row.copy_line)
         layout.addLayout(texts, 1)
         remove = button(s.REMOVE_PHONE, "dangerOutline")
         remove.phone_id = phone.id
@@ -191,6 +193,8 @@ class PhonesSection(QWidget):
     def _show_phones(self) -> None:
         clear_layout(self.rows)
         self.phone_rows: list[QFrame] = []
+        self.copies = self.store.repo.phone_copies()  # how far each phone's copy is, and the PC's newest
+        self.latest_change = live_copy.latest_change(self.store.repo.conn)
         phones = list(self.service.signin.phones) if self.service else []
         for phone in phones:
             row = self._phone_row(phone)

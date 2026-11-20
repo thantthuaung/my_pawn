@@ -10,6 +10,7 @@ is added, nothing else changes: the password is typed on the PC, as before.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import ssl
 import time
 from collections.abc import Callable
@@ -116,8 +117,13 @@ class PhoneService:
                 f"&a={','.join(addresses)}&p={port}")
 
     def start_if_phones(self) -> None:
-        """When the app starts: the phone link runs once a phone is added."""
+        """When the app starts: the phone link runs once a phone is added; change numbers older
+        than 30 days go (a phone that far behind takes a fresh full copy)."""
         if self.has_phones():
+            try:
+                self.storage.copy_prune()
+            except sqlite3.Error:
+                log.error("Old change numbers could not be cleared", exc_info=True)
             self.start()
 
     def set_port(self, port: int) -> None:

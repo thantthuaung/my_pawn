@@ -18,7 +18,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from pawnshop import calc, closing, security
+from pawnshop import calc, closing, live_copy, security
 from pawnshop.repo import (
     FETCH_CANCELLED, FETCH_PAID, PHONE_PEMS, PHONE_SETTINGS, PHONES, SUMMARY_APP_CLOSING, FetchItem, Loan, NotFound, Repo,
     Status,
@@ -52,9 +52,11 @@ class RepoStorage:
         self.conn = sqlite3.connect(db_path, isolation_level=None, check_same_thread=False, timeout=10)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.execute("PRAGMA recursive_triggers = ON")  # as db.connect: every row written is numbered
         self.repo = Repo(self.conn, now=now)
         self.password_reason = password_reason
         self.lock = threading.RLock()
+        self._fingerprint: tuple[str, int, tuple[str, int]] | None = None  # (generation, change, its fingerprint)
 
     def close(self) -> None:
         with self.lock:
@@ -392,6 +394,51 @@ class RepoStorage:
                 page["changed"] = s.TODAY_CHANGED.format(time=made)
                 page["said"] = s.summary_said(latest.figures)
         return page
+
+    # ------------------------------------------------------------ the phones' live copy (Boss OK 0.3.0)
+
+    def copy_latest(self) -> tuple[str, int]:
+        """(the generation, the newest change number): the buzz looks at it often."""
+        with self.lock:
+            return live_copy.generation(self.conn), live_copy.latest_change(self.conn)
+
+    def copy_changes(self, after: int, generation: str, limit: int = live_copy.BATCH) -> dict:
+        with self.lock:
+            return live_copy.changes(self.conn, after, generation, limit)
+
+    def copy_full(self) -> live_copy.Full:
+        with self.lock:
+            return live_copy.full_copy(self.conn)
+
+    def copy_fingerprint(self) -> tuple[str, int, str, int]:
+        """(the generation, the change number, the fingerprint, how many rows) of the records
+        now, worked out once for each change number (two phones checking the same night ask once)."""
+        with self.lock:
+            shot = live_copy.snapshot(self.conn)
+        try:
+            key = (live_copy.generation(shot), live_copy.latest_change(shot))
+            if self._fingerprint is None or self._fingerprint[:2] != key:
+                self._fingerprint = (*key, live_copy.fingerprint(shot))
+            mark, rows = self._fingerprint[2]
+            return key[0], key[1], mark, rows
+        finally:
+            shot.close()
+
+    def copy_phone_at(self, phone_id: str, phone: str, change: int) -> None:
+        with self.lock:
+            self.repo.copy_phone_at(phone_id, phone, change, live_copy.latest_change(self.conn))
+
+    def copy_phone_checked(self, phone_id: str, phone: str, change: int, agreed: bool) -> None:
+        with self.lock:
+            self.repo.copy_phone_checked(phone_id, phone, change, agreed)
+
+    def copy_phone_full(self, phone_id: str, phone: str, change: int, reason: str) -> None:
+        with self.lock:
+            self.repo.copy_phone_full(phone_id, phone, change, reason)
+
+    def copy_prune(self) -> int:
+        with self.lock:
+            return live_copy.prune(self.conn)
 
     # ------------------------------------------------------------ the laptop's key and certificate (certs.ensure)
 

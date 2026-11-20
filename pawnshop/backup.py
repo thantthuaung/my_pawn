@@ -164,6 +164,7 @@ def restore(conn: sqlite3.Connection, source: Path) -> None:
     finally:
         copy.close()
     db.migrate(conn)
+    db.refresh_live_copy(conn)  # the phones take a fresh full copy of what was restored (Boss OK 0.3.0)
 
 
 def before_upgrade_copy(conn: sqlite3.Connection, db_path: Path, version: int, now: datetime) -> Path:

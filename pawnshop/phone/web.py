@@ -24,8 +24,8 @@ from pawnshop.phone.certs import Certs
 from pawnshop.phone.signin import WAIT_LONGEST, NotAPhone, Signin, SigninError, Waiting
 
 # The Boss OK app's requests, as PHONE_APP_PLAN.md describes them (2: Items to fetch, Look up;
-# 3: Look up by the receipt's first line; 4: the closing summary and the Today page)
-APP_API = 4
+# 3: Look up by the receipt's first line; 4: the closing summary and the Today page; 5: the live copy)
+APP_API = 5
 NOT_HERE = b"Not here. Scan Admin's QR code in the Boss OK app."
 
 
@@ -99,18 +99,40 @@ def _handler(signin: Signin,
                     had = int(query["summary"][0]) if query.get("summary", [""])[0].strip() else None
                     if had is not None:
                         signin.summary_had(token, had)  # the one it has: logged as got, once
+                    # 0.3.0: the change number its copy has (an older app doesn't say)
+                    copy = int(query["copy"][0]) if query.get("copy", [""])[0].strip() else None
+                    if copy is not None:
+                        signin.copy_at(token, copy)
                     with signin.answering():
-                        requests, latest = signin.wait_for_request(token, seen, timeout, after, had)
+                        requests, latest = signin.wait_for_request(token, seen, timeout, after, had, copy)
                         new = signin.items_after(token, after) if after is not None and latest > after else []
                         answer = {"phone": phone.name, "requests": requests, "items": {"latest": latest, "new": new}}
                         summary = signin.summary_for(token, had) if had is not None else None
                         if had is not None:
                             answer["summary"] = summary
+                        if copy is not None:
+                            answer["copy"] = signin.copy_latest(token)
                         self._json(200, answer)
                         if summary is not None:  # it went out: logged when the phone says it has it
                             signin.summary_sent(token, summary["id"])
                 elif method == "GET" and path == "/app/today":  # 0.2.4: the Today page
                     self._json(200, signin.today(token))
+                elif method == "GET" and path == "/app/copy/changes":  # 0.3.0: the live copy
+                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    after = int(query.get("after", ["0"])[0])
+                    limit = int(query["limit"][0]) if query.get("limit", [""])[0].strip() else None
+                    if after < 0 or (limit is not None and not 1 <= limit <= 5000):
+                        raise ValueError("after must be 0 or more, and limit from 1 to 5000")
+                    self._json(200, signin.copy_changes(token, after, query.get("generation", [""])[0], limit))
+                elif method == "GET" and path == "/app/copy/full":
+                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    full = signin.copy_full(token)
+                    self._send(200, full.body, "application/gzip", {"X-Copy-Change": str(full.change)})
+                    signin.copy_full_sent(token, full.change, query.get("reason", ["asked"])[0][:20])  # it went out
+                elif method == "GET" and path == "/app/copy/fingerprint":
+                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    change = int(query["change"][0]) if query.get("change", [""])[0].strip() else None
+                    self._json(200, signin.copy_fingerprint(token, change, query.get("mine", [""])[0]))
                 elif method == "GET" and path == "/app/items":
                     self._json(200, signin.items(token))
                 elif method == "GET" and path.startswith("/app/items/") and path[len("/app/items/"):].isdigit():

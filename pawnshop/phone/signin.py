@@ -90,6 +90,15 @@ class Storage(Protocol):
     def latest_summary(self) -> dict | None: ...
     def summary_got(self, summary_id: int, phone_id: str, phone: str, at: str | None = None) -> bool: ...
     def today_page(self) -> dict: ...
+    # The phones' live copy (0.3.0): the generation and newest change number, the changes after
+    # one, a fresh full copy, the fingerprint now, and how far each phone's copy is.
+    def copy_latest(self) -> tuple[str, int]: ...
+    def copy_changes(self, after: int, generation: str, limit: int = ...) -> dict: ...
+    def copy_full(self) -> object: ...
+    def copy_fingerprint(self) -> tuple[str, int, str, int]: ...
+    def copy_phone_at(self, phone_id: str, phone: str, change: int) -> None: ...
+    def copy_phone_checked(self, phone_id: str, phone: str, change: int, agreed: bool) -> None: ...
+    def copy_phone_full(self, phone_id: str, phone: str, change: int, reason: str) -> None: ...
 
 
 def b64u(data: bytes) -> str:
@@ -436,12 +445,13 @@ class Signin:
             return shown
 
     def wait_for_request(self, token: str | None, seen: str = "", timeout: float = WAIT_LONGEST,
-                         items_after: int | None = None, summary_after: int | None = None) -> tuple[list[dict], int]:
+                         items_after: int | None = None, summary_after: int | None = None,
+                         copy_after: int | None = None) -> tuple[list[dict], int]:
         """The app's buzz (B3): the requests waiting, as soon as there is one it has not
         seen yet, or a new item to fetch (after `items_after`, if given), or (0.2.4) a
-        closing summary of today's newer than `summary_after` (if given), or after `timeout`
-        seconds (at most WAIT_LONGEST), or at once when the app is closing; with the newest
-        item's id."""
+        closing summary of today's newer than `summary_after` (if given), or (0.3.0) a change
+        to the records after `copy_after` (if given), or after `timeout` seconds (at most
+        WAIT_LONGEST), or at once when the app is closing; with the newest item's id."""
         self.phone_for(token)
         deadline = time.monotonic() + max(0.0, min(timeout, WAIT_LONGEST))
         with self.changed:
@@ -451,7 +461,9 @@ class Signin:
                 left = deadline - time.monotonic()
                 new_item = items_after is not None and latest > items_after
                 new_summary = summary_after is not None and self.storage.latest_summary_id() > summary_after
-                if any(request["id"] != seen for request in shown) or new_item or new_summary or left <= 0 or self.closing:
+                new_change = copy_after is not None and self.storage.copy_latest()[1] != copy_after
+                if (any(request["id"] != seen for request in shown) or new_item or new_summary or new_change
+                        or left <= 0 or self.closing):
                     return shown, latest
                 self.changed.wait(min(left, ITEM_CHECK_SECONDS))
 
@@ -534,6 +546,47 @@ class Signin:
         """Boss OK's Today page, live and read-only."""
         self.phone_for(token)
         return self.storage.today_page()
+
+    # ------------------------------------------------------------ the phones' live copy (0.3.0)
+
+    def copy_at(self, token: str | None, change: int) -> None:
+        """The phone says how far its copy is (each wait, each batch): Admin shows it."""
+        phone = self.phone_for(token)
+        self.storage.copy_phone_at(phone.id, phone.name, change)
+
+    def copy_latest(self, token: str | None) -> dict:
+        self.phone_for(token)
+        current, latest = self.storage.copy_latest()
+        return {"generation": current, "latest": latest}
+
+    def copy_changes(self, token: str | None, after: int, generation: str, limit: int | None = None) -> dict:
+        """The changes after the phone's number (read-only for the phone; never a secret)."""
+        phone = self.phone_for(token)
+        answer = self.storage.copy_changes(after, generation, *(() if limit is None else (limit,)))
+        if not answer["full"]:
+            self.storage.copy_phone_at(phone.id, phone.name, after)
+        return answer
+
+    def copy_full(self, token: str | None):
+        self.phone_for(token)
+        return self.storage.copy_full()
+
+    def copy_full_sent(self, token: str | None, change: int, reason: str) -> None:
+        """A fresh full copy went out to this phone: in History, with why."""
+        phone = self.phone_for(token)
+        self.storage.copy_phone_full(phone.id, phone.name, change, reason)
+
+    def copy_fingerprint(self, token: str | None, change: int | None = None, mine: str = "") -> dict:
+        """The records' fingerprint now. With the phone's own (`mine`, at `change`): whether they
+        agree (None if the phone is at another change number: it catches up and asks again).
+        A difference is in History; the phone then takes a fresh full copy."""
+        phone = self.phone_for(token)
+        current, latest, mark, rows = self.storage.copy_fingerprint()
+        agree = None
+        if mine and change == latest:
+            agree = mine == mark
+            self.storage.copy_phone_checked(phone.id, phone.name, latest, agree)
+        return {"generation": current, "change": latest, "fingerprint": mark, "rows": rows, "agree": agree}
 
     # ------------------------------------------------------------ Items to fetch, Look up (spec 6.12)
 

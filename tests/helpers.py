@@ -100,9 +100,10 @@ class SoftApp:
         return {"id": request["id"], "signature": self.signature(request["id"], unb64u(request["challenge"]))}
 
     def call(self, method: str, path: str, body: dict | None = None, token: str | None = "mine",
-             origin: str | None = None) -> tuple[int, dict]:
+             origin: str | None = None, raw: bool = False) -> tuple[int, dict]:
+        """`raw`: the answer's bytes (a full copy), not its JSON."""
         token = self.token if token == "mine" else token
-        return app_call(self.port, self.pin, method, path, body, token, origin)
+        return app_call(self.port, self.pin, method, path, body, token, origin, raw)
 
 
 class Pinned(http.client.HTTPSConnection):

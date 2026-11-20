@@ -36,6 +36,13 @@
   given back, the receipts still with him, and only if any, what is not done (spec 6.12). The
   lock screen says only "Closing summary · tap to see"; the full line only while unlocked. A
   tap opens the Today page (also in More), live and read-only (API 4 below). Migration 17.
+- **Boss OK 0.3.0 (20 Nov 2026, Thant's word; built in stages, each tested, committed and reported):
+  a live copy of the records on the boss's phones** (spec 6.12; API 5 below). Stage 1, the PC's side,
+  is done: change numbers (migration 18), the changes, a full copy, the fingerprint, and each
+  phone's copy in Admin. Next: stage 2 (the same rules on the phone: the calculations and the
+  answers, checked against the PC's on the same files), 3 (the encrypted copy on the phone), 4
+  (the phone's pages from the copy), 5 (restore a PC from a phone), 6 (payments taken on paper),
+  7 (the home and shop tests, the battery over a full day).
 - **Next:** the shop test (`WINDOWS_CHECKLIST.md`, part 6), with the zip made when Thant goes
   to the shop. The demo of 20 Nov was cancelled; the AI assistant (planned 19 Nov) is on hold.
 
@@ -286,6 +293,31 @@ says `"api": 4`.
   said: collected 4,250,000 Ks · 12 items out"). Read-only.
 - The app closing answers the waiting phones at once (with a summary made as it closes) and
   waits a moment for them before the link stops.
+
+**API 5 (Boss OK 0.3.0, 20 Nov 2026): the live copy.** `/app/hello` says `"api": 5`. A phone's copy
+is read-only: none of these change the records.
+
+- `GET /app/wait?…&copy=<n>`: `n` is the change number the phone's copy has (the PC shows it in
+  Admin). The wait also answers at once when the PC's newest change number is not `n`, and the
+  answer adds `copy: {generation, latest}`.
+- `GET /app/copy/changes?after=<n>&generation=<g>[&limit=]` → `{generation, after, to, latest,
+  full, changes: [[number, table, rowid, [its values now] or null (gone)]], check}`: the changes
+  after `n`, oldest first (500 at most), each changed row as it is now. `full: true`: take a fresh
+  full copy instead (another generation, behind the 30 days kept, or ahead of the PC). When `to`
+  is `latest`, `check` is each table's row count (the quick check). A number missing on the
+  way: ask again from the one the phone has; the same change twice changes nothing.
+- `GET /app/copy/full?reason=first|generation|behind|check|asked` → `application/gzip`, JSON
+  lines: `{format: 1, generation, schema, change, tables: [{name, columns}]}`, then a line for
+  each row `[table, rowid, values…]`, then `{end: true, rows, fingerprint}`. In History, with
+  the reason, once it has gone out.
+- `GET /app/copy/fingerprint[?change=<n>&mine=<hex>]` → `{generation, change, fingerprint, rows,
+  agree}`. The fingerprint: SHA-256 over every copied row, tables by name, rows by rowid; each
+  row is `t`, the table's name (4-byte length, UTF-8), its rowid and values (`n` null; `i` the
+  integer in digits then `;`; `s` 4-byte length and UTF-8 text; `r` 8-byte IEEE 754 real; `b`
+  4-byte length and bytes), then `.`. `agree`: whether the phone's (at the same change number)
+  is the PC's; null at another number (catch up and ask again). A difference is in History.
+- Never copied: the password, the phones and their tokens, the laptop's key and certificate,
+  the port, and the PC's own folders, screens and app size.
 
 ## The signing key
 
