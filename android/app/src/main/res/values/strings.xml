@@ -208,7 +208,10 @@
     <string name="about_copy_checked">Last full check: %1$s, %2$s</string>
     <string name="about_copy_agreed">it agreed</string>
     <string name="about_copy_differed">it differed (a fresh copy was taken)</string>
-    <string name="about_copy_saved">Saved: %1$d nightly copies%2$s</string>
+    <plurals name="about_copy_saved">
+        <item quantity="one">Saved: %1$d nightly copy%2$s</item>
+        <item quantity="other">Saved: %1$d nightly copies%2$s</item>
+    </plurals>
     <string name="about_copy_before">, and the copy before the last refresh</string>
 
     <!-- 0.2.0: More -->

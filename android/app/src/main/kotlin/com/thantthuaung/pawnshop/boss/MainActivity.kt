@@ -427,10 +427,16 @@ class MainActivity : ComponentActivity() {
 
     private var screenOfFrame = Screen.ITEMS
 
+    /** The bar as last drawn (0.3.0): how fresh the copy is, amber or grey, and the 90 days' warning. */
+    private var chromeLook: List<Any?>? = null
+
+    private fun lookOf(fresh: Offline.Freshness?): List<Any?> = listOf(fresh?.kind, fresh?.copyFrom, fresh?.amber, deletesOn())
+
     /** The header, the red and amber bars and Approve's badge, as things are now, without drawing the page again. */
     private fun updateChrome() {
         if (status.first.isEmpty()) status = getString(R.string.status_looking) to null
         val fresh = freshness() // 0.3.0: how fresh the copy is, on every page
+        chromeLook = lookOf(fresh)
         val (dotGreen, dotWords) = when (fresh?.kind) {
             Offline.Kind.UP_TO_DATE -> true to getString(R.string.status_dot_up_to_date)
             Offline.Kind.UPDATING -> false to getString(R.string.status_dot_updating)
@@ -606,7 +612,7 @@ class MainActivity : ComponentActivity() {
     private fun freshness(): Offline.Freshness? {
         val copy = offline ?: return null
         if (saved.pcLatest < 0 && runCatching { Copies.get(this).has() }.getOrDefault(false).not()) return null // an older PC app
-        return runCatching { copy.freshness(status.second, saved.pcLatest, saved.checkOk, saved.caughtUpAt) }.getOrNull()
+        return runCatching { copy.freshness(status.second, saved.pcLatest, saved.checkOk, saved.caughtUpAt, saved.contactAt) }.getOrNull()
     }
 
     /** "From the copy · 2:14 PM" at the top of a page from the copy; with totals, the day they are for, or why there are none. */
@@ -1518,6 +1524,8 @@ class MainActivity : ComponentActivity() {
         if (screen == Screen.APPROVE) refreshed()
         val before = Triple(waiting?.id, status, result)
         outcome.onSuccess { found ->
+            // The laptop is back: the background connection asks at once (not after its pause), so the copy catches up
+            if (before.second.second != true) Buzz.nudge(this)
             status = getString(R.string.status_connected, saved.computer) to true
             val next = found.firstOrNull()
             if (next != null && next.id != waiting?.id) result = null // a new request: the old answer goes
@@ -1528,7 +1536,9 @@ class MainActivity : ComponentActivity() {
             status = (error.message ?: getString(R.string.error_unreachable)) to false
             waiting = null
         }
-        if (Triple(waiting?.id, status, result) == before) return
+        // Nothing new from the laptop: the bar is still drawn again when its look changes by itself
+        // (0.3.0: the copy turns 15 minutes old while the boss stays on one page: amber)
+        if (Triple(waiting?.id, status, result) == before && lookOf(freshness()) == chromeLook) return
         if (screen == Screen.APPROVE && (waiting?.id != before.first || result != before.third)) showApprove()
         else updateChrome() // the header's dot, the bars and the badge
     }
@@ -1861,7 +1871,8 @@ class MainActivity : ComponentActivity() {
                 getString(if (saved.checkOk) R.string.about_copy_agreed else R.string.about_copy_differed))
         }
         val kept = store.saved()
-        lines += getString(R.string.about_copy_saved, kept.count { it.kind == CopyStore.NIGHTLY },
+        val nightly = kept.count { it.kind == CopyStore.NIGHTLY } // "1 nightly copy", "2 nightly copies"
+        lines += resources.getQuantityString(R.plurals.about_copy_saved, nightly, nightly,
             if (kept.any { it.kind == CopyStore.BEFORE_REFRESH }) getString(R.string.about_copy_before) else "")
         return lines.joinToString("\n")
     }

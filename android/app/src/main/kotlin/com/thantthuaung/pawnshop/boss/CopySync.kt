@@ -12,7 +12,7 @@ import java.time.format.DateTimeFormatter
 /** What the phone remembers about its copy, besides the copy itself (Saved keeps it). */
 interface CopyMarks {
     var contactAt: String // the last time the laptop answered ("" never)
-    var caughtUpAt: String // the last time the copy had the PC's newest
+    var caughtUpAt: String // the last time the copy was known to have the PC's newest ("copy from 2:14 PM")
     var checkedAt: String // the last full check, and whether it agreed
     var checkOk: Boolean
     var checkedApp: Long // Boss OK's version at the last full check
@@ -60,7 +60,11 @@ class CopySync(private val store: CopyStore, private val link: CopyLink, private
     fun catchUp(latest: Long? = null, generation: String? = null): Outcome {
         val state = store.state() ?: return fresh(FIRST)
         if (generation != null && generation != state.generation) return fresh(GENERATION)
-        if (latest != null && latest == state.change) return Outcome.UP_TO_DATE
+        if (latest != null && latest == state.change) {
+            // Nothing new on the PC: the copy is still complete now (a quiet hour doesn't make it look old)
+            marks.caughtUpAt = stamp()
+            return Outcome.UP_TO_DATE
+        }
         repeat(ROUNDS) {
             val now = store.state()!!
             val answer = link.changes(now.change, now.generation, CopyLinkBatch)

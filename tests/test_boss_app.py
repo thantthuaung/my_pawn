@@ -271,3 +271,20 @@ def test_the_apps_code_uses_no_regex_flag_android_lacks():
     boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
     for source in boss.glob("*.kt"):
         assert not re.search(r'Regex\(\s*"[^"]*\(\?U\)', source.read_text(encoding="utf-8")), source.name
+
+
+def test_a_page_that_reaches_the_laptop_again_wakes_the_background_connection():
+    """Boss OK 0.3.0 (seen on the virtual phone, 21 Nov): back from hours away, a page reached the laptop
+    while the background connection was still in its pause (up to 5 minutes), so the copy caught up late.
+    The page wakes it at once; and "Up to date" needs the PC's newest number heard in the last 45 seconds."""
+    boss = ANDROID / "app" / "src" / "main" / "kotlin" / "com" / "thantthuaung" / "pawnshop" / "boss"
+    main = (boss / "MainActivity.kt").read_text(encoding="utf-8")
+    fetched = main[main.index("private fun onFetched("):main.index("private fun removed(")]
+    assert "if (before.second.second != true) Buzz.nudge(this)" in fetched
+    assert "lookOf(freshness()) == chromeLook" in fetched  # the bar drawn again when it turns amber by itself
+    assert "saved.caughtUpAt, saved.contactAt)" in main
+    buzz = (boss / "Buzz.kt").read_text(encoding="utf-8")
+    start = buzz[buzz.index("override fun onStartCommand("):buzz.index("override fun onDestroy(")]
+    assert "intent?.action == Buzz.NUDGE" in start and "wake.notifyAll()" in start
+    offline = (boss / "Offline.kt").read_text(encoding="utf-8")
+    assert "const val HEARD_SECONDS = 45L" in offline and "state != null && heard &&" in offline

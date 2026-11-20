@@ -43,6 +43,7 @@ object Buzz {
     const val PAGE_APPROVE = "approve"
     const val PAGE_ITEMS = "items"
     const val PAGE_TODAY = "today"
+    const val NUDGE = "com.thantthuaung.pawnshop.boss.NUDGE" // 0.3.0: ask the laptop now (a page reached it again)
 
     /** The closing summary showing (its figures go back in when the phone is unlocked); none after a restart. */
     @Volatile private var summaryShown: Summary? = null
@@ -204,6 +205,11 @@ object Buzz {
         context.startForegroundService(Intent(context, BuzzService::class.java))
     }
 
+    /** 0.3.0: a page reached the laptop again: the background connection asks at once, not after its pause. */
+    fun nudge(context: Context) {
+        runCatching { context.startForegroundService(Intent(context, BuzzService::class.java).setAction(NUDGE)) }
+    }
+
     fun stop(context: Context) {
         context.stopService(Intent(context, BuzzService::class.java))
         clear(context)
@@ -247,6 +253,8 @@ class BuzzService : Service() {
         if (!running) {
             running = true
             worker = Thread(::listen, "boss-ok-buzz").apply { start() }
+        } else if (intent?.action == Buzz.NUDGE) {
+            synchronized(wake) { wake.notifyAll() } // its pause cut short: it asks the laptop now
         }
         return START_STICKY
     }

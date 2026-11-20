@@ -88,6 +88,21 @@ class CopySyncTest {
     }
 
     @Test
+    fun copyFromIsTheLastTimeThePhoneKnewItHadEverythingNotTheLastPayment() {
+        copy.catchUp()
+        copy.catchUp(final.getLong("change"), laptop.generation)
+        assertEquals("2026-10-21 10:00:00", marks.caughtUpAt)
+        clock = clock.plusMinutes(40) // a quiet 40 minutes: the laptop's waits say nothing new
+        assertEquals(CopySync.Outcome.UP_TO_DATE, copy.catchUp(final.getLong("change"), laptop.generation))
+        assertEquals("2026-10-21 10:40:00", marks.caughtUpAt)
+        clock = clock.plusMinutes(5) // the laptop says it has more, but the phone can't get it yet
+        laptop.generation = "after the restore"
+        laptop.fullBody = byteArrayOf(1, 2, 3) // cut short: the old copy stays, and so does its time
+        runCatching { copy.catchUp(final.getLong("change") + 1, laptop.generation) }
+        assertEquals("2026-10-21 10:40:00", marks.caughtUpAt)
+    }
+
+    @Test
     fun aRestoredPcGivesAFreshCopyTheOldOneIsKeptAndItsNoteToo() {
         copy.catchUp()
         copy.catchUp(final.getLong("change"), laptop.generation)

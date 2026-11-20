@@ -76,26 +76,59 @@ class OfflineTest {
     @Test
     fun upToDateOnlyWithThePcsNewestAndTheLastCheckAgreed() {
         val change = store.state()!!.change
-        assertEquals(Offline.Kind.UP_TO_DATE, offline.freshness(true, change, true, "2026-10-23 09:59:00").kind)
-        assertEquals(Offline.Kind.UPDATING, offline.freshness(true, change + 3, true, "2026-10-23 09:59:00").kind)
-        assertEquals(Offline.Kind.UPDATING, offline.freshness(true, change, false, "2026-10-23 09:59:00").kind)
-        assertEquals(Offline.Kind.LOOKING, offline.freshness(null, change, true, "").kind)
+        val heard = "2026-10-23 09:59:50" // the background connection heard the PC's newest 10 seconds ago
+        assertEquals(Offline.Kind.UP_TO_DATE, offline.freshness(true, change, true, "2026-10-23 09:59:00", heard).kind)
+        assertEquals(Offline.Kind.UPDATING, offline.freshness(true, change + 3, true, "2026-10-23 09:59:00", heard).kind)
+        assertEquals(Offline.Kind.UPDATING, offline.freshness(true, change, false, "2026-10-23 09:59:00", heard).kind)
+        assertEquals(Offline.Kind.LOOKING, offline.freshness(null, change, true, "", heard).kind)
+    }
+
+    @Test
+    fun backFromAwayItIsUpdatingUntilTheBackgroundConnectionHearsThePcAgain() {
+        val change = store.state()!!.change
+        // A page reaches the laptop again, but what the phone knows of the PC's newest is from 4 hours ago
+        // (the PC may have had payments meanwhile): not "Up to date" on that
+        assertEquals(Offline.Kind.UPDATING, offline.freshness(true, change, true, "2026-10-23 06:00:00", "2026-10-23 06:00:00").kind)
+        assertEquals(Offline.Kind.UPDATING, offline.freshness(true, change, true, "2026-10-23 09:59:00", "2026-10-23 09:59:00").kind) // 60 s
+        assertEquals(Offline.Kind.UPDATING, offline.freshness(true, change, true, "", "").kind) // never heard
+        assertEquals(Offline.Kind.UP_TO_DATE, offline.freshness(true, change, true, "2026-10-23 09:59:30", "2026-10-23 09:59:30").kind)
     }
 
     @Test
     fun notConnectedTheCopyIsAmberWhenOldWhileTheShopIsOpenGreyOtherwise() {
         val change = store.state()!!.change
         clock = LocalDateTime.parse("2026-10-23T14:20:00")
-        val fresh = offline.freshness(false, change, true, "2026-10-23 14:10:00")
+        val fresh = offline.freshness(false, change, true, "2026-10-23 14:10:00", "")
         assertEquals(Offline.Kind.NOT_CONNECTED, fresh.kind)
         assertEquals(LocalDateTime.parse("2026-10-23T14:10:00"), fresh.copyFrom)
         assertFalse("10 minutes old: grey", fresh.amber)
-        assertTrue("16 minutes old while open: amber", offline.freshness(false, change, true, "2026-10-23 14:04:00").amber)
+        assertTrue("16 minutes old while open: amber", offline.freshness(false, change, true, "2026-10-23 14:04:00", "").amber)
         clock = LocalDateTime.parse("2026-10-23T19:30:00") // after closing time (6:00 PM)
-        assertFalse(offline.freshness(false, change, true, "2026-10-23 14:04:00").amber)
+        assertFalse(offline.freshness(false, change, true, "2026-10-23 14:04:00", "").amber)
         clock = LocalDateTime.parse("2026-10-24T08:30:00") // before opening time (9:00 AM)
-        assertFalse(offline.freshness(false, change, true, "2026-10-23 14:04:00").amber)
+        assertFalse(offline.freshness(false, change, true, "2026-10-23 14:04:00", "").amber)
         store.deleteAll()
-        assertEquals(Offline.Kind.NO_COPY, offline.freshness(false, change, true, "").kind)
+        assertEquals(Offline.Kind.NO_COPY, offline.freshness(false, change, true, "", "").kind)
+    }
+
+    /** An Admin setting as it reaches the copy (one row per key, by its row id, as the PC's change would). */
+    private fun setting(key: String, value: String) = store.read {
+        it.exec("DELETE FROM settings WHERE key = ?", key)
+        it.exec("INSERT INTO settings (key, value) VALUES (?, ?)", key, value)
+    }
+
+    @Test
+    fun theOpeningAndClosingTimesComeFromAdminThroughTheCopy() {
+        val change = store.state()!!.change
+        clock = LocalDateTime.parse("2026-10-24T02:30:00") // the middle of the night: the shop is shut
+        assertFalse(offline.freshness(false, change, true, "2026-10-24 02:10:00", "").amber)
+        setting("opening_time", "00:00") // Admin: opens at midnight
+        assertEquals(java.time.LocalTime.MIDNIGHT, offline.openingTime())
+        assertTrue("20 minutes old, the shop open: amber", offline.freshness(false, change, true, "2026-10-24 02:10:00", "").amber)
+        assertFalse("14 minutes old: still grey", offline.freshness(false, change, true, "2026-10-24 02:16:00", "").amber)
+        setting("closing_time", "02:00") // closed at 2:00 AM
+        assertFalse(offline.freshness(false, change, true, "2026-10-24 02:10:00", "").amber)
+        setting("opening_time", "not a time")
+        assertEquals(java.time.LocalTime.of(9, 0), offline.openingTime()) // not readable: 9:00 AM, as the PC's own
     }
 }

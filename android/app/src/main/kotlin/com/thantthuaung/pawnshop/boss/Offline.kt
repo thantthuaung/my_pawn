@@ -40,17 +40,23 @@ class Offline(private val store: CopyStore, private val now: () -> LocalDateTime
 
     fun closingTime(): LocalTime = time("closing_time", LocalTime.of(18, 0))
 
+    private fun stamp(text: String): LocalDateTime? =
+        text.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDateTime.parse(it, CopySync.STAMP) }.getOrNull() }
+
     /**
      * `connected`: the laptop answers (true), doesn't (false), not known yet (null). `pcLatest`: the
      * PC's newest change number as last heard (-1: not known); `checkOk`: the last full check agreed;
-     * `caughtUpAt`: when the copy last had the PC's newest (the phone's clock).
+     * `caughtUpAt`: when the copy last had the PC's newest (the phone's clock). `heardAt`: when the
+     * background connection last heard the PC's newest number: it hears it at least every 25
+     * seconds while connected, so an older one may be out of date (the PC may have more now, from
+     * while the phone was away): "Updating…" until it hears it again.
      */
-    fun freshness(connected: Boolean?, pcLatest: Long, checkOk: Boolean, caughtUpAt: String): Freshness {
+    fun freshness(connected: Boolean?, pcLatest: Long, checkOk: Boolean, caughtUpAt: String, heardAt: String): Freshness {
         val state = store.state()
-        val from = caughtUpAt.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDateTime.parse(it, CopySync.STAMP) }.getOrNull() }
-            ?: state?.builtAt?.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDateTime.parse(it, CopySync.STAMP) }.getOrNull() }
+        val from = stamp(caughtUpAt) ?: state?.builtAt?.let(::stamp)
+        val heard = stamp(heardAt)?.let { Duration.between(it, now()).seconds in -HEARD_SECONDS..HEARD_SECONDS } == true
         return when (connected) {
-            true -> if (state != null && pcLatest >= 0 && state.change >= pcLatest && checkOk) Freshness(Kind.UP_TO_DATE, from)
+            true -> if (state != null && heard && pcLatest >= 0 && state.change >= pcLatest && checkOk) Freshness(Kind.UP_TO_DATE, from)
                 else Freshness(Kind.UPDATING, from)
             null -> Freshness(Kind.LOOKING, from)
             false -> if (state == null) Freshness(Kind.NO_COPY) else Freshness(Kind.NOT_CONNECTED, from, amber(from))
@@ -110,5 +116,6 @@ class Offline(private val store: CopyStore, private val now: () -> LocalDateTime
     companion object {
         const val OLD_MINUTES = 15L
         const val CLOCK_SLACK_MINUTES = 5L // the phone's clock may be a little behind the PC's
+        const val HEARD_SECONDS = 45L // the laptop answers the background connection at least every 25 seconds
     }
 }
