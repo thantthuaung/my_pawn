@@ -1090,7 +1090,8 @@ class Repo:
         return {key: self.get_setting(key) for key in (*KEPT_ON_RESTORE, *PHONE_KEYS)}
 
     def after_restore(
-        self, kept: dict[str, str | None], source: str, reason: str, series: Iterable[ItemSeries] = ()
+        self, kept: dict[str, str | None], source: str, reason: str, series: Iterable[ItemSeries] = (),
+        what: str = "restore",
     ) -> None:
         """Put back this computer's settings (settings_kept_on_restore) and log the restore.
         `series`: the item numbers from before it. They never go backwards, because the
@@ -1114,7 +1115,7 @@ class Repo:
                     "INSERT OR REPLACE INTO item_series (year, letter, next_number) VALUES (?, ?, ?)",
                     (old.year, old.letter, max(old.next_number, now.next_number if now else 1)),
                 )
-            self._audit(None, "restore", None, source, reason)
+            self._audit(None, what, None, source, reason)  # "restore_phone": from a phone's copy (Boss OK 0.3.0)
 
     # ------------------------------------------------------------ the boss's phones
 

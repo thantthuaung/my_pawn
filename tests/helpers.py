@@ -89,6 +89,24 @@ class SoftApp:
         self.pin, self.port, self.addresses = fields["k"], int(fields["p"]), fields["a"].split(",")
         return page.rsplit("/add/", 1)[1]
 
+    def scan_restore(self, qr: str) -> str:
+        """Admin → Backup → Restore from the boss's phone's QR code (Boss OK 0.3.0): the same form, /restore/."""
+        page, _, extra = qr.partition("#")
+        fields = dict(part.split("=", 1) for part in extra.split("&")[1:])
+        self.pin, self.port, self.addresses = fields["k"], int(fields["p"]), fields["a"].split(",")
+        return page.rsplit("/restore/", 1)[1]
+
+    def send_copy(self, query: str, body: bytes) -> tuple[int, dict]:
+        """POST /app/restore/copy: the copy itself, gzip, with what it is in the query (as Boss OK sends it)."""
+        connection = Pinned(self.port, self.pin)
+        connection.timeout = 30
+        connection.request("POST", f"/app/restore/copy?{query}", body,
+                           {"Content-Type": "application/gzip", "Content-Length": str(len(body))})
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response.status, json.loads(data or b"{}")
+
     def add_body(self, code: str) -> dict:
         return {"code": code, "name": self.name, "key": self.public, "proof": self.sign(app_add_message(code))}
 

@@ -44,9 +44,11 @@
   the encrypted copy on the phone (SQLCipher 4.20.0), kept up to date in the background, with its
   checks, saved copies, newer-records notes and deletion (spec 6.12). Stage 4 is done: the pages from
   the copy while the laptop isn't connected, how fresh it is on every page, the opening time, the
-  rules' version (spec 6.12); on Thant's Samsung as the test version 0.3.0-beta. Next: stage 5
-  (the phone's pages from the copy), 5 (restore a PC from a phone), 6 (payments taken on paper),
-  7 (the home and shop tests, the battery over a full day).
+  rules' version (spec 6.12); on Thant's Samsung as the test version 0.3.0-beta. Stage 5 is done:
+  a PC restored from the boss's phone (Admin → Backup → Restore from the boss's phone; in Boss OK,
+  More → Restore a PC from this phone), and the question before a backup file is restored when a
+  phone has newer records (spec 6.12). Next: 6 (payments taken on paper), 7 (the home and shop
+  tests, the battery over a full day).
 - **A PC restored from an older USB backup must never wipe newer records from the phones**
   (Thant, 20 Nov 2026; built in stages 3 and 5, each with tests):
   - *Stage 3, the phone:* before a fresh full copy replaces its copy, the phone keeps the old one
@@ -61,7 +63,7 @@
     newer records than this PC (change 18,500; this PC 18,200). Its copy was kept on the phone."
     (times instead of numbers when they aren't comparable); the phone shows the same note, and
     its old copy is the "Copy before the refresh".
-  - *Stage 5, the PC:* before Admin → Backup → Restore from a backup file, the backup's newest
+  - *Stage 5, the PC (done):* before Admin → Backup → Restore from a backup file, the backup's newest
     time (and change number) is compared with each phone's (the PC keeps, for each phone, the
     newest time of the records it last caught up with). If a phone is newer: "Boss's Samsung
     has newer records (2:14 PM today). Restore from the phone instead?" (Restore from the phone /
@@ -357,6 +359,14 @@ is read-only: none of these change the records.
   Boss OK works out offline: `live_copy.RULES`, Boss OK's `Calc.RULES_VERSION`, bumped together); the
   wait's `copy` adds `now` (the PC's clock, which the phone checks its own date against). The setting
   `opening_time` ("HH:MM", Admin, 9:00 AM until set) is copied like any other.
+- Stage 5, a PC restored from a phone: Admin's QR code has the Add a phone form with
+  `/restore/<code>` (10 minutes, once). `POST /app/restore/copy?code=&phone=&key=&proof=&ticket=
+  &kind=newest|before-refresh|nightly&made=` with the copy itself (`application/gzip`, as the full
+  copy) → `{state: "checking"}`; `proof`: the phone's key's signature of
+  `boss-ok:restore:<code>:<the copy's fingerprint>`; `ticket`: the phone's own secret for its
+  answer. `GET /app/restore/state?code=&ticket=` → `{state: checking|ready|restored|failed|cancelled,
+  problem, computer}`, and once restored `token` (to that ticket only: the phone is added).
+  `POST /app/restore/cancel {code}`. No token for these: the code from the PC's screen is the proof.
 
 ## The signing key
 

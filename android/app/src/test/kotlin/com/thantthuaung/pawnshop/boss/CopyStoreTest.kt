@@ -193,6 +193,31 @@ class CopyStoreTest {
     }
 
     @Test
+    fun whatGoesToAPcBeingRestoredIsTheCopyRowForRowWithItsFingerprint() {
+        // 0.3.0, stage 5: the newest copy, or a saved one, as the PC's own full copy is written (the PC builds it back:
+        // tests/test_phone_restore.py), with the fingerprint the phone's key signs
+        val store = built("copy_case.copy.gz")
+        val out = ByteArrayOutputStream()
+        val (mark, rows) = store.export(out)
+        assertEquals(store.fingerprint(), mark to rows)
+        val sent = lines(out.toByteArray())
+        val pc = Shared.lines("copy_case.copy.gz").toList()
+        val (header, pcHeader) = JSONObject(sent.first()) to JSONObject(pc.first())
+        for (key in listOf("format", "generation", "schema", "change", "rules")) assertEquals(key, pcHeader.get(key).toString(), header.get(key).toString())
+        assertEquals(pcHeader.getJSONArray("tables").toString(), header.getJSONArray("tables").toString())
+        val canon = { list: List<String> -> list.drop(1).filter { it.startsWith("[") }.map { JSONArray(it).toString() } }
+        assertEquals(canon(pc), canon(sent))
+        val end = JSONObject(sent.last())
+        assertEquals(mark, end.getString("fingerprint"))
+        assertEquals(rows, end.getLong("rows"))
+        store.saveNightly(LocalDate.parse("2026-10-21"), "2026-10-21 18:50:00")
+        val nightly = store.saved().single()
+        val kept = lines(store.openSaved(nightly.name))
+        assertEquals(canon(pc), canon(kept))
+        assertEquals(nightly.fingerprint, JSONObject(kept.last()).getString("fingerprint"))
+    }
+
+    @Test
     fun theFingerprintReadsEveryValueAsThePcDoes() {
         // the same bytes as the PC's test_the_fingerprint_reads_every_value_the_same_way
         assertEquals(

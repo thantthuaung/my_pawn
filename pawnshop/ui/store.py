@@ -335,14 +335,15 @@ class Store(QObject):
         self.repo.remember("last_backup_file", str(path))
         return path
 
-    def restore(self, source: Path, reason: str) -> Path:
+    def restore(self, source: Path, reason: str, label: str | None = None, what: str = "restore") -> Path:
         """Copy the current records aside, then replace them with `source`.
-        Returns the copy made first. Check the file with backup.check_backup before."""
+        Returns the copy made first. Check the file with backup.check_backup before.
+        `label`, `what`: how the change log names it (a phone's copy: "restore_phone", Boss OK 0.3.0)."""
         kept = self.repo.settings_kept_on_restore()
         series = self.repo.item_series()
         before = backup.before_restore_copy(self.repo.conn, self.db_path, self.repo.now())
         backup.restore(self.repo.conn, source)
-        self.repo.after_restore(kept, source.name, reason, series)
+        self.repo.after_restore(kept, label or source.name, reason, series, what)
         if self.phones is not None:
             self.phones.reload()  # a new laptop takes the backup's phones (Repo.after_restore)
         self.restored.emit()

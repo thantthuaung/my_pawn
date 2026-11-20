@@ -47,6 +47,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -63,7 +66,7 @@ import java.util.concurrent.Executors
  */
 class MainActivity : ComponentActivity() {
     private enum class Screen { SETUP, SCAN, ADDING, ITEMS, ITEM, APPROVE, LOOKUP, LOAN, MORE, PASSWORD, HISTORY, CHANGE_PASSWORD, ABOUT,
-        TODAY }
+        TODAY, RESTORE, RESTORE_WAIT }
 
     private lateinit var ui: Ui
     private lateinit var saved: Saved
@@ -121,7 +124,9 @@ class MainActivity : ComponentActivity() {
     private var lookupProblem: String? = null
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) showScan() else showSetup(getString(R.string.setup_camera_refused))
+        if (granted) showScan(scanForRestore)
+        else if (scanForRestore) showRestore(getString(R.string.setup_camera_refused))
+        else showSetup(getString(R.string.setup_camera_refused))
     }
 
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -156,7 +161,9 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 when (screen) {
                     Screen.ITEMS, Screen.SETUP -> finish()
-                    Screen.SCAN -> { stopScan(); showSetup(null) }
+                    Screen.SCAN -> { stopScan(); if (scanForRestore) showRestore() else showSetup(null) }
+                    Screen.RESTORE -> if (restoring == null) outward { showMore() }
+                    Screen.RESTORE_WAIT -> Unit // its Cancel button
                     Screen.ADDING -> Unit
                     Screen.PASSWORD -> outward { showApprove() }
                     Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.TODAY -> outward { showMore() }
@@ -671,7 +678,8 @@ class MainActivity : ComponentActivity() {
         show(Screen.SETUP, page(ui.header(getString(R.string.app_name), getString(R.string.setup_subtitle)), parts))
     }
 
-    private fun showScan() {
+    private fun showScan(forRestore: Boolean = false) {
+        scanForRestore = forRestore
         val scanning = Scanner(this) { text -> onScanned(text) }
         scanner = scanning
         val frame = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
@@ -681,7 +689,10 @@ class MainActivity : ComponentActivity() {
             setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20))
             add(ui.text(getString(R.string.scan_point), 22f, android.R.color.white, bold = true))
             add(ui.text(getString(R.string.scan_hint), 17f, R.color.on_navy), top = ui.dp(6))
-            add(ui.button(getString(R.string.cancel), Ui.Kind.SECOND) { stopScan(); showSetup(null) }, top = ui.dp(16))
+            add(ui.button(getString(R.string.cancel), Ui.Kind.SECOND) {
+                stopScan()
+                if (forRestore) showRestore() else showSetup(null)
+            }, top = ui.dp(16))
         }
         frame.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         show(Screen.SCAN, frame)
@@ -702,7 +713,11 @@ class MainActivity : ComponentActivity() {
     /** Admin's QR code read: a key for this phone (after the fingerprint), then added on the laptop. */
     private fun onScanned(text: String) {
         stopScan()
-        val link = SetupLink.parse(text) ?: return showSetup(getString(R.string.setup_not_ours))
+        val read = SetupLink.parse(text)
+        // 0.3.0: a PC's restore code (More → Restore a PC from this phone), not Admin's Add a phone
+        if (scanForRestore || (read?.restore == true && saved.isSetUp)) return onRestoreScanned(read)
+        if (read?.restore == true) return showSetup(getString(R.string.setup_restore_code))
+        val link = read ?: return showSetup(getString(R.string.setup_not_ours))
         showAdding(getString(R.string.adding_key))
         val key = try {
             Keys.create()
@@ -1419,8 +1434,240 @@ class MainActivity : ComponentActivity() {
         parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { inward { showChangePassword() } }
         parts += buzzCard()
         parts += ui.button(getString(R.string.about_title), Ui.Kind.SECOND) { inward { showAbout() } }
+        if (runCatching { Copies.get(this).has() }.getOrDefault(false)) { // 0.3.0: a new or repaired PC
+            parts += ui.button(getString(R.string.more_restore), Ui.Kind.SECOND) { inward { showRestore() } }
+        }
         show(Screen.MORE, tabPage(Screen.MORE, getString(R.string.more_title), parts))
         startPolling()
+    }
+
+    // ------------------------------------------------------------ restore a PC from this phone (0.3.0, stage 5)
+
+    private var scanForRestore = false // the camera reads a PC's restore code, not Admin's Add a phone code
+    private var restoring: String? = null // the code of the restore this phone's copy went to (its answers are watched)
+    private var restoreAddress: String? = null
+
+    /** A copy this phone can send: its newest, the one before the last refresh, or a nightly one (`name`: a saved one). */
+    private data class Sendable(val kind: String, val name: String?, val title: String, val time: String, val made: String,
+                                val change: Long)
+
+    private fun sendables(): List<Sendable> {
+        val store = runCatching { Copies.get(this) }.getOrNull() ?: return emptyList()
+        val state = runCatching { store.state() }.getOrNull() ?: return emptyList()
+        val newestAt = saved.caughtUpAt.ifEmpty { state.builtAt }
+        val list = mutableListOf(Sendable("newest", null, getString(R.string.restore_newest),
+            runCatching { Words.logTime(newestAt) }.getOrDefault(newestAt), newestAt, state.change))
+        val kept = runCatching { store.saved() }.getOrDefault(emptyList())
+        kept.filter { it.kind == CopyStore.BEFORE_REFRESH }.forEach { c ->
+            list += Sendable(c.kind, c.name, getString(R.string.restore_before), Words.logTime(c.madeAt), c.madeAt, c.change)
+        }
+        kept.filter { it.kind == CopyStore.NIGHTLY }.sortedByDescending { it.day }.forEach { c ->
+            list += Sendable(c.kind, c.name, getString(R.string.restore_nightly), Calc.formatDate(LocalDate.parse(c.day)),
+                "${c.day} 00:00:00", c.change)
+        }
+        return list
+    }
+
+    /** More → Restore a PC from this phone: what to do on the PC, then the camera for its QR code. */
+    private fun showRestore(problem: String? = null) {
+        if (!saved.isSetUp) return showSetup(null)
+        restoring = null
+        val parts = mutableListOf<View>(
+            ui.card(
+                ui.text(getString(R.string.restore_steps_title), 20f, bold = true),
+                ui.text(getString(R.string.restore_step1), 18f),
+                ui.text(getString(R.string.restore_step2), 18f),
+                ui.text(getString(R.string.restore_step3), 18f),
+            ),
+        )
+        if (problem != null) parts += ui.note(problem, false)
+        parts += ui.button(getString(R.string.restore_scan)) {
+            scanForRestore = true
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) showScan(forRestore = true)
+            else askCamera.launch(Manifest.permission.CAMERA)
+        }
+        parts += ui.button(getString(R.string.back), Ui.Kind.QUIET) { outward { showMore() } }
+        show(Screen.RESTORE, tabPage(Screen.MORE, getString(R.string.restore_title), parts))
+    }
+
+    private fun onRestoreScanned(link: SetupLink?) {
+        scanForRestore = false
+        when {
+            link == null -> showRestore(getString(R.string.restore_not_ours))
+            !link.restore -> showRestore(getString(R.string.restore_add_code))
+            sendables().isEmpty() -> showRestore(getString(R.string.about_copy_none))
+            else -> showRestoreChoose(link)
+        }
+    }
+
+    /** Which copy goes to the PC: the newest, the one before the last refresh, or a nightly one. */
+    private fun showRestoreChoose(link: SetupLink) {
+        val parts = mutableListOf<View>(ui.text(getString(R.string.restore_choose_hint), 17f, R.color.secondary))
+        sendables().forEach { c ->
+            parts += ui.card(
+                ui.text(c.title, 19f, bold = true),
+                ui.text(getString(R.string.restore_copy_detail, c.time, Calc.formatKs(c.change)), 16f, R.color.secondary),
+                ui.button(getString(R.string.restore_send)) { sendCopy(link, c) },
+                gap = 8,
+            )
+        }
+        parts += ui.button(getString(R.string.cancel), Ui.Kind.QUIET) { showRestore() }
+        show(Screen.RESTORE, tabPage(Screen.MORE, getString(R.string.restore_choose_title), parts))
+    }
+
+    /** While the copy goes to the PC and the PC checks it: what is happening, and Cancel. */
+    private fun showRestoreWait(what: String, hint: String? = null, cancel: (() -> Unit)? = null) {
+        val spinner = ProgressBar(this).apply { isIndeterminate = true }
+        val parts = mutableListOf<View>(ui.card(spinner, ui.text(what, 20f, bold = true).apply { gravity = Gravity.CENTER }))
+        if (hint != null) parts += ui.text(hint, 17f, R.color.secondary)
+        if (cancel != null) parts += ui.button(getString(R.string.cancel), Ui.Kind.SECOND) { cancel() }
+        show(Screen.RESTORE_WAIT, tabPage(Screen.MORE, getString(R.string.restore_title), parts))
+    }
+
+    /** The chosen copy, ready (its fingerprint), then the boss's fingerprint: the key signs the PC's code and the copy's fingerprint. */
+    private fun sendCopy(link: SetupLink, copy: Sendable) {
+        val key = Keys.publicKey() ?: return showRestore(getString(R.string.error_key_gone))
+        showRestoreWait(getString(R.string.restore_preparing))
+        io.execute {
+            val prepared = runCatching {
+                val store = Copies.get(this)
+                if (copy.name == null) {
+                    val out = ByteArrayOutputStream()
+                    val (mark, _) = store.export(out)
+                    out.toByteArray() to mark
+                } else {
+                    store.openSaved(copy.name) to store.saved().first { it.name == copy.name }.fingerprint
+                }
+            }
+            main.post {
+                val (body, mark) = prepared.getOrElse { error ->
+                    showRestore(error.message ?: error.javaClass.simpleName)
+                    return@post
+                }
+                Keys.confirmAndSign(this, getString(R.string.restore_prompt), getString(R.string.restore_prompt_sub, copy.title, copy.time),
+                    Protocol.restoreMessage(link.code, mark)) { proof, problem ->
+                    if (proof == null) showRestore(problem ?: getString(R.string.error_refused))
+                    else sendTo(link, copy, body, key, proof)
+                }
+            }
+        }
+    }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    /** To the PC that showed the code (by its key's pin only); then its answers, until it is restored or not. */
+    private fun sendTo(link: SetupLink, copy: Sendable, body: ByteArray, key: String, proof: String) {
+        val code = link.code
+        restoring = code
+        restoreAddress = null
+        val ticket = Protocol.b64u(ByteArray(24).also { SecureRandom().nextBytes(it) }) // its answer (its token) only to this phone
+        val cancel = { cancelRestore(code, link) }
+        showRestoreWait(getString(R.string.restore_finding), cancel = cancel)
+        io.execute {
+            val outcome = runCatching {
+                val address = laptop.find(link.pin, link.port, link.addresses, keep = false)
+                restoreAddress = address
+                main.post { if (restoring == code) showRestoreWait(getString(R.string.restore_sending), cancel = cancel) }
+                val query = listOf("code" to code, "phone" to saved.phoneName, "key" to key, "proof" to proof, "ticket" to ticket,
+                    "kind" to copy.kind, "made" to copy.made).joinToString("&") { (name, value) -> "$name=${enc(value)}" }
+                laptop.upload("/app/restore/copy?$query", body, address, link.pin, link.port)
+                address
+            }
+            outcome.onSuccess { address -> watchRestore(link, address, ticket, cancel) }
+                .onFailure { error -> endRestore(code) { showRestore(error.message ?: error.javaClass.simpleName) } }
+        }
+    }
+
+    private fun endRestore(code: String, then: () -> Unit) {
+        main.post {
+            if (restoring == code) {
+                restoring = null
+                then()
+            }
+        }
+    }
+
+    /** The PC's answers: checking, then asking on the PC, then restored (this phone is added to it) or not. */
+    private fun watchRestore(link: SetupLink, address: String, ticket: String, cancel: () -> Unit) {
+        val code = link.code
+        Thread({
+            var where = address
+            var heard = SystemClock.elapsedRealtime()
+            val started = heard
+            var shown = ""
+            while (restoring == code) {
+                val answer = try {
+                    laptop.call("GET", "/app/restore/state?code=${enc(code)}&ticket=${enc(ticket)}", address = where,
+                        pin = link.pin, port = link.port, token = null, timeoutMs = 3000).also { heard = SystemClock.elapsedRealtime() }
+                } catch (error: LaptopError) {
+                    if (!error.unreachable) return@Thread endRestore(code) { showRestore(error.message) }
+                    if (SystemClock.elapsedRealtime() - heard > RESTORE_LOST_MS) {
+                        return@Thread endRestore(code) { showRestore(getString(R.string.restore_lost)) }
+                    }
+                    runCatching { where = laptop.find(link.pin, link.port, listOf(where) + link.addresses, keep = false) }
+                    null
+                }
+                when (val state = answer?.optString("state").orEmpty()) {
+                    "checking", "ready" -> if (state != shown) {
+                        shown = state
+                        main.post {
+                            if (restoring == code) {
+                                if (state == "checking") showRestoreWait(getString(R.string.restore_checking), cancel = cancel)
+                                else showRestoreWait(getString(R.string.restore_ready), getString(R.string.restore_ready_hint), cancel)
+                            }
+                        }
+                    }
+                    "restored" -> {
+                        val token = answer!!.optString("token")
+                        val at = where
+                        if (token.isNotEmpty()) {
+                            main.post { restoredOn(link, at, token, answer.optString("computer")) }
+                            return@Thread
+                        }
+                    }
+                    "failed" -> return@Thread endRestore(code) { showRestore(getString(R.string.restore_failed, answer!!.optString("problem"))) }
+                    "cancelled" -> return@Thread endRestore(code) { showRestore(getString(R.string.restore_cancelled)) }
+                }
+                if (SystemClock.elapsedRealtime() - started > RESTORE_LONGEST_MS) {
+                    return@Thread endRestore(code) { showRestore(getString(R.string.restore_lost)) }
+                }
+                try { Thread.sleep(RESTORE_POLL_MS) } catch (stopped: InterruptedException) { return@Thread }
+            }
+        }, "boss-ok-restore").start()
+    }
+
+    /** Cancel on the phone: the PC is told (nothing is restored), and this page again. */
+    private fun cancelRestore(code: String, link: SetupLink) {
+        if (restoring != code) return
+        restoring = null
+        val address = restoreAddress
+        if (address != null) io.execute {
+            runCatching { laptop.call("POST", "/app/restore/cancel", JSONObject().put("code", code), address = address,
+                pin = link.pin, port = link.port, token = null, timeoutMs = 3000) }
+        }
+        showRestore(getString(R.string.restore_cancelled_here))
+    }
+
+    /** Restored on the PC: this phone is linked to it now (its copy refreshes from the restored records). */
+    private fun restoredOn(link: SetupLink, address: String, token: String, computer: String) {
+        if (restoring != link.code) return
+        restoring = null
+        saved.pin = link.pin
+        saved.port = link.port
+        saved.address = address
+        saved.addresses = listOf(address) + link.addresses
+        saved.computer = computer
+        saved.token = token
+        saved.pcLatest = -1L // what the old laptop said of its copy counts no more
+        Buzz.start(this)
+        Buzz.nudge(this)
+        status = getString(R.string.status_looking) to null
+        val parts = listOf<View>(
+            ui.note(getString(R.string.restore_done_title, computer), true),
+            ui.text(getString(R.string.restore_done), 18f),
+            ui.button(getString(R.string.restore_done_ok)) { goTab(Screen.ITEMS) { showItems() } },
+        )
+        show(Screen.RESTORE, tabPage(Screen.MORE, getString(R.string.restore_title), parts))
     }
 
     // ------------------------------------------------------------ the buzz (B3)
@@ -1472,7 +1719,7 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------ asking the laptop while the app is open
 
     private val tabScreens = setOf(Screen.ITEMS, Screen.ITEM, Screen.APPROVE, Screen.LOOKUP, Screen.LOAN, Screen.MORE,
-        Screen.PASSWORD, Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.ABOUT, Screen.TODAY)
+        Screen.PASSWORD, Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.ABOUT, Screen.TODAY, Screen.RESTORE, Screen.RESTORE_WAIT)
 
     private val poll = object : Runnable {
         override fun run() {
@@ -1900,6 +2147,9 @@ class MainActivity : ComponentActivity() {
         const val BAR_SIDE = 16 // the floating bar's space at the sides
         const val BAR_BELOW = 12 // ... and below it
         const val TICK_MS = 1000L
+        const val RESTORE_POLL_MS = 1500L // 0.3.0: how often it asks the PC being restored how it is going
+        const val RESTORE_LOST_MS = 90_000L // the PC not answering that long (its link starts again as it restores)
+        const val RESTORE_LONGEST_MS = 20 * 60_000L // the boss at the PC may read first
         const val POLL_MS = 1500L
         const val FIND_EVERY_MS = 30_000L
         const val TICK_SHOWN_MS = 1100L

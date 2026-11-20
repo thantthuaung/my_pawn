@@ -17,9 +17,11 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from pawnshop import backup, live_copy
 from pawnshop.phone import certs as phone_certs
 from pawnshop.phone.app_storage import RepoStorage
 from pawnshop.phone.certs import Certs
+from pawnshop.phone.restore import PhoneRestore, Session
 from pawnshop.phone.signin import Phone, Signin
 from pawnshop.phone.web import Server, phone_server
 from pawnshop.ui import strings as s
@@ -55,6 +57,8 @@ class PhoneService:
         self.server: Server | None = None
         self.error = ""  # why the phone link could not start
         self.closed = False
+        # 0.3.0: a PC restored from a phone's copy (Admin → Backup), received and built in the backups folder
+        self.restore = PhoneRestore(lambda: backup.auto_folder(db_path), self._check_copy, clock=clock, now=now)
 
     # ------------------------------------------------------------ state
 
@@ -83,7 +87,7 @@ class PhoneService:
             return True
         try:
             self.server = phone_server(self.signin, self.certs(), port=self.port, host=self.host,
-                                       new_password_problem=self.new_password_problem)
+                                       new_password_problem=self.new_password_problem, restore=self.restore)
         except (OSError, ssl.SSLError, ValueError) as error:
             self.error = getattr(error, "strerror", None) or str(error)
             log.error("The phone link could not start: %s", error)
@@ -115,6 +119,44 @@ class PhoneService:
         host = addresses[0] if addresses else "localhost"
         return (f"https://{host}:{port}/add/{code}#boss-ok&k={self.certs().laptop_pin}"
                 f"&a={','.join(addresses)}&p={port}")
+
+    # ------------------------------------------------------------ a PC restored from a phone (0.3.0)
+
+    def _check_copy(self, received: Path, built: Path) -> live_copy.Restorable:
+        """A phone's copy built into its own file and checked; and it may replace these records (a
+        sample's copy never replaces the shop's)."""
+        info = live_copy.build_restore(received, built)
+        with self.storage.lock:
+            sample = self.storage.repo.is_sample()
+        try:
+            backup.check_backup(built, into_sample=sample)
+        except backup.BadBackup as error:
+            built.unlink(missing_ok=True)
+            raise live_copy.CopyError(s.BAD_BACKUP.get(error.kind, str(error))) from error
+        return info
+
+    def start_restore(self) -> str | None:
+        """Admin → Backup → Restore from the boss's phone: the phone link running, and the QR code's
+        text (a one-time code, the laptop key's pin, this laptop's addresses and port). None if the
+        link can't start (`error` says why)."""
+        if not self.start():
+            return None
+        code = self.restore.start()
+        return self.add_url(code).replace(f"/add/{code}", f"/restore/{code}", 1)
+
+    def stop_restore(self) -> None:
+        """Admin left the restore: nothing restored; with no phone added, the link stops again."""
+        self.restore.end()
+        if not self.has_phones():
+            self.stop()
+
+    def finish_restore(self, session: Session) -> Phone:
+        """The records were replaced (Store.restore, which also took this PC's phones back): the phone
+        that sent the copy is added, and its next answer tells it so."""
+        phone, token = self.signin.add_restored_phone(session.phone, session.key)
+        self.start()
+        self.restore.restored(token, self.signin.computer)
+        return phone
 
     def start_if_phones(self) -> None:
         """When the app starts: the phone link runs once a phone is added; change numbers older
@@ -159,7 +201,8 @@ class PhoneService:
     def reload(self) -> None:
         """After a restore: the phones and settings as they are now in the database."""
         self.signin.cancel_all()
-        self.signin = Signin(self.storage, clock=self.clock, now=self.now)
+        computer = self.signin.computer  # this computer's name stays (a phone shows it)
+        self.signin = Signin(self.storage, computer=computer, clock=self.clock, now=self.now)
         if self.server is not None:
             self.server.stop()
             self.server = None

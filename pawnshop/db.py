@@ -849,13 +849,16 @@ def schema_version(conn: sqlite3.Connection) -> int:
     return int(row[0]) if row else 0
 
 
-def migrate(conn: sqlite3.Connection) -> None:
+def migrate(conn: sqlite3.Connection, upto: int | None = None) -> None:
+    """Bring the records up to this app's version (`upto`: only that far; a phone's copy of an
+    older version is restored at its own version first, then brought up, Boss OK 0.3.0)."""
     version = schema_version(conn)
     if version > SCHEMA_VERSION:
         raise DatabaseTooNew(
             f"database is version {version}, this app only knows up to {SCHEMA_VERSION}"
         )
-    if version == SCHEMA_VERSION:
+    upto = SCHEMA_VERSION if upto is None else upto
+    if version >= upto:
         return
     upgraded = False
     drop_copy_triggers(conn)  # made again once the steps are done (a step may remake a table)
@@ -863,7 +866,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     # made again: SQLite's own way), only checked by the step; on again afterwards.
     conn.execute("PRAGMA foreign_keys = OFF")
     try:
-        for step in range(version, SCHEMA_VERSION):
+        for step in range(version, upto):
             with transaction(conn):
                 MIGRATIONS[step](conn)
                 conn.execute(

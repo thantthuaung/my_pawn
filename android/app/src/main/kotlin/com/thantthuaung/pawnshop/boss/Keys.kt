@@ -53,6 +53,9 @@ object Keys {
         }
     }
 
+    /** 0.3.0: this phone's key's public half (as at set-up), for a PC restored from this phone; null if none. */
+    fun publicKey(): String? = runCatching { store().getCertificate(ALIAS)?.publicKey?.encoded?.let(Protocol::b64u) }.getOrNull()
+
     fun delete() {
         store().takeIf { it.containsAlias(ALIAS) }?.deleteEntry(ALIAS)
     }

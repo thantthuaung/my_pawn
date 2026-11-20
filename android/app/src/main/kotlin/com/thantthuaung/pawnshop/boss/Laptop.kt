@@ -135,8 +135,16 @@ class Laptop(private val context: Context, private val saved: Saved) {
             notAPhone = data.optBoolean("not_a_phone"), wait = data.optInt("wait"))
     }
 
+    /** 0.3.0: a copy of the records sent to a PC being restored (gzip, as it is), to the laptop at `address` with `pin`. */
+    fun upload(path: String, data: ByteArray, address: String, pin: String, port: Int): JSONObject {
+        val (status, bytes) = exchange("POST", path, null, address, pin, port, null, 5000, 120_000, data)
+        val answer = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrDefault(JSONObject())
+        if (status == HttpURLConnection.HTTP_OK) return answer
+        throw LaptopError(answer.optString("error", context.getString(R.string.error_refused)))
+    }
+
     private fun exchange(method: String, path: String, body: JSONObject?, address: String?, pin: String, port: Int,
-                         token: String?, timeoutMs: Int, readMs: Int): Pair<Int, ByteArray> {
+                         token: String?, timeoutMs: Int, readMs: Int, data: ByteArray? = null): Pair<Int, ByteArray> {
         val host = address ?: saved.address
         if (host.isEmpty()) throw LaptopError(context.getString(R.string.error_no_address), unreachable = true)
         val url = URL("https", host, port, path)
@@ -157,6 +165,11 @@ class Laptop(private val context: Context, private val saved: Saved) {
             if (body != null) {
                 connection.doOutput = true
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            } else if (data != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/gzip")
+                connection.setFixedLengthStreamingMode(data.size)
+                connection.outputStream.use { it.write(data) }
             }
             val status = connection.responseCode
             val stream = if (status < 400) connection.inputStream else connection.errorStream
@@ -180,7 +193,9 @@ class Laptop(private val context: Context, private val saved: Saved) {
      * Where the laptop is now: where it was, the other addresses it has had, else every other
      * address on this Wi-Fi. Only a laptop with the right key counts. Saved for next time.
      */
-    fun find(pin: String = saved.pin, port: Int = saved.port, known: List<String> = listOf(saved.address) + saved.addresses): String {
+    fun find(pin: String = saved.pin, port: Int = saved.port, known: List<String> = listOf(saved.address) + saved.addresses,
+             keep: Boolean = true): String {
+        val remember = { found: String -> if (keep) remember(found) else found } // 0.3.0: a PC being restored isn't this phone's laptop yet
         known.filter { it.isNotEmpty() }.distinct().firstOrNull { isThere(it, pin, port) }?.let { return remember(it) }
         val own = Net.ownAddress(context) ?: throw LaptopError(context.getString(R.string.error_no_wifi), unreachable = true)
         val pool = Executors.newFixedThreadPool(32)

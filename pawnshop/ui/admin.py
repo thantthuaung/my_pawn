@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pawnshop import backup, calc, security
+from pawnshop import backup, calc, live_copy, security
 from pawnshop.phone.signin import SigninError, Waiting
 from pawnshop.repo import (
     ADD_MONEY_CANCELLED,
@@ -58,6 +58,7 @@ from pawnshop.ui import app_size, icons
 from pawnshop.ui import screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.admin_phones import PhonesSection
+from pawnshop.ui.admin_restore import NewerOnPhoneBox, PhoneRestorePanel
 from pawnshop.ui.counter import loan_chips
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.fast_table import FastTable, Row, Text
@@ -1164,6 +1165,7 @@ class BackupSection(QWidget):
         super().__init__()
         self.store = store
         self.restore_file: Path | None = None
+        self.restore_info: backup.BackupInfo | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         card = Card(s.BACKUP_TITLE, s.BACKUP_HINT)
@@ -1208,16 +1210,41 @@ class BackupSection(QWidget):
         inside.addWidget(self.restore_button, 0, Qt.AlignmentFlag.AlignVCenter)
         card.body.addSpacing(8)
         card.body.addWidget(danger)
+        self.newer = NewerOnPhoneBox()  # Boss OK 0.3.0: a phone has newer records than the file
+        card.body.addWidget(self.newer)
         self.confirm = ConfirmPanel(s.YES_RESTORE, s.GO_BACK)
         self.confirm.setObjectName("dangerConfirm")
         self.confirm.yes_button.setProperty("kind", "danger")
         card.body.addWidget(self.confirm)
+
+        # Boss OK 0.3.0: a new or repaired PC, from the copy on the boss's phone
+        self.phone_box = QFrame()
+        self.phone_box.setObjectName("dangerBox")
+        inside = QHBoxLayout(self.phone_box)
+        inside.setContentsMargins(18, 18, 18, 18)
+        inside.setSpacing(12)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(label(s.RESTORE_PHONE_TITLE, "dangerTitle"))
+        texts.addWidget(label(s.RESTORE_PHONE_HINT, "dangerText", wrap=True))
+        inside.addLayout(texts, 1)
+        self.phone_button = button(s.RESTORE_FROM_PHONE, "dangerOutline")
+        self.phone_button.setProperty("variant", "large")
+        inside.addWidget(self.phone_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        card.body.addWidget(self.phone_box)
+        self.phone_panel = PhoneRestorePanel(store)
+        card.body.addWidget(self.phone_panel)
+        self.phone_box.setVisible(store.phones is not None)
         layout.addWidget(card)
 
         self.backup_button.clicked.connect(self.back_up_now)
         self.folder_button.clicked.connect(self.change_folder)
         self.restore_button.clicked.connect(self.choose_restore)
         self.confirm.confirmed.connect(self.restore)
+        self.phone_button.clicked.connect(self.restore_from_phone)
+        self.phone_panel.finished.connect(self._phone_finished)
+        self.newer.from_phone.connect(self.restore_from_phone)
+        self.newer.anyway.connect(self._ask_restore)
 
     def folder(self) -> Path | None:
         folder = self.store.repo.get_setting("backup_folder")
@@ -1236,6 +1263,7 @@ class BackupSection(QWidget):
         self.folder_tile.set(breakable(folder) if folder else s.NO_FOLDER)
         self.database_text.setText(s.DATABASE_FILE.format(path=breakable(db_path)) if db_path else "")
         self.confirm.hide()
+        self.newer.hide()
 
     def _say(self, text: str, kind: str) -> None:
         set_message(self.result, text, kind)
@@ -1281,11 +1309,55 @@ class BackupSection(QWidget):
             self._say(s.BAD_BACKUP[error.kind], "danger")
             return
         self.restore_file = path
+        self.restore_info = info
+        self.confirm.hide()
+        ahead, file_newest = self._phones_ahead(path)
+        if ahead and self.store.phones is not None:  # Boss OK 0.3.0: never wipe newer records from the phones
+            today = self.store.today()
+            self.newer.ask(s.newer_on_phones_text([(a.phone, a.newest) for a in ahead], today),
+                           s.NEWER_ON_PHONE_DETAIL.format(when=s.when_text(file_newest, today) if file_newest else s.NEVER))
+            return
+        self._ask_restore()
+
+    def _phones_ahead(self, path: Path) -> tuple[list, str]:
+        """The phones with newer records than this backup file, and the file's newest time."""
+        try:
+            conn = backup._open_read_only(path)
+        except sqlite3.Error:
+            return [], ""
+        try:
+            return live_copy.phones_ahead(self.store.repo.conn, conn), live_copy.newest(conn)
+        except sqlite3.Error:
+            log.error("The phones' copies could not be compared with %s", path, exc_info=True)
+            return [], ""
+        finally:
+            conn.close()
+
+    def _ask_restore(self) -> None:
+        info, path = self.restore_info, self.restore_file
         when = s.log_time(info.newest_change) if info.newest_change else s.NEVER
         self.confirm.ask(
             s.RESTORE_QUESTION.format(file=path.name),
             s.RESTORE_DETAIL.format(loans=s.loans_count(info.loans), when=when),
         )
+
+    def restore_from_phone(self) -> None:
+        """Boss OK 0.3.0: the QR code the boss's phone scans to send its copy."""
+        self.result.hide()
+        self.confirm.hide()
+        self.newer.hide()
+        self.phone_panel.begin()
+
+    def _phone_finished(self, text: str, kind: str) -> None:
+        self.refresh()
+        if text:
+            self._say(text, kind)
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Left (another section, tab, or Lock): the phone's QR code goes; nothing is restored."""
+        super().hideEvent(event)
+        if not event.spontaneous() and self.phone_panel.isVisible():
+            self.phone_panel.cancel()
 
     def restore(self) -> None:
         try:

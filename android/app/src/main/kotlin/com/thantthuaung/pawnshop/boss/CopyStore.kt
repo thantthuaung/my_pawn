@@ -301,9 +301,9 @@ class CopyStore(private val folder: File, private val open: (File) -> CopyDb, pr
 
     // ------------------------------------------------------------ copies saved besides it
 
-    /** The copy as a fresh full copy is written (gzip JSON lines), to keep or to send back to a PC. */
+    /** The copy as a fresh full copy is written (gzip JSON lines), to keep or to send back to a PC: its fingerprint and rows. */
     @Synchronized
-    fun export(out: OutputStream) {
+    fun export(out: OutputStream): Pair<String, Long> {
         val state = state() ?: throw CopyError("no copy")
         val copy = live()!!
         val (mark, rows) = Fingerprint.of(copy, state.tables.map { it.name })
@@ -319,6 +319,7 @@ class CopyStore(private val folder: File, private val open: (File) -> CopyDb, pr
             }
             w.write(JSONObject().put("end", true).put("rows", rows).put("fingerprint", mark).toString()); w.write("\n")
         }
+        return mark to rows
     }
 
     private fun save(name: String, kind: String, day: String, now: String) {

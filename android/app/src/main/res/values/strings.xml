@@ -214,6 +214,40 @@
     </plurals>
     <string name="about_copy_before">, and the copy before the last refresh</string>
 
+    <!-- 0.3.0, stage 5: a PC restored from this phone -->
+    <string name="more_restore">Restore a PC from this phone</string>
+    <string name="setup_restore_code">That code is for restoring a PC. To set this phone up: on the PC, Admin → Boss\'s phones → Add a phone.</string>
+    <string name="restore_title">Restore a PC</string>
+    <string name="restore_steps_title">Restore a PC from this phone</string>
+    <string name="restore_step1">1. On the new or repaired PC: Admin → Backup → Restore from the boss\'s phone.</string>
+    <string name="restore_step2">2. Scan the QR code it shows.</string>
+    <string name="restore_step3">3. Choose a copy, then your fingerprint. The PC checks the copy and asks before it replaces anything. Nothing changes on this phone.</string>
+    <string name="restore_scan">Scan the PC\'s QR code</string>
+    <string name="restore_not_ours">That\'s not a PC\'s restore code. On the PC: Admin → Backup → Restore from the boss\'s phone.</string>
+    <string name="restore_add_code">That code is for adding a phone. For a restore, on the PC: Admin → Backup → Restore from the boss\'s phone.</string>
+    <string name="restore_choose_title">Which copy?</string>
+    <string name="restore_choose_hint">The PC gets the records as they were at that time. The newest is usually the one.</string>
+    <string name="restore_newest">Newest copy</string>
+    <string name="restore_before">Copy before the last refresh</string>
+    <string name="restore_nightly">Nightly copy</string>
+    <string name="restore_copy_detail">%1$s · change %2$s</string>
+    <string name="restore_send">Send this copy</string>
+    <string name="restore_prompt">Send this copy to the PC?</string>
+    <string name="restore_prompt_sub">%1$s · %2$s</string>
+    <string name="restore_preparing">Getting the copy ready…</string>
+    <string name="restore_finding">Finding the PC…</string>
+    <string name="restore_sending">Sending the copy to the PC…</string>
+    <string name="restore_checking">The PC is checking the copy…</string>
+    <string name="restore_ready">On the PC: check what it shows, then choose Yes, restore.</string>
+    <string name="restore_ready_hint">Nothing has changed on the PC yet. Anything done on the old PC after this copy\'s time is not in it.</string>
+    <string name="restore_failed">The PC didn\'t take the copy, so nothing changed: %1$s.</string>
+    <string name="restore_cancelled">Cancelled on the PC. Nothing changed.</string>
+    <string name="restore_cancelled_here">Cancelled. Nothing changed on the PC.</string>
+    <string name="restore_lost">The PC stopped answering. On the PC, look at Admin → Backup: if it says it was restored, add this phone again in Admin → Boss\'s phones.</string>
+    <string name="restore_done_title">Restored on %1$s</string>
+    <string name="restore_done">This phone is linked to that PC now, and its copy is updated from the restored records. On the PC, add the other phones again.</string>
+    <string name="restore_done_ok">OK</string>
+
     <!-- 0.2.0: More -->
     <string name="more_title">More</string>
 

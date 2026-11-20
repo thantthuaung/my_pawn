@@ -13,8 +13,12 @@ the PC.
 A fingerprint is a SHA-256 over every copied row in a fixed order and encoding, the same on
 the phone: equal fingerprints at the same change number mean equal records.
 
-`Mirror` is what a phone keeps, in Python: the tests check the copy with it, and a PC
-restores from a phone's copy with it (stage 5).
+`Mirror` is what a phone keeps, in Python: the tests check the copy with it, and send it back
+to a PC as Boss OK does.
+
+A PC restores from a phone's copy (stage 5): `build_restore` builds it into a new database
+file with this PC app's own tables, and checks it before anything is replaced. Before a
+backup file is restored, `phones_ahead` tells which phones have newer records than it.
 
 No Qt here.
 """
@@ -25,6 +29,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import struct
 import sys
@@ -55,6 +60,7 @@ STAMPS = (
     ("write_jobs", "given_back_at"),
 )
 RESTORED = "copy_restored"  # what a restore brought back: its generation and change number (left out of the copy)
+FIRST_SCHEMA = 18  # the records' first version with a live copy (db migration 18)
 
 
 class CopyError(Exception):
@@ -303,6 +309,158 @@ def prune(conn: sqlite3.Connection, days: int = KEEP_DAYS) -> int:
         ).rowcount
 
 
+# ------------------------------------------------------------ a PC restored from a phone's copy
+
+
+@dataclass(frozen=True)
+class Restorable:
+    """A phone's copy, built into a database file and checked: what the PC shows before restoring it."""
+
+    generation: str  # the PC's generation it was a copy of
+    change: int  # the change number it had
+    schema: int  # the records' version it was copied at
+    newest: str  # the newest time on its records
+    rows: int
+    fingerprint: str
+    loans: int
+
+
+def _lines(source: Path) -> Iterator[bytes]:
+    with gzip.open(source, "rb") as packed:
+        yield from packed
+
+
+def build_restore(source: Path, target: Path) -> Restorable:
+    """A phone's copy (gzip JSON lines, as a fresh full copy is written: the header, every row, the
+    end line) built into a new database at `target`, with this PC app's own tables at the copy's
+    version, and checked before anything is replaced: every row there and none twice (its
+    fingerprint and count), each fits the PC's tables, no secret came with it, SQLite's
+    integrity and links checks. Its generation and change number go with it, so phones with
+    newer records are told apart after the restore. Raises CopyError: then `target` doesn't exist."""
+    part = target.with_name(target.name + ".part")
+    part.unlink(missing_ok=True)
+    target.unlink(missing_ok=True)
+    conn = sqlite3.connect(part, isolation_level=None)
+    try:
+        try:
+            info = _build(conn, _lines(source))
+        except (OSError, EOFError, ValueError, KeyError, TypeError, IndexError) as error:  # gzip, JSON, missing parts
+            raise CopyError(f"the copy can't be read: {error}") from error
+        except sqlite3.Error as error:
+            raise CopyError(f"the copy doesn't fit this PC's records: {error}") from error
+        conn.close()
+        os.replace(part, target)
+        return info
+    except BaseException:
+        conn.close()
+        part.unlink(missing_ok=True)
+        raise
+
+
+def _build(conn: sqlite3.Connection, lines: Iterator[bytes]) -> Restorable:
+    header = json.loads(next(lines, b"") or b"null")
+    if not isinstance(header, dict) or header.get("format") != FORMAT:
+        raise CopyError("not a copy of the records this PC app can read")
+    schema = int(header["schema"])
+    if schema > db.SCHEMA_VERSION:
+        raise CopyError(f"the copy comes from a newer PC app (version {schema}): update this PC app first")
+    if schema < FIRST_SCHEMA:
+        raise CopyError(f"the copy says it is of version {schema}, older than any copy")
+    db.migrate(conn, upto=schema)  # this app's own tables, at the copy's version
+    db.drop_copy_triggers(conn)  # no change numbers for the rows put in: the copy's own number goes with it
+    tables = db.copy_tables(conn)
+    theirs = {t["name"]: list(t["columns"]) for t in header["tables"]}
+    if sorted(theirs) != tables or any(theirs[t] != columns(conn, t) for t in tables):
+        raise CopyError(f"the copy's tables are not this PC app's (version {schema})")
+    conn.execute("PRAGMA foreign_keys = OFF")  # checked once every row is in
+    conn.execute("BEGIN")
+    for table in tables:
+        conn.execute(f'DELETE FROM "{table}"')  # what a new database starts with: the copy's own rows instead
+    insert = {t: (f'INSERT INTO "{t}" (rowid, {", ".join(_q(c) for c in theirs[t])}) '
+                  f'VALUES (?{", ?" * len(theirs[t])})', len(theirs[t])) for t in tables}
+    end = None
+    for line in lines:
+        if not line.strip():
+            continue
+        item = json.loads(line)
+        if isinstance(item, dict):
+            end = item
+            break
+        sql, size = insert.get(item[0], (None, 0))
+        if sql is None:
+            raise CopyError(f"a row of a table not in the copy: {item[0]}")
+        if len(item) != size + 2:
+            raise CopyError(f"{item[0]}: {len(item) - 2} values for {size} columns")
+        try:
+            conn.execute(sql, item[1:])
+        except sqlite3.IntegrityError as error:
+            raise CopyError(f"{item[0]}: a row that doesn't fit ({error})") from error
+    conn.execute("COMMIT")
+    if end is None or end.get("end") is not True:
+        raise CopyError("the copy has no end: it was cut short")
+    marks = ", ".join("?" for _ in db.COPY_LEFT_OUT)
+    if conn.execute(f"SELECT 1 FROM settings WHERE key IN ({marks})", db.COPY_LEFT_OUT).fetchone():
+        raise CopyError("the copy has settings that never leave a PC (a password, a phone's key)")
+    if db.schema_version(conn) != schema:
+        raise CopyError("the copy's version doesn't match its records")
+    mark, count = fingerprint(conn, tables)
+    if count != end.get("rows") or mark != end.get("fingerprint"):
+        raise CopyError("the copy's rows don't add up to its fingerprint: it was changed or cut short on the way")
+    check = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    if check != "ok":
+        raise CopyError(f"the copy is damaged: {check}")
+    broken = conn.execute("PRAGMA foreign_key_check").fetchone()
+    if broken is not None:
+        raise CopyError(f"the copy has a row that points to one that isn't there ({broken[0]}, row {broken[1]})")
+    generation_, change = str(header.get("generation", "")), int(header.get("change", 0))
+    with db.transaction(conn):  # what was restored: backup.restore keeps it, and gives a new generation
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)", (db.COPY_GENERATION, generation_))
+        conn.execute("DELETE FROM sqlite_sequence WHERE name = 'copy_changes'")
+        conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('copy_changes', ?)", (change,))
+    conn.execute("PRAGMA foreign_keys = ON")
+    loans = conn.execute("SELECT COUNT(*) FROM loans").fetchone()[0]
+    return Restorable(generation_, change, schema, newest(conn), count, mark, loans)
+
+
+@dataclass(frozen=True)
+class Ahead:
+    """A phone with newer records than a backup file (Admin asks before that file is restored)."""
+
+    phone: str
+    newest: str  # the time of the newest change it has (by the PC's clock)
+    phone_change: int
+    backup_change: int
+
+
+def phones_ahead(conn: sqlite3.Connection, backup: sqlite3.Connection) -> list[Ahead]:
+    """The phones whose copies have newer records than `backup` (a backup file about to be
+    restored): by change number when the backup is of this PC's own generation, else by the
+    newest time. What each phone has, as this PC last heard it (Admin → Boss's phones)."""
+    if not db.has_live_copy(conn):
+        return []
+    mine = generation(conn)
+    theirs = generation(backup) if db.has_live_copy(backup) else ""
+    their_change = latest_change(backup) if db.has_live_copy(backup) else 0
+    their_newest = newest(backup)
+    latest, mine_newest = latest_change(conn), newest(conn)
+    ahead = []
+    for phone, change, caught_up_at in conn.execute(
+        "SELECT phone, change, caught_up_at FROM copy_phones WHERE change > 0 ORDER BY phone"
+    ).fetchall():
+        if change >= latest:  # it has everything this PC has: the records' own newest time
+            at = mine_newest
+        else:  # behind: when its newest change was made (or, those long gone, when it last caught up)
+            row = conn.execute("SELECT at FROM copy_changes WHERE seq <= ? ORDER BY seq DESC LIMIT 1", (change,)).fetchone()
+            at = row[0] if row else (caught_up_at or "")
+        if theirs and theirs == mine:
+            newer = change > their_change
+        else:
+            newer = bool(at) and at > their_newest
+        if newer:
+            ahead.append(Ahead(phone, at, change, their_change))
+    return ahead
+
+
 # ------------------------------------------------------------ what a phone keeps (in Python)
 
 
@@ -315,6 +473,8 @@ class Mirror:
         self.conn = sqlite3.connect(str(path), isolation_level=None)
         self.change = 0
         self.generation = ""
+        self.schema = 0
+        self.rules = 0
         self.tables: dict[str, list[str]] = {}
 
     def close(self) -> None:
@@ -331,6 +491,7 @@ class Mirror:
             raise CopyError(f"a copy of format {header.get('format')}, not {FORMAT}")
         mirror = cls(path)
         mirror.generation, mirror.change = header["generation"], header["change"]
+        mirror.schema, mirror.rules = header.get("schema", 0), header.get("rules", 0)
         for table in header["tables"]:
             mirror._make(table["name"], table["columns"])
         end = None
@@ -392,6 +553,23 @@ class Mirror:
 
     def counts(self) -> dict[str, int]:
         return counts(self.conn, self.tables)
+
+    def export(self) -> bytes:
+        """The copy as Boss OK sends it back to a PC (CopyStore.export): a fresh full copy's form."""
+        header = {"format": FORMAT, "generation": self.generation, "schema": self.schema, "change": self.change,
+                  "newest": newest(self.conn), "note": "", "rules": self.rules,
+                  "tables": [{"name": t, "columns": c} for t, c in self.tables.items()]}
+        out = io.BytesIO()
+        digest, count = hashlib.sha256(), 0
+        with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as packed:
+            packed.write(_line(header))
+            for table in sorted(self.tables):
+                for row in self.conn.execute(f'SELECT rowid, * FROM "{table}" ORDER BY rowid'):
+                    digest.update(row_bytes(table, row))
+                    packed.write(_line([table, *row]))
+                    count += 1
+            packed.write(_line({"end": True, "rows": count, "fingerprint": digest.hexdigest()}))
+        return out.getvalue()
 
 
 def _q(name: str) -> str:

@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pawnshop.phone.certs import Certs
+from pawnshop.phone.restore import PhoneRestore
 from pawnshop.phone.signin import WAIT_LONGEST, NotAPhone, Signin, SigninError, Waiting
 
 # The Boss OK app's requests, as PHONE_APP_PLAN.md describes them (2: Items to fetch, Look up;
@@ -43,8 +44,8 @@ def note_newer(phone: str, newer) -> str:
     return s.copy_newer_text(phone, newer)
 
 
-def _handler(signin: Signin,
-             new_password_problem: Callable[[str, str], str | None] | None) -> type[BaseHTTPRequestHandler]:
+def _handler(signin: Signin, new_password_problem: Callable[[str, str], str | None] | None,
+             restore: PhoneRestore | None = None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "PawnShop"
 
@@ -168,6 +169,20 @@ def _handler(signin: Signin,
                     self._json(200, signin.loan(token, int(path[len("/app/loans/"):])))
                 elif method == "GET" and path == "/app/history":
                     self._json(200, {"requests": signin.history(token)})
+                elif path.startswith("/app/restore/") and restore is not None:  # 0.3.0: a PC restored from a phone
+                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    arg = lambda name: query.get(name, [""])[0]  # noqa: E731
+                    if method == "POST" and path == "/app/restore/copy":  # the copy itself: gzip, as it is
+                        restore.receive(arg("code"), arg("phone"), arg("key"), arg("proof"), arg("ticket"), arg("kind"),
+                                        arg("made"), self.rfile, int(self.headers.get("Content-Length", "0") or 0))
+                        self._json(200, {"state": "checking"})
+                    elif method == "GET" and path == "/app/restore/state":
+                        self._json(200, restore.answer(arg("code"), arg("ticket")))
+                    elif method == "POST" and path == "/app/restore/cancel":
+                        restore.cancel(str(self._body().get("code", "")), by_phone=True)
+                        self._json(200, {"state": "cancelled"})
+                    else:
+                        self._json(404, {"error": "Not here"})
                 elif method == "POST" and path == "/app/add":
                     body = self._body()
                     phone, new_token = signin.add_app(body["code"], body.get("name", ""), body["key"], body["proof"])
@@ -207,8 +222,9 @@ class Server:
     """The phone link: one HTTPS port, in a background thread."""
 
     def __init__(self, signin: Signin, certs: Certs, port: int, host: str = "0.0.0.0",
-                 new_password_problem: Callable[[str, str], str | None] | None = None):
-        self.httpd = _Server((host, port), _handler(signin, new_password_problem))
+                 new_password_problem: Callable[[str, str], str | None] | None = None,
+                 restore: PhoneRestore | None = None):
+        self.httpd = _Server((host, port), _handler(signin, new_password_problem, restore))
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         with tempfile.TemporaryDirectory(prefix="pawnshop-phone-") as folder:  # read once, then gone
@@ -226,6 +242,7 @@ class Server:
 
 
 def phone_server(signin: Signin, certs: Certs, port: int | None = None, host: str = "0.0.0.0",
-                 new_password_problem: Callable[[str, str], str | None] | None = None) -> Server:
-    """The phone link (port 8443, a setting)."""
-    return Server(signin, certs, signin.settings.port if port is None else port, host, new_password_problem)
+                 new_password_problem: Callable[[str, str], str | None] | None = None,
+                 restore: PhoneRestore | None = None) -> Server:
+    """The phone link (port 8443, a setting); `restore`: a PC restored from a phone (0.3.0)."""
+    return Server(signin, certs, signin.settings.port if port is None else port, host, new_password_problem, restore)

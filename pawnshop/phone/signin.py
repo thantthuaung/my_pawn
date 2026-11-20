@@ -349,6 +349,21 @@ class Signin:
         self.log("phone added", phone=phone.name, way="app")
         return phone, token
 
+    def add_restored_phone(self, phone_name: str, key: str) -> tuple[Phone, str]:
+        """Boss OK 0.3.0: the phone this PC was just restored from (its key signed the copy it sent,
+        pawnshop.phone.restore). Already added (the same key): a new token for it."""
+        with self.lock:
+            app_key(key)
+            phone = next((p for p in self.phones if p.app_key == key), None)
+            if phone is None:
+                phone, token = self._new_phone(self._phone_name(phone_name), key)
+            else:
+                token = secrets.token_urlsafe(32)
+                phone.token_hash = hashlib.sha256(token.encode()).hexdigest()
+                self._save_phones()
+        self.log("phone added", phone=phone.name, way="restore")
+        return phone, token
+
     def phone_for(self, token: str | None) -> Phone:
         if token:
             digest = hashlib.sha256(token.encode()).hexdigest()

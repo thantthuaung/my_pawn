@@ -5,7 +5,9 @@ package com.thantthuaung.pawnshop.boss
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -35,6 +37,19 @@ class ProtocolTest {
         val atAddress = SetupLink.parse("https://192.168.1.50:9443/add/abcdefgh12#boss-ok&k=$pin&a=&p=9443")
         assertEquals(listOf("192.168.1.50"), atAddress?.addresses)
         assertEquals(9443, atAddress?.port)
+    }
+
+    @Test
+    fun aPcsRestoreCodeIsReadAndToldApartFromAddAPhone() {
+        // 0.3.0: Admin → Backup → Restore from the boss's phone shows the same form, with /restore/
+        val link = SetupLink.parse("https://192.168.68.119:8443/restore/V46Ohqd6e_3icrw8HGlCuQ#boss-ok&k=$pin&a=192.168.68.119&p=8443")
+        assertEquals(SetupLink("V46Ohqd6e_3icrw8HGlCuQ", pin, listOf("192.168.68.119"), 8443, restore = true), link)
+        assertTrue(link!!.restore)
+        assertFalse(SetupLink.parse("https://x/add/abcdefgh12#boss-ok&k=$pin&a=1.2.3.4&p=8443")!!.restore)
+        assertNull(SetupLink.parse("https://x/restore/#boss-ok&k=$pin&a=1.2.3.4&p=8443")) // no code
+        assertNull(SetupLink.parse("https://x/restore/abcdefgh12#boss-ok&k=short&a=1.2.3.4&p=8443")) // no pin
+        // what the key signs: the PC's code and the copy's fingerprint (the PC's restore_message)
+        assertArrayEquals("boss-ok:restore:abc:f00".toByteArray(), Protocol.restoreMessage("abc", "f00"))
     }
 
     @Test

@@ -21,6 +21,9 @@ object Protocol {
     /** What the app signs to approve: that one request and its own challenge. */
     fun approveMessage(id: String, challenge: ByteArray): ByteArray = "boss-ok:approve:$id:".toByteArray() + challenge
 
+    /** 0.3.0: what the key signs to send a copy of the records to a PC being restored (the PC's restore_message). */
+    fun restoreMessage(code: String, fingerprint: String): ByteArray = "boss-ok:restore:$code:$fingerprint".toByteArray()
+
     /** The laptop key's pin: base64url SHA-256 of its SubjectPublicKeyInfo (Java's PublicKey.encoded). */
     fun pin(spki: ByteArray): String = b64u(MessageDigest.getInstance("SHA-256").digest(spki))
 
@@ -36,8 +39,12 @@ object Protocol {
     }
 }
 
-/** Admin's Add a phone QR code: `https://<page>:<port>/add/<code>#boss-ok&k=<pin>&a=<ip>,<ip>&p=<port>`. */
-data class SetupLink(val code: String, val pin: String, val addresses: List<String>, val port: Int) {
+/**
+ * Admin's Add a phone QR code: `https://<page>:<port>/add/<code>#boss-ok&k=<pin>&a=<ip>,<ip>&p=<port>`; or
+ * (0.3.0, `restore`) Admin → Backup → Restore from the boss's phone's: the same with /restore/.
+ */
+data class SetupLink(val code: String, val pin: String, val addresses: List<String>, val port: Int,
+                     val restore: Boolean = false) {
     companion object {
         private val CODE = Regex("^[A-Za-z0-9_-]{8,64}$")
         private val PIN = Regex("^[A-Za-z0-9_-]{43}$")
@@ -51,13 +58,14 @@ data class SetupLink(val code: String, val pin: String, val addresses: List<Stri
             val fields = parts.drop(1).mapNotNull { part ->
                 part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] }
             }.toMap()
-            val code = page.substringAfterLast("/add/", "").takeIf { CODE.matches(it) } ?: return null
+            val restore = "/restore/" in page && "/add/" !in page
+            val code = page.substringAfterLast(if (restore) "/restore/" else "/add/", "").takeIf { CODE.matches(it) } ?: return null
             val pin = fields["k"]?.takeIf { PIN.matches(it) } ?: return null
             val port = fields["p"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
             val host = page.substringAfter("://").substringBefore('/').substringBeforeLast(':')
             val addresses = (fields["a"].orEmpty().split(',') + host).map { it.trim() }
                 .filter { ip -> IP.matches(ip) && ip.split('.').all { it.toInt() in 0..255 } }.distinct()
-            return SetupLink(code, pin, addresses, port)
+            return SetupLink(code, pin, addresses, port, restore)
         }
     }
 }

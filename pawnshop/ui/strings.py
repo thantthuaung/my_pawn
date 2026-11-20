@@ -1208,6 +1208,31 @@ YES_RESTORE = "Yes, restore"
 RESTORED = "Restored from {file}. The records from before are kept in {copy}"
 RESTORE_REASON = "Restored in Admin"
 RESTORE_FAILED = "Nothing was restored: {reason}"
+# A PC restored from the boss's phone (Boss OK 0.3.0, Admin → Backup)
+RESTORE_FROM_PHONE = "Restore from the boss's phone…"
+RESTORE_PHONE_TITLE = "A new or repaired PC"
+RESTORE_PHONE_HINT = ("The records from the copy on the boss's phone, as of the last time it was connected to this"
+                      " shop's laptop. A copy of the current records is made first.")
+RESTORE_PHONE_SCAN = "On the boss's phone: More → Restore a PC from this phone, then scan this code."
+RESTORE_PHONE_WAITING = "Waiting for the phone…"
+RESTORE_PHONE_EXPIRES = "The code works once, for 10 minutes. Nothing is replaced until you choose Yes, restore here."
+RESTORE_PHONE_CHECKING = "Checking the copy from {phone}…"
+RESTORE_PHONE_QUESTION = "Replace all records with {phone}'s copy?"
+RESTORE_PHONE_DETAIL = ("{loans} · last change {when} · from {phone} ({which}). Anything done on the old PC after"
+                        " that is not in it. The current records are copied to the backups folder first.")
+RESTORE_PHONE_FAILED = "The copy from {phone} didn't pass the checks, so nothing was changed: {problem}."
+RESTORE_PHONE_RAN_OUT = "The code ran out before a phone sent its copy. Nothing was changed."
+RESTORE_PHONE_CANCELLED = "Cancelled on the phone. Nothing was changed."
+RESTORE_PHONE_NO_LINK = "The phone link can't start, so the phone can't reach this PC: {error}"
+RESTORED_FROM_PHONE = ("Restored from {label}. The records from before are kept in {copy}. {phone} is added to this"
+                       " PC; add the other phones again in Admin → Boss's phones. Next: enter any payments taken on"
+                       " paper, then Back up now.")
+RESTORE_PHONE_REASON = "Restored from the boss's phone in Admin"
+# Before a backup file is restored: a phone with newer records (the newer-records rule)
+RESTORE_FROM_THE_PHONE = "Restore from the phone"
+RESTORE_FILE_ANYWAY = "Restore the file anyway"
+NEWER_ON_PHONE_DETAIL = ("The backup file's newest records are from {when}. What was done after that would not be on"
+                         " this PC.")
 BAD_BACKUP = {
     "not_database": "This file is not a pawn shop backup.",
     "damaged": "This backup file is damaged, so it can't be used.",
@@ -1237,6 +1262,7 @@ LOG_WHAT = {
     "partial_resets_forfeit": "Partial payment restarts 1-year date",
     "password": "Password",
     "restore": "Restored from backup",
+    "restore_phone": "Restored from the boss's phone",
     "go_live_date": "Go-live date",
     "shop_name": "Shop name",
     "year_letter": "Yearly letter",
@@ -1272,6 +1298,40 @@ def forfeit_question(n: int) -> str:
 
 def forfeit_done(n: int) -> str:
     return f"Marked {n} {'item' if n == 1 else 'items'} as forfeited. They are in the change log."
+
+
+def when_text(stamp: str, today: date) -> str:
+    """2:14 PM today · 2:14 PM yesterday · 19 Nov 2026 · 2:14 PM"""
+    moment = datetime.fromisoformat(stamp)
+    if moment.date() == today:
+        return f"{clock_time(moment)} today"
+    if (today - moment.date()).days == 1:
+        return f"{clock_time(moment)} yesterday"
+    return moment_text(moment)
+
+
+def copy_kind_text(kind: str, made: str) -> str:
+    """Which of a phone's copies (Boss OK sends which): its newest copy, 20 Nov 2026 · 2:14 PM"""
+    when = log_time(made) if made else "–"
+    if kind == "nightly":
+        return f"its nightly copy of {calc.format_date(datetime.fromisoformat(made).date())}" if made else "its nightly copy"
+    if kind == "before-refresh":
+        return f"its copy before the refresh on {when}"
+    return f"its newest copy, {when}"
+
+
+def restore_phone_label(phone: str, kind: str, made: str) -> str:
+    """The change log's name for it: Boss's Samsung's newest copy, 20 Nov 2026 · 2:14 PM"""
+    return f"{phone}'s {copy_kind_text(kind, made).removeprefix('its ')}"
+
+
+def newer_on_phones_text(phones: list[tuple[str, str]], today: date) -> str:
+    """Boss's Samsung has newer records (2:14 PM today). Restore from the phone instead?"""
+    named = [f"{phone} ({when_text(at, today)})" if len(phones) > 1 else phone for phone, at in phones]
+    who = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
+    if len(phones) == 1:
+        return f"{who} has newer records ({when_text(phones[0][1], today)}). Restore from the phone instead?"
+    return f"{who} have newer records. Restore from a phone instead?"
 
 
 def log_time(stamp: str) -> str:
@@ -1350,7 +1410,7 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
     name = LOG_WHAT.get(what, what)
     if what == "password":
         return HISTORY_PASSWORD_CHANGED
-    if what == "restore":
+    if what in ("restore", "restore_phone"):
         return f"{name}: {new}"
     if what == "late_entry":
         return f"{name}: {late_entry_text(old, new)}"
