@@ -359,18 +359,47 @@ def send_on_screen(shop, loan, mode="redeem"):
     return c
 
 
-def test_the_item_shows_big_as_soon_as_a_loan_is_chosen(shop):
+def test_the_item_number_never_shows_before_the_money_is_collected(shop):
+    """24 Nov 2026 (Thant): the item number shows on the Counter only once the money is collected
+    (it used to show as soon as a loan was chosen). Not in any action, not in the boss's OK asked
+    on the screen (his phone is told it: he fetches the item), then big once it is collected."""
+    from helpers import add_app
+
+    app = add_app(shop)
     [loan] = shop.repo.add_loans(
         [NewLoan(START, "W-1", "U Kyaw Min", "12 Bogyoke Road", 455_000, "Necklace", ItemType.SMALL_BOX)]
     )
+    [old] = shop.repo.add_loans(  # past its 1-year date: the boss's OK is asked first
+        [NewLoan(date(2025, 9, 1), "W-2", "Daw Mya", "Pyay Road", 300_000, "Ring", ItemType.NORMAL)]
+    )
+
+    def no_number(c, code):
+        shop.settle()
+        shown = [text for text in visible_texts(shop.window) if code in text]
+        assert not shown, shown
+
     c = shop.find(loan)
-    assert c.item_code.text() == "W-1 · Small box"
-    assert c.item_caption.text() == "Fetch the item"
-    assert fully_visible(shop.window, c.item_code)  # without scrolling, before any money
-    assert c.item_code.font().pixelSize() >= 30
-    assert shop.repo.transactions_for_loan(loan.id)[-1].type is TxType.PAWN
-    c.mode_control.buttons["renew"].click()
-    assert c.item_caption.text() == "Item"  # a renewal doesn't release the item
+    assert not c.item_band.isVisible()
+    for mode in ("redeem", "renew", "partial", "add_money"):
+        c.mode_control.buttons[mode].click()
+        no_number(c, "W-1")
+    c.mode_control.buttons["redeem"].click()
+    c.special_switch.click()  # the special rate: the boss's OK
+    no_number(c, "W-1")
+    assert "W-1" in shop.phones.signin.asking().action  # his phone has it: he can fetch the item
+    shop.phones.signin.cancel_all()
+    c = shop.find(old)
+    c.past_year.allow_button.click()
+    no_number(c, "W-2")
+    assert "W-2" in shop.phones.signin.asking().action
+    shop.phones.signin.cancel_all()
+    c = shop.find(loan)
+    shop.collect()  # the money is collected: now the item, big, to fetch
+    assert c.result_big.text() == "W-1 · Small box" and fully_visible(shop.window, c.result_big)
+    c.next_customer()
+    c = shop.find(loan)  # done: the closed loan shows its item
+    assert c.item_band.isVisible() and c.item_code.text() == "W-1 · Small box" and c.item_caption.text() == "Item"
+    assert app
 
 
 def test_send_to_count_sits_next_to_collect_and_clears_for_the_next_customer(shop):
@@ -455,7 +484,7 @@ def test_search_says_it_is_waiting_and_collect_is_gone(shop):
     assert c.waiting_notice.title.text() == chip
     assert not c.total_box.isVisible() and not c.collect_card.isVisible()
     assert not c.main_button.isVisible() and not c.send_button.isVisible()
-    assert c.item_code.isVisible()
+    assert not c.item_band.isVisible()  # the item number only once the money is collected (24 Nov 2026)
     assert not c.special_switch.isEnabled()
 
 
@@ -580,7 +609,7 @@ def test_with_jobs_waiting_the_next_customer_still_fits_on_a_1366x768_screen(sho
     c = shop.find(next_customers[0])
     strip = c.count_strip
     on_screen = [
-        c.date_input, c.amount_input, c.search_button, c.total_value, c.main_button, c.send_button, c.item_code,
+        c.date_input, c.amount_input, c.search_button, c.total_value, c.main_button, c.send_button,
         *c.result_cards[:cards],
         strip.cards[0].counted_button, strip.cards[0].cancel_button, strip.cards[1].counted_button,
     ]

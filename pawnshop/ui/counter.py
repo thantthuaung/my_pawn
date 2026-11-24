@@ -121,6 +121,12 @@ def bold(text: str) -> str:
     return f"<b style='color:{TEXT}'>{escape(text)}</b>"
 
 
+def _screen_label(loan) -> str:
+    """The loan as the Counter's screen names it before the money is in: its first line and the
+    customer, never its item number (that shows only once the money is collected)."""
+    return s.loan_label(calc.paper_line(loan.pawn_date, loan.original_amount), loan.customer_name)
+
+
 class PastYearBox(QWidget):
     """At the top of a loan past its 1-year date (spec 6.2): a red warning, and the boss's
     password in place, which allows this one payment. Allowed, it turns orange. Once the
@@ -192,7 +198,7 @@ class PastYearBox(QWidget):
         self.error.hide()
         loan = self.loan
         how = self.boss_ok.check(s.ACTION_PAST_YEAR.format(loan=s.loan_label(loan.item_code, loan.customer_name)),
-                                 loan.id)
+                                 loan.id, s.ACTION_PAST_YEAR.format(loan=_screen_label(loan)))
         if how == OK:
             self.allowed.emit()
         elif how == PASSWORD:
@@ -1221,10 +1227,6 @@ class CounterScreen(QWidget):
         self.past_year = PastYearBox(self.store)
         self.past_year.allowed.connect(self._past_year_allowed)
         page.addWidget(self.past_year)
-        # There too, in view: a payment just cancelled on the wrong loan, and what to do now (spec 3.15)
-        self.cancelled_note = Notice("success", size="large")
-        self.cancelled_note.hide()
-        page.addWidget(self.cancelled_note)
         page.addWidget(self.loan_scroll, 1)
         page.addWidget(self._build_total())  # pinned: always in view
         # In Total to collect's place, so it is in view too: a receipt reported lost,
@@ -1241,7 +1243,17 @@ class CounterScreen(QWidget):
 
         for widget in (self.start_page, self.loan_page, self.result_page):
             self.stack.addWidget(widget)
-        return self.stack
+        # Above it: a payment just cancelled on the wrong loan, and what to do now (spec 3.15), while
+        # the Counter is cleared for the next customer
+        right = QWidget()
+        column = QVBoxLayout(right)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(12)
+        self.cancelled_note = Notice("success", size="large")
+        self.cancelled_note.hide()
+        column.addWidget(self.cancelled_note)
+        column.addWidget(self.stack, 1)
+        return right
 
     def _build_start(self) -> QWidget:
         page = QWidget()
@@ -1414,9 +1426,9 @@ class CounterScreen(QWidget):
         self.special_yes_button.setText(s.SPECIAL_TURN_ON if on else s.SPECIAL_TURN_OFF)
         self.special_password.clear()
         self.special_error.hide()
-        action = (s.ACTION_SPECIAL_ON if on else s.ACTION_SPECIAL_OFF).format(
-            loan=s.loan_label(loan.item_code, loan.customer_name))
-        how = self.special_ok.check(action, loan.id)
+        template = s.ACTION_SPECIAL_ON if on else s.ACTION_SPECIAL_OFF
+        action = template.format(loan=s.loan_label(loan.item_code, loan.customer_name))
+        how = self.special_ok.check(action, loan.id, template.format(loan=_screen_label(loan)))
         if how == OK:  # approved on the boss's phone
             self._set_special()
             return
@@ -1453,6 +1465,9 @@ class CounterScreen(QWidget):
         loan = self.loan
         self._close_special_ask()
         self.item_code.setText(s.item_label(loan))
+        # 24 Nov 2026 (Thant): the item number shows only once the money is collected: a closed loan's,
+        # and the result's "Fetch the item" (it used to show as soon as a loan was chosen)
+        self.item_band.setVisible(loan.status is not Status.ACTIVE)
         self.special_switch.set_on(loan.special_rate)
         self.special_switch.setVisible(loan.status is Status.ACTIVE)
         self.special_switch.setEnabled(loan.count_number is None)  # the figures being counted can't change
@@ -1814,7 +1829,6 @@ class CounterScreen(QWidget):
             if open_jobs:
                 self.collect_message.set(s.RECEIPT_WITH_BOSS_WARNING, "warning")
             self._show_total(quote.total, quote.interest, s.NEXT_REDEEM, s.BUTTON_REDEEM, s.CONFIRM_REDEEM)
-            self.item_caption.setText(s.FETCH_ITEM)
             self._action = (REDEEM, None)
             return
 
@@ -2146,12 +2160,12 @@ class CounterScreen(QWidget):
         self._fill_loan()
 
     def _payment_cancelled(self, done) -> None:
-        """Spec 3.15: the loan as it was, and what staff do now."""
-        self._reload_loan()
+        """Spec 3.15: what staff do now; the rest cleared as for the next customer, so the loan
+        (Active again) isn't left open, ready to be collected by mistake."""
+        self.next_customer()
         title, body = cancelled_text(done)
         self.cancelled_note.set(title, "success", body)
         self.cancelled_note.show()
-        self.loan_scroll.verticalScrollBar().setValue(0)
 
     def _show_result(self, kind: str, loan: Loan, result: ActionResult) -> None:
         self.allowed_past_loan = None  # the payment the boss allowed is taken

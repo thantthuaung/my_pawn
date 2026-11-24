@@ -262,7 +262,7 @@ def test_the_counter_cancels_todays_redeem_with_the_password_when_no_phone_is_ad
     text = c.cancelled_note.body.text()
     assert f"Give back {total} Ks, or use it for the customer's other loan. Give receipt W-1 · Normal back" in text
     assert "Item W-1 · Normal goes back in its box." in text
-    assert c.total_box.isVisible() and not box.isVisible()  # Active again: the Counter can take a payment
+    cleared_for_the_next_customer(shop, c)
 
 
 def test_the_counter_asks_the_boss_on_his_phone_once_one_is_added(shop):
@@ -285,6 +285,33 @@ def test_the_counter_asks_the_boss_on_his_phone_once_one_is_added(shop):
     shop.settle()
     assert shop.repo.get_transaction(renewed.transaction.id).cancelled
     assert "The boss crosses out the new line on receipt W-1 · Normal" in c.cancelled_note.body.text()
+    cleared_for_the_next_customer(shop, c)
+
+
+def cleared_for_the_next_customer(shop, c):
+    """After a cancel: only the green box with what to do now; the rest cleared as Next customer
+    does, so the loan (Active again) isn't left open, ready to be collected again by mistake."""
+    assert c.loan is None and c.stack.currentWidget() is c.start_page
+    assert c.result_cards == [] and c.date_input.value() is None
+    assert c.cancelled_note.isVisible()
+    c.next_customer()
+    assert not c.cancelled_note.isVisible()
+
+
+def test_a_cancelled_partial_payment_clears_the_counter_too(shop):
+    b = shop.add_loan(PAWNED, 800_000, code="W-1")
+    partial(shop, b)
+    c = shop.find(b)
+    box = c.cancel_box
+    assert box.today_line.text().startswith("Partial payment today at 10:00 AM")
+    box.open_button.click()
+    box.reason.setText("Wrong receipt")
+    box.password.setText(PASSWORD)
+    box.yes_button.click()
+    shop.settle()
+    assert shop.repo.get_loan(b.id).current_amount == 800_000
+    assert c.cancelled_note.title.text() == "The partial payment on W-1 · Normal is cancelled."
+    cleared_for_the_next_customer(shop, c)
 
 
 def test_the_counter_says_why_a_payment_cant_be_cancelled(shop):

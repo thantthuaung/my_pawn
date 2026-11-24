@@ -274,7 +274,7 @@ Added 17 Nov 2026. Some customers pawn a valuable item for a small amount, then 
 Added 24 Nov 2026. A customer with two receipts hands over the wrong one: staff redeem B (take the money, the item comes out), then notice she wanted A. Item B goes back in its box, B's redeem is cancelled, and A is redeemed normally.
 
 - **What can be cancelled:** a **redeem, renewal or partial payment of today**, the loan's newest payment, while nothing else changed on the loan since. Not a redeem without the receipt (a lost-receipt case: Admin), not one taken before this version (Admin), not the next day. Add money keeps its own Cancel (3.14).
-- **On the Counter**, the loan shows today's payment ("Redeemed today at 10:15 AM · 1,545,000 Ks") with **Cancel this redeem…** (renewal, partial payment). Staff say why, and **the boss says OK on his phone** (the password while no phone is added): a cancel could hide money taken or an item missing.
+- **On the Counter**, the loan shows today's payment ("Redeemed today at 10:15 AM · 1,545,000 Ks") with **Cancel this redeem…** (renewal, partial payment). Staff say why, and **the boss says OK on his phone** (the password while no phone is added): a cancel could hide money taken or an item missing. Once cancelled, the Counter clears as for the next customer, keeping only a green box with what to do now, so the loan (active again) isn't left open, ready to be collected by mistake.
 - **The loan is exactly as it was before** (Active, the same date, amount and rate, and 1-year date; each payment keeps what it changed, `undo`). A redeem's receipt jobs that it closed are open again. A renewal's or partial payment's receipt job closes if the boss hadn't written its line (the receipt goes back unchanged); if he had, he crosses the line out (the Counter's receipt shows it crossed out). The Counter then says what to do: "Give back 1,545,000 Ks, or use it for the customer's other loan. Give receipt W-21 back to the customer.", and for a redeem, "Item W-21 goes back in its box: the boss presses Put back on his phone."
 - **The money:** today's Total collected goes down by the payment. **Never hidden:** Reports, History (Diary and Table) and the Excel files keep the payment, crossed out, with "Cancelled at 10:32 AM · reason", and it is in no total or count. One change-log row: "Payment cancelled (wrong loan): Redeem of 1,545,000 Ks cancelled: given back to the customer; the item goes back in its box".
 - **Boss OK:** a redeem's item line turns red, "Cancelled · put it back", with **Put back** (as a cancelled count, 0.2.3); until he presses it, the closing summary counts it as not done. The closing summary and the Today page follow Reports; the phones' copies follow, and their own totals leave it out (the rules' version 2).
@@ -548,7 +548,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 
 **Right column**, once a loan is picked
 - **Loan summary:**
-  - the item code and type, big (`W-1234 · Small box`), as soon as the loan is chosen and before any money is collected, so the item can be fetched while the money is counted. For a Redeem it is captioned "Fetch the item", otherwise "Item".
+  - the item code and type, big (`W-1234 · Small box`), **only once the money is collected** (Thant, 24 Nov 2026; from 7 Nov it showed as soon as a loan was chosen): never on the loan's page before that, in any action, nor in the boss's OK asked on the screen (his phone is told it, so he can fetch the item). After a Redeem the result shows "Fetch the item" big; a closed loan shows it as "Item". (The Money to count strip's card still shows it while the money is counted: 3.12.)
   - name, address, description
   - status chip and forfeit date
   - four tiles: Original (date · amount), Current amount, Rate (with its band, or "Special rate"), Counting from.
@@ -961,7 +961,7 @@ The boss confirmed these on 22 Oct 2026 (5 changed, 6 is new). Build them exactl
 10. New (25 Oct 2026): the start-up intro, the Axora brand animation, replaces the start-up screen; About shows the crystal A (6.9).
 11. Changed (3 Nov 2026): the intro no longer fades the Counter up at the end. It ends when the logo has blurred away (7.74 s) and the Counter is simply there (6.9).
 12. Changed (7 Nov 2026): Night entry gives the item numbers (a yearly letter and a running number) and each item has a type (3.11, 6.4). This replaces the box codes typed in by hand, and the reuse of codes of done or forfeited loans.
-13. New (7 Nov 2026): counting the money while serving the next customer: Send to count and the Money to count strip (3.12, 6.2); the item code and type show big as soon as a loan is chosen.
+13. New (7 Nov 2026): counting the money while serving the next customer: Send to count and the Money to count strip (3.12, 6.2); the item code and type show big as soon as a loan is chosen (changed 24 Nov 2026: only once the money is collected).
 14. New (7 Nov 2026): the boss's Special rate for special customers: the lower rate whatever the amount (3.13).
 15. New (7 Nov 2026): the Customer screen, showing customers the waiting names and amounts, and Admin → Screens for a shop with three screens (6.10, 6.6).
 16. Changed (7 Nov 2026): item codes sort by pawn year and then number, not as text (6.8).

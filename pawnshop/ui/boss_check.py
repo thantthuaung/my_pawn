@@ -43,7 +43,7 @@ class BossCheck(QFrame):
         self.store = store
         self.setObjectName("bossCheck")
         self.request: Request | None = None
-        self.action, self.loan_id = "", None
+        self.action, self.loan_id, self.shown = "", None, None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
@@ -124,7 +124,7 @@ class BossCheck(QFrame):
         self.timer.setInterval(POLL_MS)
         self.timer.timeout.connect(self.poll)
         self.stop_button.clicked.connect(self.cancel)
-        self.again_button.clicked.connect(lambda: self.ask(self.action, self.loan_id))
+        self.again_button.clicked.connect(lambda: self.ask(self.action, self.loan_id, self.shown))
         self.instead_button.clicked.connect(self.show_password)
         self.ok_button.clicked.connect(self.with_password)
         self.password_input.returnPressed.connect(self.with_password)
@@ -150,13 +150,14 @@ class BossCheck(QFrame):
     def phones(self):
         return self.store.phones
 
-    def ask(self, action: str, loan_id: int | None = None) -> None:
-        """Asks the boss's phone for `action` (what the phone shows), and shows the panel."""
-        self.action, self.loan_id = action, loan_id
+    def ask(self, action: str, loan_id: int | None = None, shown: str | None = None) -> None:
+        """Asks the boss's phone for `action` (what the phone shows), and shows the panel. `shown`:
+        what the PC's screen says instead (the Counter: no item number before the money is in)."""
+        self.action, self.loan_id, self.shown = action, loan_id, shown
         service = self.phones
         service.start()
         self.request = service.signin.ask(action, loan_id)
-        self.what.setText(action)
+        self.what.setText(shown or action)
         self._say_error("")  # first: on a receipt card it is the same line as the state
         if service.error:
             self._say_state(s.BOSS_CHECK_PAGE_DOWN_SHORT if self.compact else
@@ -305,14 +306,15 @@ class BossOk:
         for widget in self.password_widgets:
             widget.setVisible(not self.phones())
 
-    def check(self, action: str, loan_id: int | None = None) -> str:
+    def check(self, action: str, loan_id: int | None = None, shown: str | None = None) -> str:
+        """`shown`: what the PC's screen says, if not `action` (the phone's)."""
         if self._ok:
             self._ok = False
             return OK
         self.prepare()
         if not self.phones():
             return PASSWORD
-        self.panel.ask(action, loan_id)
+        self.panel.ask(action, loan_id, shown)
         return ASK
 
     def _approved(self) -> None:
