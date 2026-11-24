@@ -38,6 +38,15 @@ ADD_CODE_SECONDS = 5 * 60
 WRONG_TRIES = 5  # wrong passwords in a row, then a wait
 WAIT_SECONDS = 60
 DEFAULT_PORT = 8443
+# The two kinds of phone (Thant, 24 Nov 2026). An approval phone (the boss's, his daughter's: phones that
+# go out) approves, sees Items to fetch, Today and the closing summary, and keeps NO copy of the records.
+# The shop's backup phone (it never leaves the shop) keeps the live copy, looks up loans (from the copy
+# when the laptop is off) and can restore a PC; it approves nothing, presses no Done or Put back, and
+# sees no money of the day. Admin decides the kind; the laptop holds every phone to it.
+APPROVAL, BACKUP = "approval", "backup"
+KINDS = (APPROVAL, BACKUP)
+NOT_ON_BACKUP = "The shop's backup phone only looks up loans and keeps the copy of the records."
+NO_COPY = "An approval phone keeps no copy of the records."
 HISTORY = 20  # the recent boss's OKs the app shows
 WAIT_LONGEST = 25  # seconds the app's buzz waits on the laptop for a request (then it asks again)
 ITEM_CHECK_SECONDS = 0.5  # while it waits, how often it looks for a new item to fetch (spec 6.12)
@@ -49,6 +58,10 @@ class SigninError(Exception):
 
 class NotAPhone(SigninError):
     """No token of an added phone (or it was removed)."""
+
+
+class WrongKind(SigninError):
+    """Not for this kind of phone (Admin decides it)."""
 
 
 class WrongPassword(SigninError):
@@ -124,6 +137,7 @@ class Phone:
     token_hash: str
     app_key: str  # the app's public key (SubjectPublicKeyInfo DER, base64url)
     last_used: str | None = None
+    kind: str = APPROVAL  # an approval phone, or the shop's backup phone (24 Nov 2026)
 
     @classmethod
     def load(cls, data: dict) -> Phone:
@@ -148,6 +162,7 @@ class Request:
 class _Adding:
     code: str
     started: float
+    kind: str = APPROVAL  # what the phone added with this code will be
 
 
 @dataclass
@@ -239,6 +254,9 @@ class Signin:
         self.phones: list[Phone] = [Phone.load(p) for p in storage.load_phones() if p.get("app_key")]
         self.computer = computer or computer_name()
         self.closing = False  # the app is closing: the buzz's waits answer at once
+        self.started = now()  # 24 Nov 2026: when each phone was last heard from (in memory), for the backup phone
+        self.seen: dict[str, datetime] = {}
+        self.notes: Callable[[], list[dict]] | None = None  # the closing summary's notes (PhoneService sets it)
         self._answering: set[threading.Event] = set()  # the buzz's waits being answered now
         # Closing summaries sent, until the phone says it has them: (phone id, summary id) → (phone, when
         # sent, sent as the app closes)
@@ -294,18 +312,21 @@ class Signin:
 
     # ------------------------------------------------------------ phones
 
-    def start_adding(self, password: str) -> str:
+    def start_adding(self, password: str, kind: str = APPROVAL) -> str:
         """The password once, then a one-time code for the QR (5 minutes)."""
         with self.lock:
             self._password_ok(password, "PC", "add a phone")
-            return self.new_add_code()
+            return self.new_add_code(kind)
 
-    def new_add_code(self) -> str:
+    def new_add_code(self, kind: str = APPROVAL) -> str:
         """A one-time code for the QR (5 minutes), once the boss has said yes: the
-        password (start_adding), or his phone's approval of an "Add a phone" request."""
+        password (start_adding), or his phone's approval of an "Add a phone" request. `kind`:
+        the phone added with it is an approval phone or the shop's backup phone."""
+        if kind not in KINDS:
+            raise SigninError(f"No such kind of phone: {kind}")
         with self.lock:
             code = secrets.token_urlsafe(16)
-            self.adding = {code: _Adding(code, self.clock())}  # only the newest QR works
+            self.adding = {code: _Adding(code, self.clock(), kind)}  # only the newest QR works
         self.log("add a phone: QR shown")
         return code
 
@@ -324,11 +345,11 @@ class Signin:
     def _phone_name(name: str) -> str:
         return name.strip()[:40] or "Boss's phone"
 
-    def _new_phone(self, name: str, key: str) -> tuple[Phone, str]:
+    def _new_phone(self, name: str, key: str, kind: str = APPROVAL) -> tuple[Phone, str]:
         token = secrets.token_urlsafe(32)
         phone = Phone(
             id=secrets.token_hex(4), name=name, added=self.now().isoformat(sep=" ", timespec="seconds"),
-            token_hash=hashlib.sha256(token.encode()).hexdigest(), app_key=key,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(), app_key=key, kind=kind,
         )
         self.phones.append(phone)
         self._save_phones()
@@ -344,9 +365,9 @@ class Signin:
             if not signed_by(key, proof, app_add_message(code)):
                 self.log("add a phone: refused", reason="the app's key did not sign the code")
                 raise SigninError("The app's key did not sign the code: scan the QR code again")
-            del self.adding[code]  # the code is used
-            phone, token = self._new_phone(self._phone_name(phone_name), key)
-        self.log("phone added", phone=phone.name, way="app")
+            adding = self.adding.pop(code)  # the code is used
+            phone, token = self._new_phone(self._phone_name(phone_name), key, adding.kind)
+        self.log("phone added", phone=phone.name, way="app", kind=phone.kind)
         return phone, token
 
     def add_restored_phone(self, phone_name: str, key: str) -> tuple[Phone, str]:
@@ -355,22 +376,55 @@ class Signin:
         with self.lock:
             app_key(key)
             phone = next((p for p in self.phones if p.app_key == key), None)
-            if phone is None:
-                phone, token = self._new_phone(self._phone_name(phone_name), key)
+            if phone is None:  # only the shop's backup phone keeps a copy to restore from
+                phone, token = self._new_phone(self._phone_name(phone_name), key, BACKUP)
             else:
                 token = secrets.token_urlsafe(32)
                 phone.token_hash = hashlib.sha256(token.encode()).hexdigest()
+                phone.kind = BACKUP
                 self._save_phones()
-        self.log("phone added", phone=phone.name, way="restore")
+        self.log("phone added", phone=phone.name, way="restore", kind=phone.kind)
         return phone, token
+
+    def set_kind(self, phone_id: str, kind: str) -> bool:
+        """Admin, with the boss's OK: an approval phone or the shop's backup phone. One that
+        becomes an approval phone deletes its copy when it next connects (the laptop sends it no
+        more of it from now on). False if it didn't change."""
+        if kind not in KINDS:
+            raise SigninError(f"No such kind of phone: {kind}")
+        with self.lock:
+            phone = next(p for p in self.phones if p.id == phone_id)
+            if phone.kind == kind:
+                return False
+            old, phone.kind = phone.kind, kind
+            self._save_phones()
+        if kind == APPROVAL:
+            forget = getattr(self.storage, "copy_phone_forget", None)
+            if forget is not None:
+                forget(phone.id)
+        self.log("phone kind", phone=phone.name, old=old, new=kind)
+        return True
+
+    def _approval(self, token: str | None) -> Phone:
+        phone = self.phone_for(token)
+        if phone.kind != APPROVAL:
+            raise WrongKind(NOT_ON_BACKUP)
+        return phone
+
+    def _backup(self, token: str | None) -> Phone:
+        phone = self.phone_for(token)
+        if phone.kind != BACKUP:
+            raise WrongKind(NO_COPY)
+        return phone
 
     def phone_for(self, token: str | None) -> Phone:
         if token:
             digest = hashlib.sha256(token.encode()).hexdigest()
             for phone in self.phones:
                 if secrets.compare_digest(phone.token_hash, digest):
+                    self.seen[phone.id] = self.now()  # heard from just now (the backup phone's warning)
                     return phone
-        raise NotAPhone("This phone is not added. On the PC: Add a phone, then scan its QR code.")
+        raise NotAPhone("This phone is not added. On the PC: Admin → Boss's phones → Add …, then scan its QR code.")
 
     def remove_phone(self, phone_id: str) -> Phone:
         """At once: its token opens nothing any more."""
@@ -454,8 +508,9 @@ class Signin:
         return None
 
     def waiting(self, token: str | None) -> list[dict]:
-        """What an added phone sees: the requests still waiting."""
-        self.phone_for(token)
+        """What an added phone sees: the requests still waiting (the shop's backup phone: none)."""
+        if self.phone_for(token).kind != APPROVAL:
+            return []
         with self.lock:
             shown = []
             for request_id in list(self.requests):
@@ -473,8 +528,12 @@ class Signin:
         seen yet, or a new item to fetch (after `items_after`, if given), or (0.2.4) a
         closing summary of today's newer than `summary_after` (if given), or (0.3.0) a change
         to the records after `copy_after` (if given), or after `timeout` seconds (at most
-        WAIT_LONGEST), or at once when the app is closing; with the newest item's id."""
-        self.phone_for(token)
+        WAIT_LONGEST), or at once when the app is closing; with the newest item's id. The shop's
+        backup phone waits only for the copy; an approval phone, never for the copy."""
+        if self.phone_for(token).kind == APPROVAL:
+            copy_after = None
+        else:
+            items_after = summary_after = None
         deadline = time.monotonic() + max(0.0, min(timeout, WAIT_LONGEST))
         with self.changed:
             while True:
@@ -523,10 +582,14 @@ class Signin:
     # ------------------------------------------------------------ the closing summary (0.2.4)
 
     def summary_for(self, token: str | None, after: int) -> dict | None:
-        """Today's newest closing summary, if it is newer than the one the phone has."""
-        self.phone_for(token)
+        """Today's newest closing summary, if it is newer than the one the phone has (approval
+        phones only: it says the day's money). With the notes (the last USB backup, the backup phone)."""
+        if self.phone_for(token).kind != APPROVAL:
+            return None
         found = self.storage.latest_summary()
-        return found if found is not None and found["id"] > after else None
+        if found is None or found["id"] <= after:
+            return None
+        return {**found, "notes": self.notes()} if self.notes is not None else found
 
     def summary_sent(self, token: str | None, summary_id: int) -> None:
         """Its answer went out to this phone: logged once the phone says it has it (its next
@@ -565,21 +628,24 @@ class Signin:
             self.storage.summary_got(summary_id, phone_id, name, at)
 
     def today(self, token: str | None) -> dict:
-        """Boss OK's Today page, live and read-only."""
-        self.phone_for(token)
-        return self.storage.today_page()
+        """Boss OK's Today page, live and read-only (approval phones only)."""
+        self._approval(token)
+        page = self.storage.today_page()
+        return {**page, "notes": self.notes()} if self.notes is not None else page
 
     # ------------------------------------------------------------ the phones' live copy (0.3.0)
 
     def copy_at(self, token: str | None, change: int) -> None:
-        """The phone says how far its copy is (each wait, each batch): Admin shows it."""
+        """The phone says how far its copy is (each wait, each batch): Admin shows it (the backup phone's)."""
         phone = self.phone_for(token)
-        self.storage.copy_phone_at(phone.id, phone.name, change)
+        if phone.kind == BACKUP:
+            self.storage.copy_phone_at(phone.id, phone.name, change)
 
-    def copy_latest(self, token: str | None) -> dict:
+    def copy_latest(self, token: str | None) -> dict | None:
         """The generation and newest change number, and this PC app's build (a new build: the
-        phone checks its copy in full)."""
-        self.phone_for(token)
+        phone checks its copy in full). None for an approval phone: it keeps no copy."""
+        if self.phone_for(token).kind != BACKUP:
+            return None
         current, latest = self.storage.copy_latest()
         from pawnshop.live_copy import RULES, pc_build
 
@@ -588,7 +654,7 @@ class Signin:
 
     def copy_changes(self, token: str | None, after: int, generation: str, limit: int | None = None) -> dict:
         """The changes after the phone's number (read-only for the phone; never a secret)."""
-        phone = self.phone_for(token)
+        phone = self._backup(token)
         answer = self.storage.copy_changes(after, generation, *(() if limit is None else (limit,)))
         if not answer["full"]:
             self.storage.copy_phone_at(phone.id, phone.name, after)
@@ -600,7 +666,7 @@ class Signin:
         refresh"). If it is newer than these records (this PC restored from an older backup),
         History says so and the copy's header carries the note for the phone (`note_newer`
         words it)."""
-        phone = self.phone_for(token)
+        phone = self._backup(token)
         note = ""
         if had_generation:
             newer = self.storage.copy_compare(had_generation, had, had_newest)
@@ -616,14 +682,14 @@ class Signin:
 
     def copy_full_sent(self, token: str | None, change: int, reason: str) -> None:
         """A fresh full copy went out to this phone: in History, with why."""
-        phone = self.phone_for(token)
+        phone = self._backup(token)
         self.storage.copy_phone_full(phone.id, phone.name, change, reason)
 
     def copy_fingerprint(self, token: str | None, change: int | None = None, mine: str = "") -> dict:
         """The records' fingerprint now. With the phone's own (`mine`, at `change`): whether they
         agree (None if the phone is at another change number: it catches up and asks again).
         A difference is in History; the phone then takes a fresh full copy."""
-        phone = self.phone_for(token)
+        phone = self._backup(token)
         current, latest, mark, rows = self.storage.copy_fingerprint()
         agree = None
         if mine and change == latest:
@@ -634,15 +700,16 @@ class Signin:
     # ------------------------------------------------------------ Items to fetch, Look up (spec 6.12)
 
     def items(self, token: str | None) -> dict:
-        self.phone_for(token)
+        self._approval(token)
         return self.storage.fetch_list()
 
     def items_after(self, token: str | None, item_id: int) -> list[dict]:
-        self.phone_for(token)
+        if self.phone_for(token).kind != APPROVAL:
+            return []
         return self.storage.fetch_after(item_id)
 
     def item(self, token: str | None, item_id: int) -> dict:
-        self.phone_for(token)
+        self._approval(token)
         found = self.storage.fetch_detail(item_id)
         if found is None:
             raise SigninError("This item is not in the list")
@@ -651,7 +718,7 @@ class Signin:
     def item_done(self, token: str | None, item_id: int, done: bool) -> dict:
         """Done (or undone, after a mistake) on this phone: every phone sees it, and the
         change log has it."""
-        phone = self.phone_for(token)
+        phone = self._approval(token)
         found = self.storage.set_fetch_done(item_id, bool(done), phone.name)
         if found is None:
             raise SigninError("This item is not in the list")
@@ -674,13 +741,13 @@ class Signin:
 
     def history(self, token: str | None, limit: int = HISTORY) -> list[dict]:
         """What an added phone sees of the boss's recent OKs, newest first."""
-        self.phone_for(token)
+        self._approval(token)
         return self.storage.recent(limit)
 
     def approve_in_app(self, token: str | None, request_id: str, signature: str) -> Request:
         """The Boss OK app: its own key's signature over this one request's challenge (the
         phone asked for the fingerprint or its PIN first: the key works only after that)."""
-        phone = self.phone_for(token)
+        phone = self._approval(token)
         with self.lock:
             request = self._waiting(request_id)
             if not signed_by(phone.app_key, signature, app_approve_message(request.id, request.challenge)):
@@ -693,7 +760,7 @@ class Signin:
             return request
 
     def approve_with_password(self, token: str | None, request_id: str, password: str) -> Request:
-        phone = self.phone_for(token)
+        phone = self._approval(token)
         with self.lock:
             request = self._waiting(request_id)
             self._password_ok(password, f"phone {phone.name}", request.action, request.loan_id)
@@ -711,7 +778,7 @@ class Signin:
             return request
 
     def refuse(self, token: str | None, request_id: str) -> Request:
-        phone = self.phone_for(token)
+        phone = self._approval(token)
         with self.lock:
             request = self._waiting(request_id)
             self._finish(request, "refused", "", phone.name)
@@ -723,7 +790,7 @@ class Signin:
                         new_password_problem: Callable[[str, str], str | None]) -> None:
         """From an added phone, so nobody at the PC sees it typed. `new_password_problem`:
         the app's own rules for a new password."""
-        phone = self.phone_for(token)
+        phone = self._approval(token)
         with self.lock:
             self._password_ok(current, f"phone {phone.name}", "change the password")
             problem = new_password_problem(new, repeat)

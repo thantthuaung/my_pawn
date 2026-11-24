@@ -96,7 +96,7 @@ def _handler(signin: Signin, new_password_problem: Callable[[str, str], str | No
                     self._json(200, {"app": "pawnshop", "api": APP_API, "computer": signin.computer})
                 elif method == "GET" and path == "/app/requests":
                     phone = signin.phone_for(token)
-                    self._json(200, {"phone": phone.name, "requests": signin.waiting(token)})
+                    self._json(200, {"phone": phone.name, "kind": phone.kind, "requests": signin.waiting(token)})
                 elif method == "GET" and path == "/app/wait":  # the buzz: answered when a request or an item comes
                     phone = signin.phone_for(token)
                     query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -114,12 +114,14 @@ def _handler(signin: Signin, new_password_problem: Callable[[str, str], str | No
                     with signin.answering():
                         requests, latest = signin.wait_for_request(token, seen, timeout, after, had, copy)
                         new = signin.items_after(token, after) if after is not None and latest > after else []
-                        answer = {"phone": phone.name, "requests": requests, "items": {"latest": latest, "new": new}}
+                        answer = {"phone": phone.name, "kind": phone.kind, "requests": requests,
+                                  "items": {"latest": latest, "new": new}}
                         summary = signin.summary_for(token, had) if had is not None else None
                         if had is not None:
                             answer["summary"] = summary
-                        if copy is not None:
-                            answer["copy"] = signin.copy_latest(token)
+                        latest_copy = signin.copy_latest(token) if copy is not None else None
+                        if latest_copy is not None:  # the shop's backup phone only (an approval phone keeps none)
+                            answer["copy"] = latest_copy
                         self._json(200, answer)
                         if summary is not None:  # it went out: logged when the phone says it has it
                             signin.summary_sent(token, summary["id"])
@@ -186,7 +188,8 @@ def _handler(signin: Signin, new_password_problem: Callable[[str, str], str | No
                 elif method == "POST" and path == "/app/add":
                     body = self._body()
                     phone, new_token = signin.add_app(body["code"], body.get("name", ""), body["key"], body["proof"])
-                    self._json(200, {"phone": phone.name, "token": new_token, "computer": signin.computer})
+                    self._json(200, {"phone": phone.name, "token": new_token, "computer": signin.computer,
+                                     "kind": phone.kind})
                 elif method == "POST" and path in ("/app/approve", "/app/password", "/app/refuse"):
                     body = self._body()
                     signin.phone_for(token)

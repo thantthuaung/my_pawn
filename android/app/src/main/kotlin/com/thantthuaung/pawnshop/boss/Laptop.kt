@@ -64,6 +64,11 @@ class Saved(context: Context) : CopyMarks {
     var pcRules: Int get() = prefs.getInt("copy_pc_rules", 0); set(v) = prefs.edit().putInt("copy_pc_rules", v).apply()
     var pcClock: String get() = text("copy_pc_clock"); set(v) = prefs.edit().putString("copy_pc_clock", v).apply()
 
+    /** 24 Nov 2026: an approval phone or the shop's backup phone (Kinds), as the laptop last said. */
+    var kind: String get() = prefs.getString("kind", Kinds.APPROVAL) ?: Kinds.APPROVAL; set(v) = prefs.edit().putString("kind", v).apply()
+    var kindHeard: Boolean get() = prefs.getBoolean("kind_heard", false); set(v) = prefs.edit().putBoolean("kind_heard", v).apply()
+    val isBackup: Boolean get() = kind == Kinds.BACKUP
+
     val isSetUp: Boolean get() = !token.isNullOrEmpty() && pin.isNotEmpty()
 
     /** This phone is no longer added (removed on the PC, or set up again). */

@@ -80,7 +80,11 @@ object Buzz {
     fun listening(context: Context): Notification = Notification.Builder(context, LISTENING)
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(context.getString(R.string.buzz_listening))
-        .setContentText(context.getString(if (Saved(context).buzz) R.string.buzz_listening_detail else R.string.buzz_listening_copy))
+        .setContentText(context.getString(when {
+            Saved(context).isBackup -> R.string.buzz_listening_backup // the shop's backup phone: the copy, no buzz
+            Saved(context).buzz -> R.string.buzz_listening_detail
+            else -> R.string.buzz_listening_copy
+        }))
         .setOngoing(true)
         .setContentIntent(open(context))
         .build()
@@ -179,7 +183,8 @@ object Buzz {
             .setContentIntent(open(context, PAGE_TODAY))
         val shown = summaryShown
         if (full && shown != null) {
-            val text = if (shown.warning.isEmpty()) shown.line else "${shown.line}\n${shown.warning}"
+            // 24 Nov 2026: and its notes (the last USB backup, the shop's backup phone)
+            val text = (listOf(shown.line, shown.warning) + shown.notes.map { it.text }).filter { it.isNotEmpty() }.joinToString("\n")
             builder.setContentTitle(context.getString(R.string.summary_notify_title))
                 .setContentText(shown.line)
                 .setStyle(Notification.BigTextStyle().bigText(text))
@@ -203,6 +208,12 @@ object Buzz {
 
     fun start(context: Context) {
         context.startForegroundService(Intent(context, BuzzService::class.java))
+    }
+
+    /** 24 Nov 2026: the background connection runs for the shop's backup phone always, for an approval phone
+     * only while the buzz is on (it keeps no copy); else it stops. */
+    fun startIfNeeded(context: Context) {
+        if (Kinds.listens(Saved(context))) start(context) else stop(context)
     }
 
     /** 0.3.0: a page reached the laptop again: the background connection asks at once, not after its pause. */
@@ -291,9 +302,10 @@ class BuzzService : Service() {
     private fun listen() {
         val saved = Saved(this)
         val laptop = Laptop(this, saved)
-        // 0.3.0: the copy of the records (none if the encrypted store can't open on this phone)
-        val store = runCatching { Copies.get(this) }.getOrNull()
-        val sync = store?.let { CopySync(it, LaptopCopyLink(laptop), saved, appVersion()) }
+        // 0.3.0: the copy of the records, on the shop's backup phone only (24 Nov 2026: an approval phone
+        // keeps none); none if the encrypted store can't open on this phone (no secure key store)
+        var store: CopyStore? = null
+        var sync: CopySync? = null
         var seen = ""
         var items: Int? = null // the newest item it knows of: none yet (or an older PC app, with no items)
         var first = true // the first time it asks at once, to learn the newest item: no buzz for old ones
@@ -304,13 +316,21 @@ class BuzzService : Service() {
         var copyPauseUntil = 0L // after a copy that failed: not again before this (no fast loop)
         while (running) {
             if (!saved.isSetUp) return stopSelf()
+            if (!Kinds.listens(saved)) return stopSelf() // an approval phone listens only while the buzz is on
+            if (saved.isBackup && sync == null) {
+                store = runCatching { Copies.get(this) }.getOrNull()
+                sync = store?.let { CopySync(it, LaptopCopyLink(laptop), saved, appVersion()) }
+            } else if (!saved.isBackup) {
+                store = null
+                sync = null
+            }
             sync?.let { runCatching { it.expireIfDue() } }
             try {
                 val resting = SystemClock.elapsedRealtime() < copyPauseUntil
                 val copy = when {
                     sync == null -> ""
                     resting && copyLatest != null -> "&copy=$copyLatest" // what the PC has: the wait doesn't wake for it
-                    else -> "&copy=${store.state()?.change ?: -1}"
+                    else -> "&copy=${store?.state()?.change ?: -1}"
                 }
                 val path = "/app/wait?seen=$seen&summary=${saved.summarySeen}$copy" + when {
                     items != null -> "&items=$items"
@@ -318,23 +338,32 @@ class BuzzService : Service() {
                     else -> ""
                 }
                 val body = laptop.call("GET", path, timeoutMs = 5000, readMs = 35_000)
+                if (Kinds.heard(this, saved, Kinds.of(body))) { // Admin changed this phone's kind: the next round as it
+                    sync = null
+                    store = null
+                    Buzz.clear(this)
+                    // its notification says what it does now
+                    runCatching { getSystemService(NotificationManager::class.java).notify(Buzz.LISTENING_ID, Buzz.listening(this)) }
+                    continue
+                }
+                val buzzing = saved.buzz && !saved.isBackup // the shop's backup phone never buzzes
                 first = false
                 pause = 0
                 findEvery = FIND_FIRST_MS
                 NewItems.parse(body)?.let { told ->
-                    if (items != null && saved.buzz) told.new.forEach { Buzz.item(this, it) }
+                    if (items != null && buzzing) told.new.forEach { Buzz.item(this, it) }
                     items = told.latest
                 }
                 // 0.2.4: today's closing summary, once (the laptop sends only one newer than the phone's)
                 Summary.parse(body)?.takeIf { it.id > saved.summarySeen }?.let { summary ->
-                    if (saved.buzz) Buzz.summary(this, summary)
+                    if (buzzing) Buzz.summary(this, summary)
                     saved.summarySeen = summary.id
                 }
                 val request = Waiting.list(body).firstOrNull()
                 when {
                     request == null -> Buzz.clear(this)
                     request.id != seen -> {
-                        if (saved.buzz) Buzz.ask(this, request)
+                        if (buzzing) Buzz.ask(this, request)
                         seen = request.id
                     }
                 }
@@ -345,14 +374,15 @@ class BuzzService : Service() {
                     saved.pcRules = info.optInt("rules")
                     saved.pcClock = info.optString("now")
                 }
-                if (sync != null && info != null) {
+                val copySync = sync
+                if (copySync != null && info != null) {
                     copyLatest = info.optLong("latest")
                     if (SystemClock.elapsedRealtime() >= copyPauseUntil) {
                         try {
-                            sync.contact()
+                            copySync.contact()
                             val pc = info.optString("pc")
-                            sync.catchUp(info.optLong("latest"), info.optString("generation"))
-                            if (sync.checkDue(pc)) sync.check(pc)
+                            copySync.catchUp(info.optLong("latest"), info.optString("generation"))
+                            if (copySync.checkDue(pc)) copySync.check(pc)
                         } catch (error: LaptopError) {
                             if (error.notAPhone) throw error
                             copyPauseUntil = SystemClock.elapsedRealtime() + COPY_PAUSE_MS
@@ -405,7 +435,7 @@ class BuzzService : Service() {
 /** After the phone restarts, or Boss OK is updated: the connection to the laptop (the copy, and the buzz if it is on) again. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (Saved(context).isSetUp) Buzz.start(context)
+        if (Saved(context).isSetUp) Buzz.startIfNeeded(context)
     }
 }
 

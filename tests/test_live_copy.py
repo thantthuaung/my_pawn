@@ -102,7 +102,7 @@ def test_every_table_is_numbered_and_none_is_left_out(shop):
 def test_secrets_and_this_computers_own_settings_never_leave_the_pc(shop):
     assert set(PHONE_KEYS) | {"password_hash", "password_salt", "backup_folder"} | REMEMBERED_SETTINGS <= set(
         db.COPY_LEFT_OUT)
-    app = add_app(shop)  # the laptop's key, the phone's token
+    app = add_app(shop, kind="backup")  # the laptop's key, the phone's token
     repo = shop.repo
     repo.set_password(*security.hash_password("another-1234"), "Test")
     repo.remember("export_folder", "/Users/boss/Desktop")
@@ -268,7 +268,7 @@ def test_the_fingerprint_reads_every_value_the_same_way():
 
 
 def test_the_phone_link_gives_the_copy_its_changes_and_the_check(shop):
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     assert app.call("GET", "/app/hello")[1]["api"] == 5
     status, body = app.call("GET", "/app/copy/full?reason=first", raw=True)
     assert status == 200
@@ -297,7 +297,7 @@ def test_the_phone_link_gives_the_copy_its_changes_and_the_check(shop):
 
 
 def test_the_buzz_wakes_the_moment_the_records_change(shop):
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     conn = shop.repo.conn
     latest = live_copy.latest_change(conn)
     status, data = app.call("GET", f"/app/wait?copy={latest}&timeout=0")
@@ -326,7 +326,7 @@ def test_admin_shows_how_far_each_phones_copy_is(shop):
     from test_phones_app import phones_section
 
     section = phones_section(shop)
-    app, other = add_app(shop), add_app(shop, "Boss's Redmi")
+    app, other = add_app(shop, kind="backup"), add_app(shop, "Boss's Redmi", kind="backup")
     section.refresh()
     assert [row.copy_line.text() for row in section.phone_rows] == ["Copy: none yet"] * 2
     conn = shop.repo.conn
@@ -353,7 +353,7 @@ def test_admin_shows_how_far_each_phones_copy_is(shop):
 def test_nothing_a_phone_asks_changes_the_shops_records(shop):
     """Getting the copy, its changes and the check only reads (History notes a full copy and a
     difference, as it notes a closing summary)."""
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     busy_day(shop)
     conn = shop.repo.conn
     tables = [t for t in db.copy_tables(conn) if t != "audit_log"]
@@ -384,7 +384,7 @@ def catch_up_app(app, mirror):
 
 
 def test_the_records_newest_time_travels_with_the_copy(shop):
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     redeem(shop, loan(shop, "W-1"))
     conn = shop.repo.conn
     stamps = [conn.execute(f'SELECT MAX("{c}") FROM "{t}"').fetchone()[0] for t, c in live_copy.STAMPS]
@@ -401,7 +401,7 @@ def test_a_phone_with_newer_records_than_a_restored_pc_is_told_and_its_copy_kept
     and in Admin, and its fresh copy's header says so (it keeps its old copy on the phone)."""
     from test_phones_app import phones_section
 
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     redeem(shop, loan(shop, "W-1"))
     older = backup.back_up_to(shop.repo.conn, tmp_path, shop.db_path, shop.repo.now())  # the USB backup
     backup_change = live_copy.latest_change(shop.repo.conn)
@@ -435,7 +435,7 @@ def test_a_phone_with_newer_records_than_a_restored_pc_is_told_and_its_copy_kept
 
 
 def test_newer_by_time_when_the_change_numbers_cant_be_compared(shop):
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     redeem(shop, loan(shop, "W-1"))
     later = "2026-10-21 14:30:00"
     status, body = app.call("GET", f"/app/copy/full?reason=generation&had=900&generation=from-before&newest={quote(later)}",
@@ -446,7 +446,7 @@ def test_newer_by_time_when_the_change_numbers_cant_be_compared(shop):
 
 
 def test_a_phone_that_isnt_newer_gets_no_note(shop):
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     redeem(shop, loan(shop, "W-1"))
     mirror = mirror_of(app)
     newest = live_copy.newest(mirror.conn)
@@ -459,7 +459,7 @@ def test_a_phone_that_isnt_newer_gets_no_note(shop):
 
 
 def test_a_phone_that_deleted_its_copy_after_90_days_is_in_history(shop):
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     status, data = app.call("POST", "/app/copy/deleted", {"on": "2027-01-19", "reason": "90 days"})
     assert status == 200 and data == {"logged": True}
     [row] = [e for e in shop.repo.audit_entries() if e.what == COPY_LOG]
@@ -473,7 +473,7 @@ def test_a_phone_that_deleted_its_copy_after_90_days_is_in_history(shop):
 def test_the_rules_version_travels_with_the_copy_and_the_wait(shop):
     """Boss OK shows its own totals offline only if its rules are not older than the copy's: the
     copy and the buzz's wait say which rules the PC has (and its clock, for the phone's date)."""
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     header = json.loads(gzip.decompress(mirror_of(app) and app.call("GET", "/app/copy/full", raw=True)[1]).split(b"\n")[0])
     assert header["rules"] == live_copy.RULES == 2  # 2 (24 Nov 2026): a cancelled payment is in no total
     status, data = app.call("GET", "/app/wait?copy=0&timeout=0")

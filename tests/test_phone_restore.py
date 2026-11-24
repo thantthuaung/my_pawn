@@ -43,7 +43,7 @@ def new_pc(tmp_path, qapp):
 
 def phone_with_copy(shop):
     """The boss's phone: added, with a copy up to date with a busy day."""
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     busy_day(shop)
     mirror = mirror_of(app)
     catch_up_app(app, mirror)
@@ -354,7 +354,7 @@ def test_leaving_admins_restore_page_ends_the_code(shop, new_pc):
 def test_before_a_file_restore_a_phone_with_newer_records_is_offered_instead(shop, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
 
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     section = backup_section(shop)  # (opening Admin is a change too: the phone has it below)
     redeem(shop, loan(shop, "W-1"))
     older = backup.back_up_to(shop.repo.conn, tmp_path, shop.db_path, shop.repo.now())  # the USB backup
@@ -394,7 +394,7 @@ def test_before_a_file_restore_a_phone_with_newer_records_is_offered_instead(sho
 def test_no_question_when_the_file_has_everything_the_phones_have(shop, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
 
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     section = backup_section(shop)
     redeem(shop, loan(shop, "W-1"))
     mirror = mirror_of(app)
@@ -408,7 +408,7 @@ def test_no_question_when_the_file_has_everything_the_phones_have(shop, tmp_path
 
 def test_newer_by_time_when_the_file_is_of_another_generation(shop, tmp_path):
     """A backup from before the last restore or upgrade: its change numbers mean nothing here, its time does."""
-    app = add_app(shop)
+    app = add_app(shop, kind="backup")
     redeem(shop, loan(shop, "W-1"))
     mirror = mirror_of(app)
     catch_up_app(app, mirror)

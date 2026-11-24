@@ -21,8 +21,10 @@ from pawnshop import backup, live_copy
 from pawnshop.phone import certs as phone_certs
 from pawnshop.phone.app_storage import RepoStorage
 from pawnshop.phone.certs import Certs
+from dataclasses import dataclass
+
 from pawnshop.phone.restore import PhoneRestore, Session
-from pawnshop.phone.signin import Phone, Signin
+from pawnshop.phone.signin import BACKUP, Phone, Signin
 from pawnshop.phone.web import Server, phone_server
 from pawnshop.ui import strings as s
 from pawnshop.ui.qr import lan_addresses
@@ -31,6 +33,18 @@ log = logging.getLogger("pawnshop")
 CLOSE_SECONDS = 3.0  # as the app closes, how long it waits for the phones' answers to go out
 CONFIRM_SECONDS = 1.5  # ... and for a phone sent a closing summary to say it has it
 LAST_ANSWERS_SECONDS = 0.5
+SEEN_SECONDS = 90  # heard from within this: connected (the backup phone asks every 25 seconds or so)
+AWAY_MINUTES = 30  # the shop's backup phone away this long in shop hours: the PC says so (24 Nov 2026)
+
+
+@dataclass(frozen=True)
+class BackupState:
+    """The shop's backup phone, as the PC sees it: connected, its copy up to date, last heard."""
+
+    phone: Phone
+    connected: bool
+    up_to_date: bool
+    since: datetime  # last heard from (or when this PC app started: not heard since)
 
 
 class PhoneService:
@@ -54,6 +68,7 @@ class PhoneService:
         self.new_password_problem = new_password_problem
         self.addresses = addresses
         self.signin = Signin(self.storage, clock=clock, now=now)
+        self.signin.notes = self.notes
         self.server: Server | None = None
         self.error = ""  # why the phone link could not start
         self.closed = False
@@ -65,6 +80,15 @@ class PhoneService:
     def has_phones(self) -> bool:
         """Until a phone is added, nothing changes: the password on the PC, as before."""
         return bool(self.signin.phones)
+
+    def has_approval_phones(self) -> bool:
+        """The boss's OK can be asked on a phone: an approval phone is added (the shop's backup phone
+        approves nothing: with only that one, the password is typed on the PC, as before)."""
+        return any(phone.kind != BACKUP for phone in self.signin.phones)
+
+    def set_kind(self, phone_id: str, kind: str) -> bool:
+        """Admin, with the boss's OK: an approval phone or the shop's backup phone (24 Nov 2026)."""
+        return self.signin.set_kind(phone_id, kind)
 
     @property
     def running(self) -> bool:
@@ -119,6 +143,63 @@ class PhoneService:
         host = addresses[0] if addresses else "localhost"
         return (f"https://{host}:{port}/add/{code}#boss-ok&k={self.certs().laptop_pin}"
                 f"&a={','.join(addresses)}&p={port}")
+
+    # ------------------------------------------------------------ the shop's backup phone (24 Nov 2026)
+
+    def backup_states(self) -> list[BackupState]:
+        """Each shop backup phone: connected (heard from in the last 90 seconds), its copy up to date
+        (the PC's newest change number), and when it was last heard from."""
+        now = self.now()
+        try:
+            copies = self.storage.phone_copies()
+            _, latest = self.storage.copy_latest()
+        except sqlite3.Error:
+            copies, latest = {}, 0
+        states = []
+        for phone in self.signin.phones:
+            if phone.kind != BACKUP:
+                continue
+            seen = self.signin.seen.get(phone.id)
+            connected = seen is not None and (now - seen).total_seconds() <= SEEN_SECONDS
+            copy = copies.get(phone.id)
+            up_to_date = connected and copy is not None and copy.change >= latest
+            states.append(BackupState(phone, connected, up_to_date, seen or self.signin.started))
+        return states
+
+    def backup_warning(self) -> str:
+        """"Backup phone away since 2:14 PM" when the shop's backup phone has been away 30 minutes
+        or more during the shop's hours (opening to closing time, Admin); else ""."""
+        now = self.now()
+        try:
+            opening, closing_at = self.storage.shop_hours()
+        except sqlite3.Error:
+            return ""
+        if not opening <= now.time() < closing_at:
+            return ""
+        away = [state for state in self.backup_states()
+                if not state.connected and (now - state.since).total_seconds() >= AWAY_MINUTES * 60]
+        if not away:
+            return ""
+        state = min(away, key=lambda x: x.since)
+        name = state.phone.name if len(self.backup_states()) > 1 else ""
+        return s.backup_away(name, state.since, now.date())
+
+    def notes(self) -> list[dict]:
+        """The closing summary's notes (and the Today page's): the last USB backup, a warning when it
+        is more than a day old; and each shop backup phone: up to date, or away since when."""
+        now = self.now()
+        try:
+            usb = self.storage.last_usb_backup()
+        except sqlite3.Error:
+            usb = None
+        text, warn = s.usb_note(usb, now)
+        notes = [{"text": text, "warn": warn}]
+        states = self.backup_states()
+        for state in states:
+            text = s.backup_phone_note(state.phone.name if len(states) > 1 else "", state.connected, state.up_to_date,
+                                       state.since, now.date())
+            notes.append({"text": text, "warn": not state.up_to_date})
+        return notes
 
     # ------------------------------------------------------------ a PC restored from a phone (0.3.0)
 
@@ -201,8 +282,10 @@ class PhoneService:
     def reload(self) -> None:
         """After a restore: the phones and settings as they are now in the database."""
         self.signin.cancel_all()
-        computer = self.signin.computer  # this computer's name stays (a phone shows it)
+        computer, seen, started = self.signin.computer, self.signin.seen, self.signin.started
         self.signin = Signin(self.storage, computer=computer, clock=self.clock, now=self.now)
+        self.signin.notes = self.notes
+        self.signin.seen, self.signin.started = seen, started  # when each phone was last heard: kept
         if self.server is not None:
             self.server.stop()
             self.server = None

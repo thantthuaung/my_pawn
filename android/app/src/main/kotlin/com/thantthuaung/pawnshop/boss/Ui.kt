@@ -9,6 +9,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
@@ -152,18 +153,36 @@ class Ui(private val activity: Activity) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            top.addView(oneLine(title, 24, 16, android.R.color.white, bold = true),
-                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // 24 Nov 2026: at the largest font on a narrow phone (the Infinix, 720 wide) the title can't fit
+            // beside the status even at its smallest size: then it is shown in full, and the status under it
+            val beside = statusWords == null || fitsBeside(title, statusWords)
+            if (beside) {
+                top.addView(oneLine(title, 24, 16, android.R.color.white, bold = true),
+                    LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            } else {
+                addView(text(title, 22f, android.R.color.white, bold = true))
+            }
             if (statusWords != null) {
                 val ink = if (connected == true) R.color.status_good else R.color.amber
                 top.addView(View(activity).apply { background = rounded(color(ink), radius = 5) },
-                    LinearLayout.LayoutParams(dp(10), dp(10)).apply { leftMargin = dp(10) })
+                    LinearLayout.LayoutParams(dp(10), dp(10)).apply { leftMargin = if (beside) dp(10) else 0 })
                 top.addView(text(statusWords, 13f, ink, bold = true).apply { maxLines = 1 },
                     LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) })
             }
-            addView(top)
+            addView(top, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { if (!beside) topMargin = dp(4) })
             if (small != null) addView(text(small, 14f, R.color.on_navy).apply { setPadding(0, dp(2), 0, 0) })
         }
+
+    /** Whether the header's title, at its smallest (16 sp), fits on one line beside the status dot and words. */
+    private fun fitsBeside(title: String, words: String): Boolean {
+        val metrics = activity.resources.displayMetrics
+        fun width(value: String, sp: Float) = Paint().apply {
+            typeface = Fonts.of(activity, true)
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, metrics)
+        }.measureText(value)
+        val room = metrics.widthPixels - dp(40) - dp(8) // the header's sides (20 dp each), and a little to spare
+        return width(title, 16f) + dp(10 + 10 + 6) + width(words, 13f) <= room
+    }
 
     /**
      * A rounded bar under the header: red when the PC asks for an OK (a tap opens Approve),

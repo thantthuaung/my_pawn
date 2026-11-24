@@ -299,7 +299,9 @@ def test_the_phone_waiting_gets_it_at_once(shop):
     told = answer["reply"]["summary"]
     assert answer["at"] - started < 2.5
     assert told["line"] == "Today: collected 482,500 Ks · 1 item out · no receipts with you"
-    assert told["time"] == "6:00 PM" and set(told) == {"id", "line", "warning", "time"}
+    assert told["time"] == "6:00 PM" and set(told) == {"id", "line", "warning", "time", "notes"}
+    # 24 Nov 2026: the last USB backup (none here: a warning), and no shop backup phone added: no line for it
+    assert told["notes"] == [{"text": "No USB backup yet: take one tonight", "warn": True}]
     started = clock.monotonic()
     assert wait(app, told["id"], timeout=0.6)["summary"] is None  # it has it: nothing more, it waits its time
     assert clock.monotonic() - started >= 0.5
@@ -485,5 +487,5 @@ def test_the_phones_summary_is_never_a_password_or_more_than_its_line(shop):
     page = today_page(app)
     assert "ဦးအောင်ကျော်" not in str(page)
     assert set(page) == {"today", "collected", "nothing", "items_out", "with_boss", "not_done", "open_counts", "line",
-                         "warning", "closing_time", "sent", "summary", "changed", "said"}
+                         "warning", "closing_time", "sent", "summary", "changed", "said", "notes"}
     assert SoftApp  # the pretend app is the one helpers.add_app made

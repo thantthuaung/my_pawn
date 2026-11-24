@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -1261,7 +1261,11 @@ class BackupSection(QWidget):
     def refresh(self) -> None:
         repo = self.store.repo
         last_at, last_file = repo.get_setting("last_backup_at"), repo.get_setting("last_backup_file")
-        self.last_tile.set(s.log_time(last_at) if last_at else s.NEVER, breakable(last_file or ""))
+        # 24 Nov 2026: amber when the USB backup the boss takes home is more than a day old, or none yet
+        old = last_at is None or repo.now() - datetime.fromisoformat(last_at) > timedelta(days=1)
+        detail = (s.USB_NEVER if last_at is None else s.USB_OLD) if old else breakable(last_file or "")
+        self.last_tile.set(s.log_time(last_at) if last_at else s.NEVER, detail)
+        set_prop(self.last_tile, "warn", old)
         db_path = self.store.db_path
         last_auto = backup.last_auto_backup(db_path) if db_path else None
         auto_detail = s.AUTO_BACKUP_DETAIL.format(n=backup.AUTO_KEEP, folder=breakable(backup.auto_folder(db_path))) if db_path else ""

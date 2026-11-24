@@ -69,7 +69,7 @@ def test_the_phones_are_kept_in_the_database_and_in_the_change_log(shop):
     with pytest.raises(Exception, match="not the password"):
         signin.approve_on_pc(signin.ask("Open History").id, "wrong")
     assert phone_rows(repo) == [
-        ("added", {"phone": "Boss's Samsung", "way": "app"}),
+        ("added", {"phone": "Boss's Samsung", "way": "app", "kind": "approval"}),
         ("approved", {"action": "Open Admin", "how": "the app", "phone": "Boss's Samsung"}),
         ("wrong_password", {"where": "PC", "action": "Open History"}),
     ]  # asking is not a row of its own: how it ended is
@@ -106,7 +106,7 @@ def test_every_phone_row_reads_in_plain_words(shop):
     texts = [(cells[2].text, cells[3].text) for cells in map(log_cells, reversed(repo.audit_entries()))
              if cells[2].text in set(s.PHONE_LOG_WHAT.values())]
     assert texts == [
-        ("Boss's phones", "Added Boss's Samsung (Boss OK app)"),
+        ("Boss's phones", "Added Boss's Samsung (Boss OK app) as an approval phone"),
         ("Boss's OK", "Allow a payment past the 1-year date · W-12 · U Mya: approved in the Boss OK app on "
                       "Boss's Samsung (fingerprint or the phone's PIN)"),
         ("Boss's OK", "Open History: approved on Boss's Samsung with the password"),
@@ -401,9 +401,9 @@ def test_the_first_phone_is_added_with_the_password_once(shop):
     assert not section.add_box.isVisible() and section.add_button.isVisible()
     assert section.result.text() == "Added: Boss's Samsung, in the Boss OK app."
     [row] = section.phone_rows
-    assert [chip.text() for chip in row.findChildren(Chip)] == ["Fingerprint or PIN"]
+    assert [chip.text() for chip in row.findChildren(Chip)] == ["Approval phone", "Fingerprint or PIN"]
     assert not section.empty.isVisible()
-    assert phone_rows(shop.repo)[-1] == ("added", {"phone": "Boss's Samsung", "way": "app"})
+    assert phone_rows(shop.repo)[-1] == ("added", {"phone": "Boss's Samsung", "way": "app", "kind": "approval"})
 
 
 def test_the_add_qr_goes_when_hidden_or_after_5_minutes(shop):
@@ -505,7 +505,7 @@ def test_another_phone_needs_the_boss_ok_and_the_password_link_is_limited(shop):
     section = phones_section(shop)
     section.add_button.click()
     check = section.boss_check
-    assert check.isVisible() and not section.first_box.isVisible() and check.what.text() == "Add a phone"
+    assert check.isVisible() and not section.first_box.isVisible() and check.what.text() == "Add an approval phone"
     check.instead_button.click()
     assert check.password_row.isVisible() and not check.instead_button.isVisible()
     for _ in range(4):
@@ -525,7 +525,7 @@ def test_another_phone_needs_the_boss_ok_and_the_password_link_is_limited(shop):
     rows = phone_rows(shop.repo)
     assert rows[1] == ("approved", {"action": "Open Admin", "how": "password on the PC"})  # opening Admin
     assert [what for what, _ in rows[2:]] == ["wrong_password"] * 5 + ["waiting", "expired", "approved"]
-    assert phone_rows(shop.repo)[-1][1] == {"action": "Add a phone", "how": "password on the PC"}
+    assert phone_rows(shop.repo)[-1][1] == {"action": "Add an approval phone", "how": "password on the PC"}
 
 
 # ============================================================== "Use your phone"

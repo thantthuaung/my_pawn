@@ -74,7 +74,17 @@ class Store(QObject):
     def has_phones(self) -> bool:
         """The boss has added a phone: his OK is asked on it (spec 6.12). Until then, the
         password is typed on the PC, as before."""
-        return self.phones is not None and self.phones.has_phones()
+        return self.phones is not None and self.phones.has_approval_phones()  # the backup phone approves nothing
+
+    def backup_phone_warning(self) -> str:
+        """"Backup phone away since 2:14 PM": the shop's backup phone away 30 minutes in shop hours."""
+        if self.phones is None:
+            return ""
+        try:
+            return self.phones.backup_warning()
+        except Exception:  # noqa: BLE001 - a warning never stops the app
+            log.error("The backup phone's state could not be read", exc_info=True)
+            return ""
 
     def set_clock(self, today: Callable[[], date]) -> None:
         """For tests."""

@@ -18,7 +18,7 @@ from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from pawnshop import closing, live_copy
-from pawnshop.phone.signin import ADD_CODE_SECONDS, Phone, SigninError
+from pawnshop.phone.signin import ADD_CODE_SECONDS, APPROVAL, BACKUP, Phone, SigninError
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_check import BossCheck
 from pawnshop.ui.lock import password_box
@@ -78,7 +78,9 @@ class PhonesSection(QWidget):
     def __init__(self, store: Store):
         super().__init__()
         self.store = store
-        self.pending: tuple[str, str | None] | None = None  # what the boss's OK is for: ("add", None), ("remove", id)
+        self.pending: tuple[str, str | None] | None = None  # what the boss's OK is for: ("add", kind), ("remove", id), ("kind", id)
+        self.adding_kind = APPROVAL  # the phone being added: an approval phone or the shop's backup phone
+        self.pending_kind = APPROVAL  # what a phone's kind is being changed to
         self.phones_before = 0
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -116,7 +118,14 @@ class PhonesSection(QWidget):
 
         self.add_button = button(s.ADD_PHONE, "primary", icon="plus")
         self.add_button.setProperty("variant", "tall")
-        card.body.addWidget(self.add_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.add_backup_button = button(s.ADD_BACKUP_PHONE, icon="plus")  # 24 Nov 2026: the shop's backup phone
+        self.add_backup_button.setProperty("variant", "tall")
+        adds = QHBoxLayout()
+        adds.setSpacing(12)
+        adds.addWidget(self.add_button)
+        adds.addWidget(self.add_backup_button)
+        adds.addStretch()
+        card.body.addLayout(adds)
         card.body.addWidget(_hint(s.ADD_PHONE_HINT))
 
         self.first_box = QWidget()  # the first phone: the boss password once
@@ -140,6 +149,33 @@ class PhonesSection(QWidget):
         self.first_box.hide()
         card.body.addWidget(self.first_box)
 
+        self.kind_box = QWidget()  # 24 Nov 2026: a phone's kind changed with no approval phone to ask: the password
+        kind = QVBoxLayout(self.kind_box)
+        kind.setContentsMargins(0, 0, 0, 0)
+        kind.setSpacing(8)
+        self.kind_question = label("", "confirmTitle", wrap=True)
+        kind.addWidget(self.kind_question)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.kind_password = password_box()
+        self.kind_password.setPlaceholderText(s.PASSWORD)
+        self.kind_password.setMaximumWidth(320)
+        self.kind_ok_button = button(s.PASSWORD_INSTEAD_OK, "primary")
+        self.kind_back_button = button(s.GO_BACK)
+        row.addWidget(self.kind_password)
+        row.addWidget(self.kind_ok_button)
+        row.addWidget(self.kind_back_button)
+        row.addStretch()
+        kind.addLayout(row)
+        self.kind_error = message("", "danger")
+        self.kind_error.hide()
+        kind.addWidget(self.kind_error)
+        self.kind_box.hide()
+        card.body.addWidget(self.kind_box)
+        self.kind_ok_button.clicked.connect(self._kind_password)
+        self.kind_password.returnPressed.connect(self._kind_password)
+        self.kind_back_button.clicked.connect(self.kind_box.hide)
+
         self.add_box = QFrame()  # the QR the new phone scans
         self.add_box.setObjectName("phoneRow")
         inside = QHBoxLayout(self.add_box)
@@ -150,6 +186,8 @@ class PhonesSection(QWidget):
         texts = QVBoxLayout()
         texts.setSpacing(6)
         texts.addWidget(label(s.ADD_PHONE_QR, "confirmTitle", wrap=True))
+        self.add_kind_line = label("", "secondary", wrap=True)  # which kind it is added as
+        texts.addWidget(self.add_kind_line)
         texts.addWidget(_hint(s.ADD_PHONE_EXPIRES))
         texts.addStretch()
         self.hide_add_button = button(s.HIDE_QR)
@@ -158,7 +196,8 @@ class PhonesSection(QWidget):
         self.add_box.hide()
         card.body.addWidget(self.add_box)
 
-        self.add_button.clicked.connect(self.start_adding)
+        self.add_button.clicked.connect(lambda: self.start_adding(APPROVAL))
+        self.add_backup_button.clicked.connect(lambda: self.start_adding(BACKUP))
         self.first_button.clicked.connect(self._first_password)
         self.first_password.returnPressed.connect(self._first_password)
         self.first_password.textEdited.connect(self.first_error.hide)
@@ -176,14 +215,25 @@ class PhonesSection(QWidget):
         top = QHBoxLayout()
         top.setSpacing(8)
         top.addWidget(label(phone.name, "itemTitle"))
-        top.addWidget(Chip(s.PHONE_APP_CHECK, "success"))
+        top.addWidget(Chip(s.PHONE_KIND_CHIP[phone.kind], "info" if phone.kind == BACKUP else "success"))
+        top.addWidget(Chip(s.PHONE_APP_CHECK, "neutral"))
         top.addStretch()
         texts.addLayout(top)
         texts.addWidget(tabular(_hint(s.phone_detail(phone.added, phone.last_used))))
         row.copy_line = tabular(_hint(s.copy_detail(self.copies.get(phone.id), self.latest_change,
                                                     self.newer_notes.get(phone.name))))  # Boss OK 0.3.0
+        row.copy_line.setVisible(phone.kind == BACKUP)  # an approval phone keeps no copy (24 Nov 2026)
         texts.addWidget(row.copy_line)
+        state = self.backup_states.get(phone.id)
+        row.state_line = tabular(_hint(s.backup_state_text(state.connected, state.up_to_date, state.since,
+                                                             self.store.today()) if state else ""))
+        row.state_line.setVisible(state is not None)
+        texts.addWidget(row.state_line)
         layout.addLayout(texts, 1)
+        kind = button(s.MAKE_KIND[phone.kind])
+        kind.clicked.connect(lambda _=False, phone=phone: self.ask_kind(phone))
+        layout.addWidget(kind, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.kind_button = kind
         remove = button(s.REMOVE_PHONE, "dangerOutline")
         remove.phone_id = phone.id
         remove.clicked.connect(lambda _=False, phone=phone: self.ask_remove(phone))
@@ -197,6 +247,7 @@ class PhonesSection(QWidget):
         self.copies = self.store.repo.phone_copies()  # how far each phone's copy is, and the PC's newest
         self.latest_change = live_copy.latest_change(self.store.repo.conn)
         self.newer_notes = self.store.repo.copy_newer_notes()  # phones that had newer records than this PC
+        self.backup_states = {state.phone.id: state for state in self.service.backup_states()} if self.service else {}
         phones = list(self.service.signin.phones) if self.service else []
         for phone in phones:
             row = self._phone_row(phone)
@@ -215,12 +266,14 @@ class PhonesSection(QWidget):
         else:
             set_message(self.page_state, s.PAGE_NOT_RUNNING, "info")
 
-    def start_adding(self) -> None:
-        """The first phone: the boss password once. Later ones: his OK on a phone he has."""
+    def start_adding(self, kind: str = APPROVAL) -> None:
+        """The first phone: the boss password once. Later ones: his OK on an approval phone he has
+        (with only the shop's backup phone added, the password: it approves nothing)."""
         self.result.hide()
-        if self.service.has_phones():
-            self.pending = ("add", None)
-            self.boss_check.ask(s.ACTION_ADD_PHONE)
+        self.adding_kind = kind
+        if self.service.has_approval_phones():
+            self.pending = ("add", kind)
+            self.boss_check.ask(s.ACTION_ADD_BACKUP_PHONE if kind == BACKUP else s.ACTION_ADD_PHONE)
         else:
             self.first_box.show()
             self.first_password.setFocus()
@@ -231,7 +284,7 @@ class PhonesSection(QWidget):
             set_message(self.first_error, s.TYPE_PASSWORD, "danger")
             return
         try:
-            code = self.service.signin.start_adding(password)
+            code = self.service.signin.start_adding(password, self.adding_kind)
         except SigninError as error:
             set_message(self.first_error, str(error), "danger")
             self.first_password.clear()
@@ -249,8 +302,10 @@ class PhonesSection(QWidget):
         url = self.service.add_url(code)
         self.add_qr_text = url  # what the QR code holds
         self.add_qr.setPixmap(qr_pixmap(url, self.add_qr.scale))
+        self.add_kind_line.setText(s.ADD_KIND_LINE[self.adding_kind])
         self.add_box.show()
         self.add_button.hide()
+        self.add_backup_button.hide()
         self.phones_before = len(self.service.signin.phones)
         self.add_timer.start()
         self._show_page_state()
@@ -275,6 +330,45 @@ class PhonesSection(QWidget):
             self.service.signin.stop_adding()
         self.add_box.hide()
         self.add_button.show()
+        self.add_backup_button.show()
+
+    def ask_kind(self, phone: Phone) -> None:
+        """An approval phone becomes the shop's backup phone, or the other way: the boss's OK (the
+        password with no approval phone added)."""
+        self.result.hide()
+        new = APPROVAL if phone.kind == BACKUP else BACKUP
+        self.pending = ("kind", phone.id)
+        self.pending_kind = new
+        if self.service.has_approval_phones():
+            self.boss_check.ask(s.ACTION_PHONE_KIND.format(name=phone.name, kind=s.PHONE_KIND_NAMES[new]))
+        else:  # no approval phone to ask: the boss password, once
+            self.kind_question.setText(s.ACTION_PHONE_KIND.format(name=phone.name, kind=s.PHONE_KIND_NAMES[new]) + "?")
+            self.kind_password.clear()
+            self.kind_error.hide()
+            self.kind_box.show()
+            self.kind_password.setFocus()
+
+    def _kind_password(self) -> None:
+        try:
+            self.service.signin.check_password(self.kind_password.text(), "PC", self.kind_question.text().rstrip("?"))
+        except SigninError as error:
+            set_message(self.kind_error, str(error), "danger")
+            self.kind_password.clear()
+            self.kind_password.setFocus()
+            return
+        self.kind_box.hide()
+        pending, self.pending = self.pending, None
+        if pending is not None:
+            self._change_kind(pending[1])
+
+    def _change_kind(self, phone_id: str | None) -> None:
+        phone = next((p for p in self.service.signin.phones if p.id == phone_id), None)
+        if phone is None:  # removed meanwhile
+            self.refresh()
+            return
+        self.service.set_kind(phone.id, self.pending_kind)
+        set_message(self.result, s.PHONE_KIND_CHANGED[self.pending_kind].format(name=phone.name), "success")
+        self.refresh()
 
     def ask_remove(self, phone: Phone) -> None:
         self.result.hide()
@@ -287,7 +381,9 @@ class PhonesSection(QWidget):
             return
         kind, phone_id = pending
         if kind == "add":
-            self._show_add_qr(self.service.signin.new_add_code())
+            self._show_add_qr(self.service.signin.new_add_code(phone_id or APPROVAL))  # here: the kind
+        elif kind == "kind":
+            self._change_kind(phone_id)
         elif kind == "remove":
             try:
                 phone = self.service.remove_phone(phone_id)  # the last one: the phone link stops too
@@ -469,4 +565,6 @@ class PhonesSection(QWidget):
             self.stop_adding()
             self.first_box.hide()
             self.first_password.clear()
+            self.kind_box.hide()
+            self.kind_password.clear()
             self.pending = None

@@ -112,7 +112,7 @@ def test_a_phone_is_added_with_the_password_once_and_a_one_time_code(signin, sto
     phone, token = signin.add_app(code, "  Boss's Samsung  ", app.public, app.sign(app_add_message(code)))
     assert phone.name == "Boss's Samsung" and phone.app_key == app.public and phone.last_used is None
     assert token not in str(storage.phones) and storage.phones[0]["token_hash"] == phone.token_hash  # only its hash
-    assert set(storage.phones[0]) == {"id", "name", "added", "token_hash", "app_key", "last_used"}
+    assert set(storage.phones[0]) == {"id", "name", "added", "token_hash", "app_key", "last_used", "kind"}
     other = SoftApp("Another")
     with pytest.raises(SigninError, match="run out or was used"):  # a code works once
         signin.add_app(code, "x", other.public, other.sign(app_add_message(code)))

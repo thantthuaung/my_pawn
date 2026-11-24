@@ -165,10 +165,19 @@ venv\Scripts\python scripts\time_lists.py
 
 Until a phone is added, **nothing changes**: the password is typed on the PC, as
 before. The boss approves in our own app, **Boss OK** (`PHONE_APP_PLAN.md`): nothing
-to set on the router, no certificate on the phone. Each phone needs **Android 11 or
-newer**, a screen lock and a fingerprint. The zip brings `dist\Boss-OK-<version>.apk`
+to set on the router, no certificate on the phone. The zip brings `dist\Boss-OK-<version>.apk`
 and adb for Windows in `tools\platform-tools\`. Install it **from the laptop** (below) or
 **send the file** in Viber or Telegram (after that).
+
+Two kinds of phone, one app (Admin decides which):
+
+- **Approval phones** (the boss's Samsung, his daughter's phone): they approve, show Items
+  to fetch and Today, and keep **no copy** of the records. Each needs **Android 11 or newer**,
+  a screen lock and a fingerprint.
+- **The shop's backup phone** (the Infinix SMART 9): it stays in the shop **on its
+  charger**, keeps the copy of the records all day, looks up loans when the laptop is off,
+  and can restore a PC. It approves nothing. It needs a **screen lock PIN** (no fingerprint
+  needed). Boss OK shows only **Look up** and **More** on it.
 
 ### Router and laptop
 
@@ -254,17 +263,55 @@ keeps its setup.
 - [ ] **Samsung: Auto Blocker back On.**
 - [ ] **One Boss OK only:** search the app list for "Boss OK": exactly one icon (not in
   Dual Messenger / Dual Apps, not in Secure Folder).
+
+### The Infinix (the shop's backup phone): install by file and its settings
+
+Infinix's menus (XOS 14) are from other owners' notes, not checked on this phone yet: if a
+menu isn't there, **search Settings** for the words in bold, and photograph what you find.
+
+- [ ] **Screen lock: PIN.** Settings → Security (or Password & security) → **Screen lock**
+  → PIN. No fingerprint is needed.
+- [ ] Join the shop Wi-Fi as above; if it says "no internet", **stay connected**.
+- [ ] **Install by file:** send `dist\Boss-OK-<version>.apk` in **Telegram** (or Viber) →
+  tap the file → "not allowed to install unknown apps from this source" → **Settings** →
+  **Allow from this source** → Back → **Install**. If **Google Play Protect** warns: **More
+  details** → **Install anyway** (and **Don't send**). If XOS shows its own **security
+  scan** first, let it finish, then **Install anyway** / **Continue**.
+- [ ] Switch the **allow off again**: search Settings for **Install unknown apps** →
+  Telegram → **Off**.
+- [ ] **One Boss OK only** (XOS has **App twin / Dual apps**: not there).
+- [ ] **Battery, or XOS stops the copy with the screen off** (search Settings for each word):
+  - Settings → Apps → Boss OK → Battery (or **Power saving**) → **No restrictions** /
+    **Unrestricted**.
+  - **Auto-start** (Settings → Apps → Auto-start management, or Phone Master → Auto-start):
+    Boss OK **On**.
+  - **Power marathon** / **Ultra power saving**: **Off**. Phone Master's **Smart power
+    saving** / app freezing: Boss OK **not** frozen.
+  - In Recents, pull Boss OK down (or tap its lock) to **lock it**, so "Clear all" leaves it.
+  - Boss OK → More shows **"Battery: allowed to run in the background"**; if not, press **Let
+    it run in the background** → Allow.
+- [ ] Boss OK's notification "Boss OK is connected to the shop's PC · The shop's backup
+  phone: it keeps the copy of the records up to date" stays: that is how Android lets it run
+  all day (Android 14 doesn't time it out; it starts again by itself after a restart).
 - [ ] Note: **from 2027**, Android installs a file sent like this only from a registered
   developer. Boss OK will then need Google's free **student/hobbyist** developer
   account, or the **laptop way** above (which keeps working).
 
 ### Each phone: set Boss OK up
 
-- [ ] On the laptop: Admin → Boss's phones → **Add a phone** (the first phone: the boss
+- [ ] On the laptop: Admin → Boss's phones → **Add an approval phone** for the boss's
+  phones, **Add the shop's backup phone** for the Infinix (the first phone: the boss
   password once; after that the boss's OK, or **Type the password here instead**).
 - [ ] On the phone: open **Boss OK**, check its name, **Scan the QR code**, allow the
-  camera once, point it at the laptop's QR code, then the fingerprint. It says
-  **"Added: …"**; the laptop's list shows the phone with **Fingerprint or PIN**.
+  camera once, point it at the laptop's QR code, then the fingerprint (the Infinix: its
+  PIN). It says **"Added: …"**; the laptop's list shows the phone with its kind and
+  **Fingerprint or PIN**.
+- [ ] Boss OK → More → **About this phone**: **Where the app's keys are kept** says "The
+  secure chip (StrongBox)" or "The phone's secure area (TEE)" (green). "Software only" (red):
+  don't use that phone.
+- [ ] **The boss's Samsung** (it had the test version 0.3.0-beta with a copy): after the
+  update, Boss OK deletes its copy by itself; About this phone → **Copy of the records**:
+  "None: an approval phone keeps no copy of the records".
 
 ### The buzz (optional: Boss OK's switch, off to start)
 
@@ -323,6 +370,12 @@ keeps its setup.
 - [ ] Admin → **Change log**: every request is there (approved on which phone, refused,
   no answer, cancelled) and every wrong password.
 - [ ] Admin → Backup → **Back up now** to the USB drive: the phones are in the backup.
+- [ ] **The backup phone:** Look up on the Infinix with the laptop's Wi-Fi off: the loan
+  shows, with "From the copy". On the PC, with the Infinix off for 30 minutes in shop hours:
+  "Backup phone away since …" under the date. At closing time the summary on the boss's
+  phone ends with the USB backup line and "Shop backup phone: up to date".
+- [ ] An **approval phone** with the laptop off: Look up says "Look up needs the laptop. This
+  phone keeps no copy of the records."
 
 ### If Boss OK doesn't work
 

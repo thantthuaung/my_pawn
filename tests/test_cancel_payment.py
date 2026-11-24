@@ -213,16 +213,17 @@ def test_reports_history_and_excel_keep_it_crossed_out_and_in_no_total(shop, tmp
 
 
 def test_the_phones_see_the_item_go_back_and_their_copies_follow(shop):
-    app = add_app(shop)
+    app = add_app(shop)  # the boss's approval phone: Items to fetch, Today
+    backup = add_app(shop, "Shop phone", kind="backup")  # the shop's backup phone: the copy
     repo = shop.repo
     b = shop.add_loan(PAWNED, 1_500_000, code="W-1")
-    mirror = Mirror.from_full(app.call("GET", "/app/copy/full?reason=first", raw=True)[1])
+    mirror = Mirror.from_full(backup.call("GET", "/app/copy/full?reason=first", raw=True)[1])
     done = redeem(shop, b)
     repo.cancel_payment(done.transaction.id, today=TODAY, reason="Wrong loan")
     [line] = [x for x in app.call("GET", "/app/items")[1]["items"] if x["code"] == "W-1"]
     assert line["state"] == "cancelled"  # Boss OK: Cancelled · put it back, with Put back
     while True:
-        status, answer = app.call("GET", f"/app/copy/changes?after={mirror.change}&generation={mirror.generation}")
+        status, answer = backup.call("GET", f"/app/copy/changes?after={mirror.change}&generation={mirror.generation}")
         assert mirror.apply(answer)
         if answer["to"] == answer["latest"]:
             break

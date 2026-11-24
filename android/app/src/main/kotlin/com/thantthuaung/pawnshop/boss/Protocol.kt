@@ -221,11 +221,11 @@ data class Found(val matches: String, val loans: List<FoundLoan>, val problem: S
  * `warning` only if something is not done ("3 items to fetch not marked Done · 1 count still
  * open"); `time`: when it was made, as the PC writes it.
  */
-data class Summary(val id: Long, val line: String, val warning: String, val time: String) {
+data class Summary(val id: Long, val line: String, val warning: String, val time: String, val notes: List<Note> = emptyList()) {
     companion object {
         fun parse(body: JSONObject): Summary? {
             val r = body.optJSONObject("summary") ?: return null
-            return Summary(r.getLong("id"), r.optString("line"), r.optString("warning"), r.optString("time"))
+            return Summary(r.getLong("id"), r.optString("line"), r.optString("warning"), r.optString("time"), Note.list(r))
         }
     }
 }
@@ -237,11 +237,12 @@ data class Summary(val id: Long, val line: String, val warning: String, val time
  */
 data class Today(val today: String, val collected: String, val nothing: Boolean, val itemsOut: Int, val withBoss: Int,
                  val notDone: Int, val openCounts: Int, val line: String, val warning: String, val closingTime: String,
-                 val sent: Boolean, val summary: String, val changed: String, val said: String) {
+                 val sent: Boolean, val summary: String, val changed: String, val said: String,
+                 val notes: List<Note> = emptyList()) {
     companion object {
         fun parse(r: JSONObject) = Today(r.optString("today"), r.optString("collected"), r.optBoolean("nothing"),
             r.optInt("items_out"), r.optInt("with_boss"), r.optInt("not_done"), r.optInt("open_counts"),
             r.optString("line"), r.optString("warning"), r.optString("closing_time"), r.optBoolean("sent"),
-            r.optString("summary"), r.optString("changed"), r.optString("said"))
+            r.optString("summary"), r.optString("changed"), r.optString("said"), Note.list(r))
     }
 }

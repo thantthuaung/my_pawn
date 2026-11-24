@@ -54,12 +54,12 @@ def test_the_app_is_added_with_admins_qr_code_and_its_own_key(shop):
     section._watch_adding()
     assert section.result.text() == "Added: Boss's Samsung, in the Boss OK app." and not section.add_box.isVisible()
     [row] = section.phone_rows
-    assert [chip.text() for chip in row.findChildren(Chip)] == ["Fingerprint or PIN"]
+    assert [chip.text() for chip in row.findChildren(Chip)] == ["Approval phone", "Fingerprint or PIN"]
     other = SoftApp("Another")  # a code works once
     other.scan(qr)
     assert other.call("POST", "/app/add", other.add_body(code), token=None)[0] == 400
-    assert phone_rows(shop.repo)[-1] == ("added", {"phone": "Boss's Samsung", "way": "app"})
-    assert log_cells(shop.repo.audit_entries()[0])[3].text == "Added Boss's Samsung (Boss OK app)"
+    assert phone_rows(shop.repo)[-1] == ("added", {"phone": "Boss's Samsung", "way": "app", "kind": "approval"})
+    assert log_cells(shop.repo.audit_entries()[0])[3].text == "Added Boss's Samsung (Boss OK app) as an approval phone"
 
 
 def test_the_app_must_prove_its_key_and_a_code_runs_out(shop):

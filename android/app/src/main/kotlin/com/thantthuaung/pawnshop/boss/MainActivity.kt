@@ -104,7 +104,14 @@ class MainActivity : ComponentActivity() {
     private var itemId = 0
 
     // 0.3.0: the copy of the records: the pages answer from it while the laptop isn't connected.
-    private val offline: Offline? by lazy { runCatching { Offline(Copies.get(this)) }.getOrNull() }
+    // 24 Nov 2026: on the shop's backup phone only; an approval phone keeps no copy (and never makes one).
+    @Volatile private var offlineOf: Pair<CopyStore, Offline>? = null
+    private val offline: Offline? get() {
+        if (!saved.isBackup) return null
+        val store = runCatching { Copies.get(this) }.getOrNull() ?: return null
+        offlineOf?.takeIf { it.first === store }?.let { return it.second }
+        return Offline(store).also { offlineOf = store to it }
+    }
     private var listFromCopy = false
     private var itemFromCopy = false
     private var lookupFromCopy = false // Look up's answer (a loan, the loans of a first line) came from the copy
@@ -161,6 +168,7 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 when (screen) {
                     Screen.ITEMS, Screen.SETUP -> finish()
+                    Screen.LOOKUP -> if (saved.isBackup) finish() else goTab(Screen.ITEMS) { showItems() }
                     Screen.SCAN -> { stopScan(); if (scanForRestore) showRestore() else showSetup(null) }
                     Screen.RESTORE -> if (restoring == null) outward { showMore() }
                     Screen.RESTORE_WAIT -> Unit // its Cancel button
@@ -170,12 +178,12 @@ class MainActivity : ComponentActivity() {
                     Screen.ABOUT -> if (saved.isSetUp) outward { showMore() } else showSetup(null)
                     Screen.ITEM -> backToList()
                     Screen.LOAN -> backToLookup()
-                    else -> goTab(Screen.ITEMS) { showItems() }
+                    else -> goTab(homeScreen()) { home() }
                 }
             }
         })
         if (saved.isSetUp) openPage(intent) else showSetup(null)
-        if (saved.isSetUp) Buzz.start(this) // the connection to the laptop: the copy (0.3.0), and the buzz if it is on
+        if (saved.isSetUp) Buzz.startIfNeeded(this) // the connection: the backup phone's copy (0.3.0), else the buzz if it is on
         testScan(intent)
         testLook(intent)
     }
@@ -187,13 +195,37 @@ class MainActivity : ComponentActivity() {
         testLook(intent)
     }
 
-    /** A tap on a buzz: the OK opens Approve, an item the list, the closing summary (0.2.4) Today; else the list. */
+    /** A tap on a buzz: the OK opens Approve, an item the list, the closing summary (0.2.4) Today; else the first page. */
     private fun openPage(intent: Intent?) {
         when (intent?.getStringExtra(Buzz.PAGE)) {
             Buzz.PAGE_APPROVE -> showApprove()
             Buzz.PAGE_TODAY -> showToday()
-            else -> showItems()
+            else -> home()
         }
+    }
+
+    /** 24 Nov 2026: the first page: Items to fetch on an approval phone, Look up on the shop's backup phone. */
+    private fun homeScreen(): Screen = if (saved.isBackup) Screen.LOOKUP else Screen.ITEMS
+
+    private fun home() = if (saved.isBackup) showLookup() else showItems()
+
+    /** The kind the laptop said, with an answer (the first time, or Admin changed it: an approval phone's copy goes). */
+    private fun kindFrom(body: JSONObject) = Kinds.heard(this, saved, Kinds.of(body))
+
+    private fun kindChanged() {
+        shell = null // the bottom bar has the kind's tabs
+        offlineOf = null
+        list = null
+        listFromCopy = false
+        lookup = null
+        found = null
+        shownLoan = null
+        lookupFromCopy = false
+        todayData = null
+        todayFromCopy = false
+        places.clear()
+        Buzz.startIfNeeded(this)
+        home()
     }
 
     /** Only in a test build (debuggable): the QR code's text handed to the app, for a phone with no camera to point. */
@@ -221,7 +253,7 @@ class MainActivity : ComponentActivity() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 || intent?.hasExtra("solid_bar") != true) return
         TabBar.solid = intent.getBooleanExtra("solid_bar", false)
         shell = null // made again, with the other bar
-        if (saved.isSetUp) main.post { showItems() }
+        if (saved.isSetUp) main.post { home() }
     }
 
     override fun onResume() {
@@ -232,6 +264,7 @@ class MainActivity : ComponentActivity() {
             Screen.ITEMS -> { lastList = 0L; showItems(keepPlace = true) }
             else -> Unit
         }
+        if (saved.isSetUp) Buzz.startIfNeeded(this) // the backup phone's connection, if Android stopped it
         if (saved.isSetUp) startPolling()
     }
 
@@ -285,6 +318,7 @@ class MainActivity : ComponentActivity() {
     // The set-up phone's frame (0.2.2): the header, the bars and the bottom bar stay in place;
     // only the page under them changes.
     private var shell: FrameLayout? = null
+    private var shellBackup = false // 24 Nov 2026: the frame was made for the shop's backup phone (its tabs)
     private var pages: FrameLayout? = null
     private var tabBar: TabBar? = null
     private var currentPage: View? = null
@@ -299,7 +333,12 @@ class MainActivity : ComponentActivity() {
 
     private var refresher: SwipeRefreshLayout? = null // the page's pull to refresh, if it has one
 
-    private fun tabOf(of: Screen): Int = when (of) {
+    private fun tabOf(of: Screen): Int = if (shellBackup) { // 24 Nov 2026: the backup phone: Look up and More
+        when (of) {
+            Screen.LOOKUP, Screen.LOAN -> 0
+            else -> 1
+        }
+    } else when (of) {
         Screen.ITEMS, Screen.ITEM -> 0
         Screen.APPROVE, Screen.PASSWORD -> 1
         Screen.LOOKUP, Screen.LOAN -> 2
@@ -398,12 +437,15 @@ class MainActivity : ComponentActivity() {
             addView(lost, banner())
             addView(holder, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
-        val bar = TabBar(ui, this, holder, listOf(
+        shellBackup = saved.isBackup
+        val lookUp = Ui.Tab(getString(R.string.tab_lookup), R.drawable.ic_tab_lookup) { goTab(Screen.LOOKUP) { showLookup() } }
+        val more = Ui.Tab(getString(R.string.tab_more), R.drawable.ic_tab_more) { goTab(Screen.MORE) { showMore() } }
+        // 24 Nov 2026: the shop's backup phone has no Items to fetch and approves nothing
+        val tabs = if (shellBackup) listOf(lookUp, more) else listOf(
             Ui.Tab(getString(R.string.tab_items), R.drawable.ic_tab_items) { goTab(Screen.ITEMS) { showItems() } },
             Ui.Tab(getString(R.string.tab_approve), R.drawable.ic_tab_approve) { goTab(Screen.APPROVE) { showApprove() } },
-            Ui.Tab(getString(R.string.tab_lookup), R.drawable.ic_tab_lookup) { goTab(Screen.LOOKUP) { showLookup() } },
-            Ui.Tab(getString(R.string.tab_more), R.drawable.ic_tab_more) { goTab(Screen.MORE) { showMore() } },
-        ), dotOn = 1)
+            lookUp, more)
+        val bar = TabBar(ui, this, holder, tabs, dotOn = if (shellBackup) -1 else 1)
         if (keyboard) bar.visibility = View.GONE
         val frame = FrameLayout(this).apply {
             setBackgroundColor(ui.color(R.color.page))
@@ -506,7 +548,7 @@ class MainActivity : ComponentActivity() {
      * "Remove animations" on, nothing moves.
      */
     private fun showInFrame(next: Screen, view: View, page: TabPage, motion: Motion) {
-        val frame = shell ?: makeShell()
+        val frame = shell?.takeIf { shellBackup == saved.isBackup } ?: makeShell()
         if (frame.parent !== root) {
             root.removeAllViews()
             root.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -595,13 +637,15 @@ class MainActivity : ComponentActivity() {
      * Asks the laptop; if it can't be reached, the copy answers (and says so). While the laptop is
      * known to be away, the copy answers at once (the poll keeps looking for the laptop).
      */
-    private fun <T> askOrCopy(fromLaptop: () -> T, fromCopy: () -> T?): Pair<T, Boolean> {
+    private fun <T> askOrCopy(needs: Int, fromLaptop: () -> T, fromCopy: () -> T?): Pair<T, Boolean> {
         if (status.second == false) fromCopy()?.let { return it to true }
         return try {
             fromLaptop() to false
         } catch (error: LaptopError) {
             if (!error.unreachable) throw error
-            fromCopy()?.let { it to true } ?: throw error
+            fromCopy()?.let { it to true }
+                ?: if (saved.isBackup) throw error // its copy isn't there yet
+                else throw LaptopError(getString(needs), unreachable = true) // 24 Nov 2026: an approval phone keeps no copy
         }
     }
 
@@ -640,6 +684,7 @@ class MainActivity : ComponentActivity() {
 
     /** From 7 days before the copy would delete itself (90 days without the laptop): the date, else null. */
     private fun deletesOn(): LocalDate? {
+        if (!saved.isBackup) return null // an approval phone keeps no copy
         if (saved.contactAt.isEmpty() || runCatching { !Copies.get(this).has() }.getOrDefault(true)) return null
         val on = LocalDateTime.parse(saved.contactAt, CopySync.STAMP).toLocalDate().plusDays(CopySync.KEEP_DAYS)
         return if (LocalDate.now() >= on.minusDays(CopySync.WARN_DAYS)) on else null
@@ -724,6 +769,10 @@ class MainActivity : ComponentActivity() {
         } catch (error: Exception) {
             return showSetup(getString(R.string.setup_key_failed, error.message ?: error.javaClass.simpleName))
         }
+        if (!SecureKeys.usable(Keys.securityLevel(), SecureKeys.testBuild(this))) { // 24 Nov 2026: never one only in software
+            Keys.delete()
+            return showSetup(getString(R.string.setup_no_secure_keys))
+        }
         Keys.confirmAndSign(this, getString(R.string.adding_prompt), getString(R.string.adding_prompt_sub),
             Protocol.addMessage(link.code)) { proof, problem ->
             if (proof == null) return@confirmAndSign showSetup(problem ?: getString(R.string.error_refused))
@@ -734,6 +783,8 @@ class MainActivity : ComponentActivity() {
                     val body = laptop.call("POST", "/app/add", JSONObject().put("code", link.code).put("name", saved.phoneName)
                         .put("key", key).put("proof", proof), address = address, pin = link.pin, port = link.port, token = null)
                     if (saved.phoneName.isBlank()) saved.phoneName = body.optString("phone") // the name the PC gave it
+                    saved.kindHeard = false // a phone set up again: its kind as the PC says now
+                    Kinds.heard(this, saved, Kinds.of(body))
                     Triple(address, body.getString("token"), body.optString("computer"))
                 }
                 main.post {
@@ -744,12 +795,13 @@ class MainActivity : ComponentActivity() {
                         saved.addresses = listOf(address) + link.addresses
                         saved.computer = computer
                         saved.token = token
-                        Buzz.start(this) // 0.3.0: connected from now on: the copy of the records comes at once
+                        Buzz.startIfNeeded(this) // the backup phone: connected from now on, its copy comes at once
                         listNote = getString(R.string.added, saved.phoneName) to true
                         main.removeCallbacks(forgetAdded)
                         main.postDelayed(forgetAdded, ADDED_SHOWN_MS) // it goes by itself
                         status = getString(R.string.status_connected, computer) to true
-                        showItems()
+                        shell = null
+                        if (saved.isBackup) showLookup() else showItems()
                     }.onFailure { showSetup(it.message) }
                 }
             }
@@ -785,6 +837,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun showItems(keepPlace: Boolean = false) {
         if (!saved.isSetUp) return showSetup(null)
+        if (saved.isBackup) return showLookup() // 24 Nov 2026: no Items to fetch on the backup phone
         val parts = itemsParts()
         val body = pageBody
         if (keepPlace && screen == Screen.ITEMS && body != null) {
@@ -903,7 +956,7 @@ class MainActivity : ComponentActivity() {
         val id = itemId
         items.execute {
             val outcome = runCatching {
-                askOrCopy({ FetchDetail.parse(laptop.reach("GET", "/app/items/$id")) },
+                askOrCopy(R.string.needs_items, { FetchDetail.parse(laptop.reach("GET", "/app/items/$id")) },
                     { offline?.item(id.toLong())?.let { FetchDetail.parse(it) } })
             }
             main.post {
@@ -989,7 +1042,8 @@ class MainActivity : ComponentActivity() {
         lastList = now
         items.execute {
             val outcome = runCatching {
-                askOrCopy({ FetchList.parse(laptop.reach("GET", "/app/items")) }, { offline?.items()?.let { FetchList.parse(it) } })
+                askOrCopy(R.string.needs_items, { FetchList.parse(laptop.reach("GET", "/app/items")) },
+                    { offline?.items()?.let { FetchList.parse(it) } })
             }
             main.post {
                 listFetching = false
@@ -1022,6 +1076,7 @@ class MainActivity : ComponentActivity() {
     /** The Approve page; `ticked`: the boss has just approved (a green tick, for a moment). */
     private fun showApprove(ticked: String? = null) {
         if (!saved.isSetUp) return showSetup(null)
+        if (saved.isBackup) return showLookup() // 24 Nov 2026: it approves nothing
         val parts = mutableListOf<View>()
         val request = waiting
         var left: TextView? = null
@@ -1268,7 +1323,8 @@ class MainActivity : ComponentActivity() {
         val amount = lookupAmount.toLongOrNull()
         io.execute {
             val outcome = runCatching {
-                askOrCopy({ Found.parse(laptop.reach("GET", path)) }, { offline?.find(day, amount)?.let { Found.parse(it) } })
+                askOrCopy(R.string.needs_lookup, { Found.parse(laptop.reach("GET", path)) },
+                    { offline?.find(day, amount)?.let { Found.parse(it) } })
             }
             main.post {
                 if (screen == Screen.LOOKUP) refreshed()
@@ -1296,7 +1352,7 @@ class MainActivity : ComponentActivity() {
         io.execute {
             val outcome = runCatching {
                 val stop = blocked()
-                askOrCopy({ Lookup.parse(laptop.reach("GET", "/app/lookup?code=" + Uri.encode(typed))) to null },
+                askOrCopy(R.string.needs_lookup, { Lookup.parse(laptop.reach("GET", "/app/lookup?code=" + Uri.encode(typed))) to null },
                     { offline?.lookup(typed, stop)?.let { Lookup.parse(it) to stop } })
             }
             main.post {
@@ -1334,7 +1390,7 @@ class MainActivity : ComponentActivity() {
         io.execute {
             val outcome = runCatching {
                 val stop = blocked()
-                askOrCopy({ Lookup.parse(laptop.reach("GET", "/app/loans/$id")) to null },
+                askOrCopy(R.string.needs_lookup, { Lookup.parse(laptop.reach("GET", "/app/loans/$id")) to null },
                     { offline?.loan(id.toLong(), stop)?.let { Lookup.parse(it) to stop } })
             }
             main.post {
@@ -1421,6 +1477,18 @@ class MainActivity : ComponentActivity() {
         if (!saved.isSetUp) return showSetup(null)
         val parts = mutableListOf<View>()
         if (screen == Screen.MORE || result?.first == getString(R.string.buzz_notify_refused)) result?.let { parts += ui.note(it.first, it.second) }
+        if (saved.isBackup) return showMoreBackup(parts)
+        parts += ui.button(getString(R.string.today_title), Ui.Kind.SECOND) { inward { showToday() } }
+        parts += ui.button(getString(R.string.recent_title), Ui.Kind.SECOND) { inward { showHistory() } }
+        parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { inward { showChangePassword() } }
+        parts += buzzCard()
+        parts += ui.button(getString(R.string.about_title), Ui.Kind.SECOND) { inward { showAbout() } }
+        show(Screen.MORE, tabPage(Screen.MORE, getString(R.string.more_title), parts))
+        startPolling()
+    }
+
+    /** 24 Nov 2026: More on the shop's backup phone: its copy, Restore a PC, About; no OKs, no money of the day. */
+    private fun showMoreBackup(parts: MutableList<View>) {
         val note = runCatching { Copies.get(this).state()?.note }.getOrNull().orEmpty()
         if (note.isNotEmpty()) { // 0.3.0: the PC was restored from an older backup; this phone had newer records
             parts += ui.notice(getString(R.string.copy_newer_title), note)
@@ -1429,14 +1497,17 @@ class MainActivity : ComponentActivity() {
                 showMore()
             }
         }
-        parts += ui.button(getString(R.string.today_title), Ui.Kind.SECOND) { inward { showToday() } }
-        parts += ui.button(getString(R.string.recent_title), Ui.Kind.SECOND) { inward { showHistory() } }
-        parts += ui.button(getString(R.string.change_title), Ui.Kind.SECOND) { inward { showChangePassword() } }
-        parts += buzzCard()
-        parts += ui.button(getString(R.string.about_title), Ui.Kind.SECOND) { inward { showAbout() } }
+        val free = Buzz.unrestricted(this)
+        val card = ui.card(ui.text(getString(R.string.backup_title), 20f, bold = true),
+            ui.text(getString(R.string.backup_hint), 16f, R.color.secondary),
+            ui.text(copyFacts(), 16f), gap = 8)
+        card.add(ui.note(getString(if (free) R.string.buzz_battery_ok else R.string.backup_battery_not), free), top = ui.dp(10))
+        if (!free) card.add(ui.button(getString(R.string.buzz_battery_button), Ui.Kind.SECOND) { askBattery() }, top = ui.dp(10))
+        parts += card
         if (runCatching { Copies.get(this).has() }.getOrDefault(false)) { // 0.3.0: a new or repaired PC
             parts += ui.button(getString(R.string.more_restore), Ui.Kind.SECOND) { inward { showRestore() } }
         }
+        parts += ui.button(getString(R.string.about_title), Ui.Kind.SECOND) { inward { showAbout() } }
         show(Screen.MORE, tabPage(Screen.MORE, getString(R.string.more_title), parts))
         startPolling()
     }
@@ -1659,13 +1730,16 @@ class MainActivity : ComponentActivity() {
         saved.computer = computer
         saved.token = token
         saved.pcLatest = -1L // what the old laptop said of its copy counts no more
-        Buzz.start(this)
+        saved.kind = Kinds.BACKUP // 24 Nov 2026: the PC adds a phone that restored it back as the shop's backup phone
+        saved.kindHeard = true
+        shell = null
+        Buzz.startIfNeeded(this)
         Buzz.nudge(this)
         status = getString(R.string.status_looking) to null
         val parts = listOf<View>(
             ui.note(getString(R.string.restore_done_title, computer), true),
             ui.text(getString(R.string.restore_done), 18f),
-            ui.button(getString(R.string.restore_done_ok)) { goTab(Screen.ITEMS) { showItems() } },
+            ui.button(getString(R.string.restore_done_ok)) { goTab(homeScreen()) { home() } },
         )
         show(Screen.RESTORE, tabPage(Screen.MORE, getString(R.string.restore_title), parts))
     }
@@ -1698,7 +1772,7 @@ class MainActivity : ComponentActivity() {
             return askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         saved.buzz = true
-        Buzz.start(this)
+        Buzz.startIfNeeded(this)
         showMore()
         if (!Buzz.unrestricted(this)) askBattery()
     }
@@ -1706,7 +1780,7 @@ class MainActivity : ComponentActivity() {
     private fun buzzOff() {
         saved.buzz = false
         Buzz.clear(this)
-        Buzz.start(this) // 0.3.0: it stays connected for the copy, without buzzing (its notification says so)
+        Buzz.startIfNeeded(this) // 24 Nov 2026: an approval phone keeps no copy: no background connection without the buzz
         showMore()
     }
 
@@ -1757,10 +1831,13 @@ class MainActivity : ComponentActivity() {
                     lastFind = SystemClock.elapsedRealtime()
                     laptop.call("GET", "/app/requests", address = laptop.find())
                 }
+                kindFrom(body)
                 Waiting.list(body)
             }
             main.post {
                 fetching = false
+                // 24 Nov 2026: Admin changed this phone's kind (heard here or by the background connection): its pages
+                if (outcome.isSuccess && screen in tabScreens && shell != null && shellBackup != saved.isBackup) return@post kindChanged()
                 onFetched(outcome)
             }
         }
@@ -1895,6 +1972,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun showToday(again: Boolean = false) {
         if (!saved.isSetUp) return showSetup(null)
+        if (saved.isBackup) return showMore() // 24 Nov 2026: no money of the day on the backup phone
         if (!again) Buzz.clearSummary(this)
         show(Screen.TODAY, tabPage(Screen.MORE, getString(R.string.today_title), todayParts()) { pulled(Screen.TODAY) })
         if (!again) {
@@ -1932,6 +2010,8 @@ class MainActivity : ComponentActivity() {
         if (data.warning.isNotEmpty()) parts += ui.notice(getString(R.string.today_not_done), data.warning)
         if (data.changed.isNotEmpty()) parts += ui.notice(data.changed, data.said)
         else parts += ui.text(data.summary, 16f, R.color.secondary, bold = true)
+        // 24 Nov 2026: the last USB backup, the shop's backup phone (amber when something is to do)
+        data.notes.forEach { parts += if (it.warn) ui.notice(it.text, "") else ui.text(it.text, 16f, R.color.secondary) }
         parts += small(getString(R.string.today_read_only))
         parts += back { showMore() }
         return parts
@@ -1946,7 +2026,7 @@ class MainActivity : ComponentActivity() {
         io.execute {
             val outcome = runCatching {
                 val stop = blocked()
-                askOrCopy({ Today.parse(laptop.reach("GET", "/app/today")) to null },
+                askOrCopy(R.string.needs_today, { Today.parse(laptop.reach("GET", "/app/today")) to null },
                     { offline?.todayPage(stop)?.let { Today.parse(it) to stop } })
             }
             main.post {
@@ -2073,19 +2153,26 @@ class MainActivity : ComponentActivity() {
                 ?: getString(R.string.b0_first_install, version), null),
             Triple(R.string.b0_phone, Facts.phoneName(Build.MANUFACTURER, Build.MODEL), null),
             Triple(R.string.b0_android, getString(R.string.b0_android_value, Build.VERSION.RELEASE, Build.VERSION.SDK_INT), null),
-            Triple(R.string.b0_fingerprint, getString(when (bio) {
-                BiometricManager.BIOMETRIC_SUCCESS -> R.string.b0_fingerprint_ready
-                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> R.string.b0_fingerprint_none
+            Triple(R.string.b0_fingerprint, getString(when {
+                bio == BiometricManager.BIOMETRIC_SUCCESS -> R.string.b0_fingerprint_ready
+                saved.isBackup -> R.string.b0_fingerprint_pin // 24 Nov 2026: its screen lock PIN is enough
+                bio == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> R.string.b0_fingerprint_none
                 else -> R.string.b0_fingerprint_no_sensor
-            }), bio == BiometricManager.BIOMETRIC_SUCCESS),
+            }), if (saved.isBackup && bio != BiometricManager.BIOMETRIC_SUCCESS) null else bio == BiometricManager.BIOMETRIC_SUCCESS),
             Triple(R.string.b0_screen_lock, getString(if (lock) R.string.b0_screen_lock_set else R.string.b0_screen_lock_none), lock),
             Triple(R.string.b0_secure_chip, getString(
                 if (packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)) R.string.b0_strongbox
                 else R.string.b0_no_strongbox), null),
+            keysRow(), // 24 Nov 2026
             Triple(R.string.about_font, getString(R.string.about_font_value), null),
             Triple(R.string.about_laptop, if (saved.isSetUp) getString(R.string.about_laptop_value, saved.computer, saved.address, saved.port)
                 else getString(R.string.about_not_set_up), null),
-            Triple(R.string.about_copy, copyFacts(), null), // 0.3.0
+            Triple(R.string.about_kind, getString(when {
+                !saved.isSetUp || !saved.kindHeard -> R.string.about_kind_not_yet
+                saved.isBackup -> R.string.about_kind_backup
+                else -> R.string.about_kind_approval
+            }), null),
+            Triple(R.string.about_copy, if (saved.isBackup) copyFacts() else getString(R.string.about_copy_approval), null), // 0.3.0
             Triple(R.string.b0_signed_by, signer?.let { Facts.inLines(Facts.sha256Fingerprint(it)) } ?: getString(R.string.b0_unknown), null),
         )
         val card = ui.card()
@@ -2105,6 +2192,30 @@ class MainActivity : ComponentActivity() {
         } else {
             show(Screen.ABOUT, page(ui.header(getString(R.string.about_title), getString(R.string.about_subtitle)), parts))
         }
+    }
+
+    /** Where the app's keys are kept (24 Nov 2026): the secure chip or the phone's secure area; never software only. */
+    private fun keysRow(): Triple<Int, String, Boolean?> {
+        fun words(level: String) = getString(when (level) {
+            SecureKeys.STRONGBOX -> R.string.about_keys_strongbox
+            SecureKeys.TEE -> R.string.about_keys_tee
+            SecureKeys.SOFTWARE -> R.string.about_keys_software
+            else -> R.string.about_keys_none
+        })
+        val sign = Keys.securityLevel()
+        val levels = mutableListOf(sign)
+        val lines = mutableListOf(getString(R.string.about_keys_sign, words(sign)))
+        if (saved.isBackup) {
+            val copy = CopyKey.securityLevel()
+            levels += copy
+            lines += getString(R.string.about_keys_copy, words(copy))
+        }
+        val good = when {
+            levels.any { it == SecureKeys.SOFTWARE } -> false
+            levels.all { SecureKeys.hardware(it) } -> true
+            else -> null
+        }
+        return Triple(R.string.about_keys, lines.joinToString("\n"), good)
     }
 
     /** About this phone (0.3.0): the copy's change number, when it last caught up, its last check, the copies saved. */

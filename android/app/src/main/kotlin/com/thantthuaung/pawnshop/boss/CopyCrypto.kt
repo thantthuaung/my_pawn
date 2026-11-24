@@ -28,9 +28,9 @@ object CopyKey {
     private const val ALIAS = "boss-ok-copy"
     private const val PREFS = "copy"
 
-    private fun chipKey(): SecretKey {
+    private fun chipKey(testBuild: Boolean): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as SecretKey?)?.let { return it }
+        (store.getKey(ALIAS, null) as SecretKey?)?.let { if (SecureKeys.usable(level(it), testBuild)) return it }
         fun make(strongBox: Boolean): SecretKey = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -39,12 +39,23 @@ object CopyKey {
                 .setIsStrongBoxBacked(strongBox)
                 .build())
         }.generateKey()
-        return try {
+        val key = try {
             make(strongBox = true)
         } catch (none: StrongBoxUnavailableException) {
-            make(strongBox = false)
+            make(strongBox = false) // the phone's secure area (TEE): hardware too
         }
+        if (!SecureKeys.usable(level(key), testBuild)) { // 24 Nov 2026: never a key kept only in software
+            runCatching { store.deleteEntry(ALIAS) }
+            throw CopyError("this phone has no secure key store: it can't keep the copy safely")
+        }
+        return key
     }
+
+    /** Where the copy's key is kept (About this phone shows it). */
+    fun securityLevel(): String = runCatching {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as SecretKey?)?.let { level(it) } ?: SecureKeys.NONE
+    }.getOrDefault(SecureKeys.NONE)
 
     /** The copy's key: made once; if it can't be unwrapped any more, a new one (the old copy can't be read: it goes). */
     @Synchronized
@@ -54,13 +65,13 @@ object CopyKey {
             runCatching {
                 val data = Base64.getDecoder().decode(wrapped)
                 return Cipher.getInstance("AES/GCM/NoPadding").apply {
-                    init(Cipher.DECRYPT_MODE, chipKey(), GCMParameterSpec(128, data, 0, 12))
+                    init(Cipher.DECRYPT_MODE, chipKey(SecureKeys.testBuild(context)), GCMParameterSpec(128, data, 0, 12))
                 }.doFinal(data, 12, data.size - 12)
             }
         }
         File(context.noBackupFilesDir, "copy").deleteRecursively()
         val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, chipKey()) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, chipKey(SecureKeys.testBuild(context))) }
         val sealed = cipher.iv + cipher.doFinal(secret)
         prefs.edit().putString("key", Base64.getEncoder().encodeToString(sealed)).commit()
         return secret

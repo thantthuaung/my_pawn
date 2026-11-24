@@ -40,6 +40,7 @@ EVENTS: dict[str, str | None] = {
     "add a phone: refused": "add_failed",
     "phone added": "added",
     "phone removed": "removed",
+    "phone kind": "kind",
     "password changed": None,
     "port": "port",
 }
@@ -396,6 +397,21 @@ class RepoStorage:
         return page
 
     # ------------------------------------------------------------ the phones' live copy (Boss OK 0.3.0)
+
+    def last_usb_backup(self) -> str | None:
+        """When Admin → Backup → Back up now last saved a copy (the USB backup the boss takes home)."""
+        with self.lock:
+            return self.repo.get_setting("last_backup_at")
+
+    def phone_copies(self) -> dict:
+        """Each phone's copy, as Admin shows it (the shop's backup phone's)."""
+        with self.lock:
+            return self.repo.phone_copies()
+
+    def shop_hours(self) -> tuple:
+        """The shop's opening and closing times (Admin)."""
+        with self.lock:
+            return self.repo.opening_time(), self.repo.closing_time()
 
     def copy_latest(self) -> tuple[str, int]:
         """(the generation, the newest change number): the buzz looks at it often."""

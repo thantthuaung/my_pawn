@@ -908,17 +908,75 @@ PHONES_HINT = (
 PHONES_EMPTY = "No phone yet. The password is typed on the PC, as now."
 PHONE_APP_CHECK = "Fingerprint or PIN"
 REMOVE_PHONE = "Remove"
-ADD_PHONE = "Add a phone"
-ADD_PHONE_HINT = "The boss's OK, then scan the QR code in the Boss OK app on the new phone."
+ADD_PHONE = "Add an approval phone"
+ADD_BACKUP_PHONE = "Add the shop's backup phone"
+ADD_PHONE_HINT = (
+    "Approval phones (the boss's, and others that go out) approve, and keep no copy of the records. The shop's "
+    "backup phone never leaves the shop: it keeps an encrypted copy for when the laptop is off, and approves "
+    "nothing. The boss's OK, then scan the QR code in the Boss OK app on the new phone."
+)
+ADD_KIND_LINE = {
+    "approval": "An approval phone: it approves, and keeps no copy of the records.",
+    "backup": "The shop's backup phone: it keeps the copy of the records, and approves nothing.",
+}
+PHONE_KIND_CHIP = {"approval": "Approval phone", "backup": "Shop backup phone"}
+MAKE_KIND = {"approval": "Make it the shop's backup phone", "backup": "Make it an approval phone"}
+ACTION_PHONE_KIND = "Make {name} {kind}"
+PHONE_KIND_CHANGED = {
+    "approval": "{name} is an approval phone now. It deletes its copy of the records when it next connects.",
+    "backup": "{name} is the shop's backup phone now. It takes a copy of the records when it next connects.",
+}
 ADD_PHONE_FIRST = "The boss password, once. After this phone, the boss approves on his phone."
 SHOW_ADD_QR = "Show the QR code"
 ADD_PHONE_QR = "On the new phone, open Boss OK → Scan the QR code, and point the camera here."
 ADD_PHONE_EXPIRES = "Works once, for 5 minutes."
 HIDE_QR = "Hide the QR code"
-ACTION_ADD_PHONE = "Add a phone"
+ACTION_ADD_PHONE = "Add an approval phone"
+ACTION_ADD_BACKUP_PHONE = "Add the shop's backup phone"
 ACTION_REMOVE_PHONE = "Remove the phone {name}"
 PHONE_ADDED_IN_APP = "Added: {name}, in the Boss OK app."
 PHONE_REMOVED_RESULT = "Removed: {name}. It opens nothing any more."
+
+
+def _since(moment: datetime, today: date) -> str:
+    """2:14 PM, or 20 Nov 2026 · 2:14 PM on another day."""
+    return clock_time(moment) if moment.date() == today else moment_text(moment)
+
+
+def backup_state_text(connected: bool, up_to_date: bool, since: datetime, today: date) -> str:
+    """The shop's backup phone in Admin: Connected · its copy is up to date / Away since 2:14 PM"""
+    if connected:
+        return "Connected · its copy is up to date" if up_to_date else "Connected · its copy is catching up"
+    return f"Away since {_since(since, today)}"
+
+
+def backup_phone_note(name: str, connected: bool, up_to_date: bool, since: datetime, today: date) -> str:
+    """The closing summary: Shop backup phone: up to date / away since 2:14 PM"""
+    who = f"Shop backup phone ({name})" if name else "Shop backup phone"
+    if connected:
+        return f"{who}: {'up to date' if up_to_date else 'catching up'}"
+    return f"{who}: away since {_since(since, today)}"
+
+
+def backup_away(name: str, since: datetime, today: date) -> str:
+    """The PC's header, after 30 minutes away in shop hours: Backup phone away since 2:14 PM"""
+    return f"Backup phone{f' ({name})' if name else ''} away since {_since(since, today)}"
+
+
+def usb_note(at: str | None, now: datetime) -> tuple[str, bool]:
+    """The closing summary: Last USB backup: yesterday 6:05 PM; a warning when more than a day old."""
+    if not at:
+        return "No USB backup yet: take one tonight", True
+    moment = datetime.fromisoformat(at)
+    if moment.date() == now.date():
+        when = f"today {clock_time(moment)}"
+    elif (now.date() - moment.date()).days == 1:
+        when = f"yesterday {clock_time(moment)}"
+    else:
+        when = moment_text(moment)
+    if now - moment > timedelta(days=1):
+        return f"Last USB backup: {when}: more than a day ago. Take one tonight", True
+    return f"Last USB backup: {when}", False
 
 
 def phone_detail(added: str, last_used: str | None) -> str:
@@ -1159,10 +1217,14 @@ def password_changed_on_phone(phone: str) -> str:
     return f"Changed on the boss's phone ({phone})"
 
 
+# The two kinds of phone (24 Nov 2026)
+PHONE_KIND_NAMES = {"approval": "an approval phone", "backup": "the shop's backup phone"}
+
 PHONE_LOG_WHAT = {
     "approved": "Boss's OK", "refused": "Boss's OK", "expired": "Boss's OK", "cancelled": "Boss's OK",
     "check_failed": "Boss's OK", "wrong_password": "Wrong password", "waiting": "Wrong password",
     "added": "Boss's phones", "removed": "Boss's phones", "add_failed": "Boss's phones", "port": "Phone link",
+    "kind": "Boss's phones",
     # From before B5 (18 Nov 2026): the phone web page's settings. The rows stay, and read as before.
     "name": "Phone page", "address": "Phone page", "options": "Phone page",
 }
@@ -1190,8 +1252,13 @@ def phone_log_text(event: str | None, details: str | None) -> str:
         return f"{action}: approved on {phone} {way}"
     if event == "check_failed" and d.get("way") == "app":
         return f"{action}: the fingerprint check failed in the Boss OK app on {phone}"
-    if event == "added" and d.get("way") == "app":
-        return f"Added {phone} (Boss OK app)"
+    if event == "added" and d.get("kind") == "backup":
+        return f"Added {phone} (Boss OK app) as the shop's backup phone"
+    if event == "added" and d.get("way") in ("app", "restore"):
+        return f"Added {phone} (Boss OK app)" + (" as an approval phone" if d.get("kind") == "approval" else "")
+    if event == "kind":
+        return f"{phone}: now {PHONE_KIND_NAMES.get(d.get('new', ''), d.get('new', ''))}" + (
+            " (its copy of the records is deleted)" if d.get("new") == "approval" else "")
     texts = {
         "refused": f"{action}: refused on {phone}",
         "expired": f"{action}: no answer in 60 seconds",
@@ -1247,6 +1314,8 @@ FOLDER_REASON = "Changed in Admin"
 BACKED_UP = "Backup saved: {path}"
 BACKUP_FOLDER_MISSING = "The backup folder {folder} can't be found. Plug in the USB drive, or press Change folder."
 BACKUP_FAILED = "The backup was not saved: {reason}"
+USB_OLD = "More than a day ago: back up to the USB drive tonight. It is the copy for a fire or a burglary."
+USB_NEVER = "No USB backup yet: back up to the USB drive tonight. It is the copy for a fire or a burglary."
 RESTORE_TITLE = "Restore from a backup"
 RESTORE_HINT = "Replaces all current records with the backup file. A copy of the current records is made first."
 CHOOSE_BACKUP_FILE = "Choose backup file…"

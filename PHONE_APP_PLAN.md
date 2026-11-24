@@ -51,9 +51,10 @@
   tested and reported: **A** (done) the cancels (Cancel lost receipt with the boss's OK; a redeem,
   renewal or partial payment of today on the wrong loan, spec 3.15; PC database version 19; the
   rules' version 2, as a cancelled payment is in no total on the phones either) and the red
-  warning before restoring older records than the PC has; **B** two kinds of phone (approval
-  phones keep no copy; the shop's backup phone keeps it, the Infinix), the USB reminder and the
-  backup phone's warning; **C** stage 6, payments taken on paper (version 20). Then 7 (the home
+  warning before restoring older records than the PC has; **B** (done) two kinds of phone (approval
+  phones keep no copy; the shop's backup phone keeps it, the Infinix: Look up and More only, its
+  PIN for Restore; spec 6.12), keys never kept only in software, the USB reminder and the backup
+  phone's warning; **C** stage 6, payments taken on paper (version 20). Then 7 (the home
   and shop tests, the battery over a full day).
 - **A PC restored from an older USB backup must never wipe newer records from the phones**
   (Thant, 20 Nov 2026; built in stages 3 and 5, each with tests):
@@ -373,6 +374,12 @@ is read-only: none of these change the records.
   answer. `GET /app/restore/state?code=&ticket=` → `{state: checking|ready|restored|failed|cancelled,
   problem, computer}`, and once restored `token` (to that ticket only: the phone is added).
   `POST /app/restore/cancel {code}`. No token for these: the code from the PC's screen is the proof.
+- Two kinds of phone (24 Nov 2026): `/app/requests`, `/app/wait` and `/app/add` add `kind`
+  (`approval` or `backup`); the phone keeps what it last heard. A backup phone gets no requests, items
+  or summary in the wait, and `/app/items…`, `/app/today`, `/app/history`, `/app/approve…`,
+  `/app/refuse` and `/app/change-password` answer 400 for it; an approval phone gets no `copy` in the
+  wait, and `/app/copy/…` answer 400 for it. The closing summary and `/app/today` add `notes`:
+  `[{text, warn}]` (the last USB backup, the shop's backup phone).
 
 ## The signing key
 

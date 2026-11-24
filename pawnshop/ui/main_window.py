@@ -149,6 +149,10 @@ class MainWindow(QMainWindow):
         when.addWidget(self.today_label, 0, Qt.AlignmentFlag.AlignRight)
         if is_sample:
             when.addWidget(Chip(s.SAMPLE_BANNER, "sample"), 0, Qt.AlignmentFlag.AlignRight)
+        # 24 Nov 2026: the shop's backup phone away 30 minutes in shop hours (looked at every 30 seconds)
+        self.backup_warning = Chip("", "warning")
+        self.backup_warning.hide()
+        when.addWidget(self.backup_warning, 0, Qt.AlignmentFlag.AlignRight)
         when.addStretch()
         row.addLayout(when)
         self.lock_button = button(s.LOCK, icon="lock")
@@ -210,8 +214,10 @@ class MainWindow(QMainWindow):
             signal.connect(self._show_lost_count)
         store.restored.connect(self.counter.next_customer)
         self.night_gate.locked.connect(self.night_entry.back_to_today)  # the boss's date lasts only while open
+        store.day_timer.timeout.connect(self._show_backup_warning)  # every 30 seconds
         self._show_today()
         self._show_lost_count()
+        self._show_backup_warning()
         self.starting = True  # a tab the app opens by itself asks nobody's phone
         self._open_first()
         self.starting = False
@@ -326,6 +332,10 @@ class MainWindow(QMainWindow):
 
     def _show_today(self) -> None:
         self.today_label.setText(s.today_header(self.store.today()))
+
+    def _show_backup_warning(self) -> None:
+        """The shop's backup phone away 30 minutes in shop hours: said in the header (24 Nov 2026)."""
+        self.backup_warning.set(self.store.backup_phone_warning(), "warning")
 
     def closeEvent(self, event: QCloseEvent) -> None:
         unsaved = self.night_entry.unsaved_count()

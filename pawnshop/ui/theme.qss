@@ -133,6 +133,12 @@ QFrame#tile {
     border-radius: 12px;
 }
 
+/* Admin → Backup: the last USB backup more than a day old, or none (24 Nov 2026) */
+QFrame#tile[warn="true"] {
+    background: #FEF3C7;
+    border: 1px solid #F3D27A;
+}
+
 QFrame#loanCard {
     background: #FFFFFF;
     border: 1px solid #DDE2E8;

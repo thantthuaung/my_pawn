@@ -10,17 +10,19 @@
     <string name="setup_subtitle">The boss\'s OK for the shop\'s PC, on this phone.</string>
     <string name="setup_steps_title">Set up this phone</string>
     <string name="setup_step1">1. Be on the shop\'s Wi-Fi.</string>
-    <string name="setup_step2">2. On the PC: Admin → Boss\'s phones → Add a phone.</string>
+    <string name="setup_step2">2. On the PC: Admin → Boss\'s phones → Add an approval phone (or Add the shop\'s backup phone).</string>
     <string name="setup_step3">3. Press Scan the QR code below and point the camera at the PC.</string>
     <string name="setup_name">Name of this phone (the PC shows it)</string>
     <string name="setup_name_hint">e.g. Boss\'s Samsung</string>
     <string name="setup_scan">Scan the QR code</string>
     <string name="setup_camera_refused">The camera is needed once, to read the QR code. Press Scan the QR code again and allow it.</string>
-    <string name="setup_not_ours">That is not the QR code from Admin → Boss\'s phones → Add a phone. Try again.</string>
+    <string name="setup_not_ours">That is not the QR code from Admin → Boss\'s phones (Add an approval phone, or Add the shop\'s backup phone). Try again.</string>
     <string name="setup_key_failed">This phone could not make its key: %1$s</string>
+    <!-- 24 Nov 2026: a key kept only in software is never used -->
+    <string name="setup_no_secure_keys">This phone has no secure key store, so Boss OK can\'t keep its key safe on it. Use another phone.</string>
     <string name="setup_removed">This phone was removed on the PC. To use it again, add it again.</string>
     <string name="scan_point">Point the camera at the QR code on the PC</string>
-    <string name="scan_hint">Admin → Boss\'s phones → Add a phone. The code works once, for 5 minutes.</string>
+    <string name="scan_hint">Admin → Boss\'s phones → Add an approval phone, or Add the shop\'s backup phone. The code works once, for 5 minutes.</string>
     <string name="adding_subtitle">Adding this phone</string>
     <string name="adding_key">Making this phone\'s key…</string>
     <string name="adding_prompt">Add this phone to the shop</string>
@@ -97,8 +99,9 @@
     <string name="buzz_channel_listening">Listening for the shop\'s PC</string>
     <string name="buzz_channel_asks">The PC asks for your OK</string>
     <string name="buzz_listening">Boss OK is connected to the shop\'s PC</string>
-    <string name="buzz_listening_detail">It keeps a copy of the records and buzzes when the PC asks for your OK.</string>
-    <string name="buzz_listening_copy">It keeps a copy of the shop\'s records up to date. The buzz is off.</string>
+    <string name="buzz_listening_detail">It buzzes when the PC asks for your OK.</string>
+    <string name="buzz_listening_copy">Asking the PC what this phone is for.</string>
+    <string name="buzz_listening_backup">The shop\'s backup phone: it keeps the copy of the records up to date.</string>
     <string name="buzz_asks">The PC asks for your OK</string>
     <string name="buzz_asks_locked">Unlock the phone and open Boss OK.</string>
 
@@ -198,6 +201,26 @@
     <string name="copy_update_for_totals">Update Boss OK to see totals offline</string>
     <string name="copy_date_wrong">The phone\'s date looks wrong: the laptop\'s last time was %1$s. Check the date and time in the phone\'s settings.</string>
     <string name="copy_done_needs">Done needs the laptop.</string>
+    <!-- 24 Nov 2026: an approval phone keeps no copy of the records -->
+    <string name="needs_items">Items to fetch need the laptop. This phone keeps no copy of the records.</string>
+    <string name="needs_lookup">Look up needs the laptop. This phone keeps no copy of the records.</string>
+    <string name="needs_today">Today needs the laptop. This phone keeps no copy of the records.</string>
+    <string name="backup_title">The shop\'s backup phone</string>
+    <string name="backup_hint">It keeps the copy of the records: Look up works when the laptop is off, and it can restore a PC. It approves nothing and shows no money of the day. Keep it in the shop, on the charger.</string>
+    <string name="backup_battery_not">Battery: Android may stop it with the screen off. Let it run in the background, or the copy falls behind.</string>
+    <string name="about_kind">What this phone is for</string>
+    <string name="about_kind_approval">An approval phone: it approves, and keeps no copy of the records</string>
+    <string name="about_kind_backup">The shop\'s backup phone: it keeps the copy of the records, and approves nothing</string>
+    <string name="about_kind_not_yet">Not known yet: the PC says when it is connected</string>
+    <string name="about_copy_approval">None: an approval phone keeps no copy of the records</string>
+    <string name="about_keys">Where the app\'s keys are kept</string>
+    <string name="about_keys_strongbox">The secure chip (StrongBox)</string>
+    <string name="about_keys_tee">The phone\'s secure area (TEE)</string>
+    <string name="about_keys_software">Software only: not safe. Use another phone.</string>
+    <string name="about_keys_none">No key yet</string>
+    <string name="about_keys_sign">Sign-in key: %1$s</string>
+    <string name="about_keys_copy">Copy\'s key: %1$s</string>
+    <string name="b0_fingerprint_pin">Not needed: the backup phone uses its screen lock PIN</string>
     <string name="copy_approve_needs">Approving needs the laptop</string>
     <string name="copy_approve_needs_hint">A request shows here when the laptop is connected again.</string>
     <string name="copy_newer_title">Records kept on this phone</string>
@@ -216,7 +239,7 @@
 
     <!-- 0.3.0, stage 5: a PC restored from this phone -->
     <string name="more_restore">Restore a PC from this phone</string>
-    <string name="setup_restore_code">That code is for restoring a PC. To set this phone up: on the PC, Admin → Boss\'s phones → Add a phone.</string>
+    <string name="setup_restore_code">That code is for restoring a PC. To set this phone up: on the PC, Admin → Boss\'s phones → Add an approval phone, or Add the shop\'s backup phone.</string>
     <string name="restore_title">Restore a PC</string>
     <string name="restore_steps_title">Restore a PC from this phone</string>
     <string name="restore_step1">1. On the new or repaired PC: Admin → Backup → Restore from the boss\'s phone.</string>
