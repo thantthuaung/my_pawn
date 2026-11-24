@@ -226,9 +226,12 @@ class Answers(private val rows: Rows) {
 
     /** The day's figures, as the PC's closing.figures: Total collected as Reports works it out. */
     private fun figures(day: LocalDate): Words.Figures {
+        // A payment cancelled on the wrong loan (the PC's database version 19) is in no total (rules version 2)
+        val kept = if (hasColumn("transactions", "cancelled_at")) " AND t.cancelled_at IS NULL" else ""
         val payments = rows.query(
             "SELECT t.type, t.total_paid FROM transactions t JOIN loans l ON l.id = t.loan_id" +
-                " WHERE t.business_date = ? AND t.type IN ('redeem', 'renew', 'partial', 'add_money') ORDER BY t.id", day.toString())
+                " WHERE t.business_date = ? AND t.type IN ('redeem', 'renew', 'partial', 'add_money')$kept ORDER BY t.id",
+            day.toString())
         val collected = payments.sumOf { long(it, "total_paid") ?: 0L }
         val itemsOut = payments.count { text(it, "type") == "redeem" }.toLong()
         val withBoss = long(one("SELECT COUNT(*) AS n $JOBS WHERE w.given_back_at IS NULL")!!, "n")!!
@@ -236,6 +239,9 @@ class Answers(private val rows: Rows) {
         val openCounts = long(one("SELECT COUNT(*) AS n FROM count_jobs WHERE status = 'waiting'")!!, "n")!!
         return Words.Figures(collected, itemsOut, withBoss, notDone, openCounts)
     }
+
+    private fun hasColumn(table: String, column: String): Boolean =
+        rows.query("PRAGMA table_info(\"$table\")").any { it["name"] == column }
 
     private fun closingTime(): LocalTime = try {
         setting("closing_time")?.let { LocalTime.parse(it) } ?: DEFAULT_CLOSING

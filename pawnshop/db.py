@@ -724,6 +724,14 @@ def _v18_live_copy(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v19_cancelled_payments(conn: sqlite3.Connection) -> None:
+    # 24 Nov 2026 (spec 3.15): a redeem, renewal or partial payment taken today on the wrong
+    # loan is cancelled with the boss's OK: kept, crossed out, with when and why; the loan is
+    # as it was before (the payment keeps what it changed in `undo`).
+    conn.execute("ALTER TABLE transactions ADD COLUMN cancelled_at TEXT")
+    conn.execute("ALTER TABLE transactions ADD COLUMN cancel_reason TEXT")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -745,6 +753,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v16_items_while_counted,
     _v17_closing_summaries,
     _v18_live_copy,
+    _v19_cancelled_payments,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

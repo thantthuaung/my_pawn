@@ -776,26 +776,93 @@ def test_editing_a_case_on_screen(shop):
     lost.edit_button.click()
     lost.edit_no.click()
     assert lost.edit_card.isHidden()
-    lost.receipt_found_button.click()
-    lost.found_yes.click()
+    cancel_lost(lost)
     assert lost.closed_card.isVisible() and not lost.edit_button.isVisible()  # a closed case is kept as it was
 
 
-def test_receipt_found_is_for_staff_and_frees_the_counter(shop):
+def cancel_lost(lost, password=PASSWORD):
+    """Cancel lost receipt, with no phone added: the first line ticked, the reason as filled in, the password."""
+    lost.receipt_found_button.click()
+    lost.found_tick.setChecked(True)
+    lost.found_password.setText(password)
+    lost.found_yes.click()
+
+
+def test_cancel_lost_receipt_checks_the_first_line_says_why_and_needs_the_boss(shop):
+    """Spec 3.10 (24 Nov 2026): the customer found the receipt. Staff check its first line, say why
+    ("Receipt found" to start with), and the boss says OK (here, with no phone added, the password):
+    the block on the Counter protects a stolen receipt too. The loan is exactly as before."""
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-19", name="U Mya")
+    case = with_loan(shop.repo, loan)
+    row = "SELECT * FROM loans WHERE id = ?"
+    before = tuple(shop.repo.conn.execute(row, (loan.id,)).fetchone())
+    lost = open_lost(shop)
+    lost.open_case(case.id)
+    assert lost.receipt_found_button.text() == "Cancel lost receipt"
+    lost.receipt_found_button.click()
+    assert lost.found_card.isVisible() and not lost.visit_card.isVisible()
+    assert lost.found_card.title.text() == "Cancel the lost receipt LR-1?"
+    assert lost.found_tick.sentence.text() == "The receipt's first line matches the loan: 10 Sep 2026 · 455,000"
+    assert lost.found_reason.text() == "Receipt found" and lost.found_password.holder.isVisible()
+    lost.found_yes.click()
+    assert lost.found_error.text() == "Check the receipt's first line, then tick it."
+    lost.found_tick.setChecked(True)
+    lost.found_reason.setText("")
+    lost.found_yes.click()
+    assert lost.found_error.text() == "Say why the lost receipt is cancelled."
+    lost.found_reason.setText("Receipt found in her other bag")
+    lost.found_yes.click()
+    assert lost.found_error.text() == "Type the password to close the case."
+    lost.found_password.setText("wrong")
+    lost.found_yes.click()
+    assert lost.found_error.text() == "That is not the password. Try again." and shop.repo.get_lost_case(case.id).is_open
+    lost.found_password.setText(PASSWORD)
+    lost.found_yes.click()
+    assert lost.case.status is CaseStatus.RECEIPT_FOUND and lost.closed_card.isVisible()
+    assert tuple(shop.repo.conn.execute(row, (loan.id,)).fetchone()) == before  # the loan never changed: exactly as it was
+    [step] = [x for x in shop.repo.lost_steps(case.id) if x.step is CaseStep.RECEIPT_FOUND]
+    assert step.note == "Receipt found in her other bag"
+    assert s.step_text(step, lost.case, None, None) == (
+        "Lost receipt cancelled, with the boss's OK: Receipt found in her other bag. The loan is as it was;"
+        " the Counter works normally again.")
+    kinds = [e.kind for e in loan_events(shop.repo, loan.id)]  # History keeps both: the report and the cancel
+    assert kinds.count(EventKind.LOST) == 3  # opened, linked, cancelled
+    shop.window.tab_bar.setCurrentIndex(0)
+    c = shop.find(loan)
+    assert not c.lost_block.isVisible() and c.total_box.isVisible()
+
+
+def test_cancel_lost_receipt_asks_the_boss_on_his_phone_once_one_is_added(shop):
+    from helpers import add_app, app_approves
+
+    app = add_app(shop)
     loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-19", name="U Mya")
     case = with_loan(shop.repo, loan)
     lost = open_lost(shop)
     lost.open_case(case.id)
     lost.receipt_found_button.click()
-    assert lost.found_card.isVisible() and not lost.visit_card.isVisible()
-    assert lost.found_text.text() == (
-        "Check it's the right receipt (first line 10 Sep 2026 · 455,000). This closes LR-1 and removes the block on the Counter."
-    )
+    assert not lost.found_password.holder.isVisible()  # his phone is asked instead
+    lost.found_tick.setChecked(True)
     lost.found_yes.click()
-    assert lost.case.status is CaseStatus.RECEIPT_FOUND and lost.closed_card.isVisible()
-    shop.window.tab_bar.setCurrentIndex(0)
-    c = shop.find(loan)
-    assert not c.lost_block.isVisible() and c.total_box.isVisible()
+    request = shop.phones.signin.asking()
+    assert request.action == "Cancel the lost receipt LR-1 · B-19 · Normal · Receipt found"
+    assert shop.repo.get_lost_case(case.id).is_open  # nothing until he says OK
+    app_approves(shop.phones.signin, app, request.id)
+    lost.found_ok.panel.poll()
+    shop.settle()
+    assert shop.repo.get_lost_case(case.id).status is CaseStatus.RECEIPT_FOUND
+
+
+def test_a_case_whose_item_went_out_without_the_receipt_cant_be_cancelled(shop):
+    loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-19", name="U Mya")
+    case = with_loan(shop.repo, loan)
+    shop.repo.redeem_without_receipt(case.id, today=TODAY, proof_checked=True,
+                                     expected_total=shop.repo.quote_redeem(shop.repo.get_loan(loan.id), TODAY).total)
+    lost = open_lost(shop)
+    lost.open_case(case.id)
+    assert not lost.other_card.isVisible()  # no Cancel lost receipt for it
+    assert lost.closed_text.text().endswith(
+        "This case can't be cancelled: the item was given out without the receipt. Any correction is made in Admin.")
 
 
 def test_not_found_asks_for_the_password(shop):

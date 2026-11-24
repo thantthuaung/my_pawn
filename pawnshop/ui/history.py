@@ -311,13 +311,17 @@ class HistoryScreen(QWidget):
         """One event's row: when, the type, the customer, what happened, and the money."""
         collected = event.transaction.total_paid if event.kind in MONEY_KINDS else None
         collected = collected or None if event.kind is EventKind.ADD_MONEY else collected  # paid later: –
+        cancelled = event.kind in MONEY_KINDS and event.transaction.cancelled  # spec 3.15: crossed out, never hidden
+        money = Text(calc.format_ks(collected) if collected is not None else "–",
+                     "cellStruck" if cancelled else "cellStrong" if collected else "cellNone")
+        kind = ChipCell(s.EVENT_NAMES[event.kind], KIND_CHIPS[event.kind])
         return Row(
             [
                 Text(when, "cellSoft"),
-                ChipCell(s.EVENT_NAMES[event.kind], KIND_CHIPS[event.kind]),
+                Lines((kind, ChipCell(s.CANCELLED_CHIP, "danger"))) if cancelled else kind,
                 cls._customer_cell(event),
                 cls._what_cell(event, day),
-                Text(calc.format_ks(collected) if collected is not None else "–", "cellStrong" if collected else "cellNone"),
+                money,
             ],
             data=event,
             clickable=opens_loan and event.loan_id is not None,
@@ -336,9 +340,13 @@ class HistoryScreen(QWidget):
         return Lines((Text(event.snapshot.customer_name, "cellName"), Text(s.first_line_text(event.snapshot), "small")))
 
     @staticmethod
-    def _what_cell(event: Event, day: date | None) -> Text | Rich:
+    def _what_cell(event: Event, day: date | None) -> Text | Rich | Lines:
         """What happened, a line each. A Night entry save lists its loans, each a link to its history."""
         lines = event_lines(event, day)
+        if event.kind in MONEY_KINDS and event.transaction.cancelled:
+            t = event.transaction
+            return Lines(tuple(Text(line, "cellStruck") for line in lines)
+                         + (Text(s.cancelled_line(t.cancelled_at, t.cancel_reason), "small"),))
         if event.kind is not EventKind.NIGHT_ENTRY:
             return Text("\n".join(lines))
         html = [escape(line) for line in lines]

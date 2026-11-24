@@ -302,6 +302,7 @@ def test_a_database_from_before_gets_the_special_rate_of_each_day(tmp_path):
         "ALTER TABLE transactions DROP COLUMN new_rate", "ALTER TABLE transactions DROP COLUMN undo",
         "DROP TABLE cancelled_receipt_numbers", "DROP TABLE fetch_items",
         "DROP TABLE closing_summary_phones", "DROP TABLE closing_summaries", "DROP TABLE copy_changes", "DROP TABLE copy_phones",
+        "ALTER TABLE transactions DROP COLUMN cancelled_at", "ALTER TABLE transactions DROP COLUMN cancel_reason",
         "DROP INDEX uq_count_jobs_past_year_ok", "ALTER TABLE count_jobs DROP COLUMN past_year_ok",
         "UPDATE settings SET value = '8' WHERE key = 'schema_version'",
     ):

@@ -208,8 +208,10 @@ def test_the_phone_is_given_the_kind_of_request_with_no_name_or_amount(shop):
     # Every request the PC can send: its kind never has a loan, a name or an amount in it.
     for name in dir(s):
         if name.startswith("ACTION_"):
-            kind = request_kind(getattr(s, name))
-            assert not any(part in kind for part in ("{loan}", "{money}", "{total}", "Ks")), name
+            value = getattr(s, name)
+            for text in value.values() if isinstance(value, dict) else [value]:  # one for each kind of payment
+                kind = request_kind(text)
+                assert not any(part in kind for part in ("{loan}", "{money}", "{total}", "{reason}", "Ks")), name
 
 
 def test_the_buzz_is_told_as_soon_as_the_pc_asks(shop):
@@ -684,12 +686,14 @@ def test_migration_16_keeps_the_items_so_far_as_paid(tmp_path):
     conn.execute("INSERT INTO fetch_items VALUES (1, ?, '2026-10-21', '2026-10-21 09:00:00', NULL, NULL)", (tx_ids[0],))
     conn.execute("INSERT INTO fetch_items VALUES (2, ?, '2026-10-21', '2026-10-21 09:30:00', '2026-10-21 09:40:00',"
                  " 'Boss''s Samsung')", (tx_ids[1],))
+    conn.execute("ALTER TABLE transactions DROP COLUMN cancelled_at")  # before migration 19
+    conn.execute("ALTER TABLE transactions DROP COLUMN cancel_reason")
     conn.execute("UPDATE settings SET value = '15' WHERE key = 'schema_version'")
     conn.close()
 
     conn = db.connect(path)  # upgraded as it opens
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 18
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 19
         repo = Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
         kept = repo.fetch_items(TODAY)
         assert [(i.id, i.item_code, i.state, i.paid_at, i.done, i.done_by) for i in kept] == [

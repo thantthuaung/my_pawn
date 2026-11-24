@@ -47,6 +47,7 @@ TITLE = Font(bold=True, size=16)
 HEADING = Font(bold=True, size=13)
 WARNING = Font(bold=True, color="B42318")
 GREY = Font(color="566070")
+STRUCK = Font(strike=True, color="7A8495")  # a payment cancelled on the wrong loan (spec 3.15): kept, crossed out
 HEAD_FILL = PatternFill("solid", fgColor="F6F7F9")
 TOTAL_BORDER = Border(top=Side(style="medium", color="9AA3B2"))
 MAX_WIDTH = 60
@@ -320,7 +321,10 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
             t.new_amount, t.new_start_date,
         ],
         formats={5: _signed_format(rounding), 9: months_format, 10: rate_format},
+        font=STRUCK if t.cancelled else None,
     )
+    if t.cancelled:  # when and why, under it, not crossed out (it is in no total)
+        out.line([s.CANCELLED_CHIP, s.cancelled_line(t.cancelled_at, t.cancel_reason)], font=GREY)
 
 
 # ------------------------------------------------------------ history
@@ -413,7 +417,11 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
             details,
         ],
         formats={0: TIME if day else DATE_TIME, 7: months_format, 10: _signed_format(rounding or Decimal(0)), 16: "0"},
+        font=STRUCK if money and t.cancelled else None,
     )
+    if money and t.cancelled:  # spec 3.15: when and why, under it
+        out.line([None, s.CANCELLED_CHIP, None, None, None, None, None, None, None, None, None, None, None, None, None,
+                  None, None, s.cancelled_line(t.cancelled_at, t.cancel_reason)], font=GREY)
 
 
 # ------------------------------------------------------------ all loans
@@ -456,7 +464,8 @@ def _payment_values(t: Transaction) -> tuple[list[object], dict[int, str]]:
         t.interest_exact, t.interest_collected, rounding, (t.principal_paid or None) if money else None,
         t.total_paid, lent(t),
         t.new_amount if t.type in (TxType.PARTIAL, TxType.ADD_MONEY) else None,
-        t.new_start_date if t.type in (TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY) else None, t.note,
+        t.new_start_date if t.type in (TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY) else None,
+        s.cancelled_line(t.cancelled_at, t.cancel_reason) if t.cancelled else t.note,  # spec 3.15
     ]
     formats = {1: DATE_TIME, 8: months_format, 9: rate_format, 12: _signed_format(rounding or Decimal(0))}
     return values, formats

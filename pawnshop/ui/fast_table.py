@@ -68,6 +68,7 @@ ROLES = {
     "cellDown": (15, QFont.Weight.DemiBold, "#1B4AA8"),
     "cellNone": (15, QFont.Weight.DemiBold, "#566070"),
     "cellDots": (15, QFont.Weight.DemiBold, "#9AA3B2"),  # a figure hidden until the boss shows it (Reports)
+    "cellStruck": (15, QFont.Weight.Normal, "#7A8495"),  # a cancelled payment, crossed out (spec 3.15)
     "small": (14, QFont.Weight.Normal, "#566070"),
     "colHead": (13, QFont.Weight.DemiBold, "#566070"),
     "chip": (13, QFont.Weight.Bold, "#3B4453"),
@@ -89,6 +90,7 @@ def role_font(base: QFont, role: str, tabular: bool = False) -> QFont:
     font = QFont(base)
     font.setPixelSize(size)
     font.setWeight(weight)
+    font.setStrikeOut(role.endswith("Struck"))
     if tabular:
         font.setFeature(QFont.Tag("tnum"), 1)
     return font

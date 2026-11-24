@@ -242,11 +242,13 @@ def test_an_upgrade_or_a_restore_starts_a_new_generation(shop, tmp_path):
     conn.execute("DROP TABLE copy_changes")
     conn.execute("DROP TABLE copy_phones")
     conn.execute("DELETE FROM settings WHERE key = 'copy_generation'")
+    conn.execute("ALTER TABLE transactions DROP COLUMN cancelled_at")  # and before migration 19
+    conn.execute("ALTER TABLE transactions DROP COLUMN cancel_reason")
     conn.execute("UPDATE settings SET value = '17' WHERE key = 'schema_version'")
     conn.close()
     conn = db.connect(path)
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 18 and live_copy.generation(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 19 and live_copy.generation(conn)
         conn.execute("UPDATE settings SET value = 'x' WHERE key = 'shop_name'")
         conn.execute("INSERT INTO settings (key, value) VALUES ('shop_name', 'Shwe Tha Min')")
         assert live_copy.latest_change(conn) == 1
@@ -473,7 +475,7 @@ def test_the_rules_version_travels_with_the_copy_and_the_wait(shop):
     copy and the buzz's wait say which rules the PC has (and its clock, for the phone's date)."""
     app = add_app(shop)
     header = json.loads(gzip.decompress(mirror_of(app) and app.call("GET", "/app/copy/full", raw=True)[1]).split(b"\n")[0])
-    assert header["rules"] == live_copy.RULES == 1
+    assert header["rules"] == live_copy.RULES == 2  # 2 (24 Nov 2026): a cancelled payment is in no total
     status, data = app.call("GET", "/app/wait?copy=0&timeout=0")
     assert data["copy"]["rules"] == live_copy.RULES and data["copy"]["now"] == "2026-10-21 10:00:00"
     kotlin = (Path(__file__).parent.parent / "android/app/src/main/kotlin/com/thantthuaung/pawnshop/boss/Calc.kt").read_text()

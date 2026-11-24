@@ -83,8 +83,9 @@ def loan_cells(loan: Loan) -> tuple[str, ...]:
 
 def payment_cells(t: Transaction) -> tuple[str, ...]:
     lent = r.lent(t)  # a pawn's loan, or an Add money's money given
+    kind = s.TYPE_NAMES[t.type] + (f" · {s.CANCELLED_CHIP}" if t.cancelled else "")  # spec 3.15: crossed out, kept
     return (
-        calc.format_date(t.business_date), s.TYPE_NAMES[t.type], t.snapshot.customer_name, s.item_label(t.snapshot),
+        calc.format_date(t.business_date), kind, t.snapshot.customer_name, s.item_label(t.snapshot),
         _ks(t.interest_collected), _ks(t.principal_paid or None), _ks(t.total_paid), _ks(lent),
     )
 
@@ -210,8 +211,12 @@ class CellDelegate(QStyledItemDelegate):
 
     @staticmethod
     def role(index: QModelIndex) -> str:
-        """The cell's text role (fast_table.ROLES): names and codes bold, as in the Diary."""
-        return "cellName" if index.column() in BOLD[index.model().which] else "cell"
+        """The cell's text role (fast_table.ROLES): names and codes bold, as in the Diary; a cancelled
+        payment crossed out (spec 3.15)."""
+        model = index.model()
+        if model.which is RecordList.PAYMENTS and getattr(model.rows[index.row()].record, "cancelled", False):
+            return "cellStruck"
+        return "cellName" if index.column() in BOLD[model.which] else "cell"
 
     def cell_font(self, index: QModelIndex) -> QFont:
         return self.font_for(self.role(index), tabular=True)

@@ -51,22 +51,30 @@ def totals(payments: Iterable[Payment]) -> Totals:
 class DayReport:
     day: date  # the day the report is for
     today: date  # the forfeit lists count from today, whatever day is chosen
-    payments: list[Payment]  # redeem, renew, partial and add money, in the order they were made
+    # redeem, renew, partial and add money, in the order they were made; a cancelled one stays in
+    # the list, crossed out (spec 3.15), and is in no total or count
+    payments: list[Payment]
     new_loans: list[Entry]  # with `day` as their pawn date, by item number: the Entry report
     forfeit_soon: list[Loan]  # 1-year date in the next 30 days
     past_forfeit: list[Loan]  # past the 1-year date (can be forfeited), still active
     go_live: date | None = None  # the totals are the app's only: older loans stay in the paper book
 
     @property
+    def kept(self) -> list[Payment]:
+        """The payments that stand: not the cancelled ones (spec 3.15)."""
+        return [p for p in self.payments if not p.transaction.cancelled]
+
+    @property
     def totals(self) -> Totals:
-        return totals(self.payments)
+        return totals(self.kept)
 
     def of_type(self, tx_type: TxType | None) -> list[Payment]:
-        """The payments of one type, or all of them for None."""
+        """The payments of one type, or all of them for None (the cancelled ones too, crossed out)."""
         return [p for p in self.payments if tx_type is None or p.transaction.type is tx_type]
 
     def count(self, tx_type: TxType) -> int:
-        return len(self.of_type(tx_type))
+        """How many of one type stand (a cancelled one doesn't count)."""
+        return len([p for p in self.kept if p.transaction.type is tx_type])
 
     @property
     def new_loans_total(self) -> int:

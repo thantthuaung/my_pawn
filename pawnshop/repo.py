@@ -31,6 +31,17 @@ SPECIAL_RATE = "special_rate"  # the change log's name for the boss's switch (sp
 LATE_ENTRY = "late_entry"  # the change log's name for a late receipt typed in at Night entry (spec 6.4)
 PAST_FORFEIT_PAYMENT = "past_forfeit_payment"  # the boss allowed a payment past the 1-year date (spec 6.2)
 ADD_MONEY_CANCELLED = "add_money_cancelled"  # the boss cancelled an Add money before writing its line (spec 3.14)
+# A redeem, renewal or partial payment taken today on the wrong loan, cancelled with the boss's OK (spec 3.15):
+# old_value the payment's type, new_value JSON (the payment, the money given back, its receipt line).
+PAYMENT_CANCELLED = "payment_cancelled"
+CANCELLABLE = ("redeem", "renew", "partial")  # TxType values: Add money has its own Cancel (spec 3.14)
+CANT_CANCEL_LOST = "it was redeemed without the receipt (a lost-receipt case): any correction is made in Admin"
+CANT_CANCEL_OLD = "it was taken before this version of the app could cancel payments: any correction is made in Admin"
+CANT_CANCEL_CHANGED = "the loan changed after it, so it can't be cancelled here: any correction is made in Admin"
+CANT_CANCEL_TWICE = "it is cancelled already"
+CANT_CANCEL_NOT_LATEST = "only the loan's newest payment of today can be cancelled"
+# A cancelled renewal or partial payment whose line the boss hadn't written: its receipt job closes with this
+CANCELLED_BEFORE_WRITTEN = "Payment cancelled before the boss wrote this line"
 LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
 DEFAULT_LARGE_AMOUNT = 20_000_000
 AUTHORSHIP = ("author", "created_year")  # who made the app (db migration 5); never changed
@@ -276,6 +287,7 @@ class LineState(StrEnum):
     WRITTEN = "written"
     WAITING = "waiting"  # with the boss
     NOT_WRITTEN = "not_written"  # job closed before the boss wrote it (loan redeemed)
+    CROSSED_OUT = "crossed_out"  # its payment was cancelled after the boss wrote it: he crosses it out (spec 3.15)
 
 
 # ------------------------------------------------------------ data classes
@@ -400,6 +412,12 @@ class Transaction:
     snapshot: Snapshot
     money_given: int | None = None  # Add money: the money the boss gives the customer
     new_rate: Decimal | None = None  # Add money: the loan's rate from then on
+    cancelled_at: str | None = None  # cancelled on the wrong loan (spec 3.15): kept, crossed out
+    cancel_reason: str | None = None
+
+    @property
+    def cancelled(self) -> bool:
+        return self.cancelled_at is not None
 
     @property
     def interest_exact(self) -> Decimal | None:
@@ -432,6 +450,20 @@ class WriteJob:
     first_line_amount: int  # ... and original amount
     money_given: int | None = None  # Add money: what the boss gives the customer with the line
     collected: int | None = None  # what was collected at the Counter (Add money: the interest, or 0)
+
+
+@dataclass(frozen=True)
+class CancelledPayment:
+    """What a cancelled payment undid (spec 3.15): the money to give back, the receipt to give
+    back, and what is left for the boss: the item back in its box, a written line crossed out."""
+
+    transaction: Transaction
+    customer_name: str
+    item_code: str
+    item_type: ItemType
+    give_back: int  # all of it: interest and any part of the loan paid
+    line_written: bool  # a renewal or partial payment whose new line the boss had written already
+    put_back: bool  # a redeem whose item came out: back in its box (Boss OK: Put back)
 
 
 @dataclass(frozen=True)
@@ -767,6 +799,25 @@ _LOAN_FIELDS: dict[str, Callable[[str, object], object]] = {
 }
 
 
+def _loan_before(loan: Loan) -> dict[str, object]:
+    """What a payment changes on its loan, as it was: a Cancel puts it back (spec 3.14, 3.15)."""
+    return {
+        "current_amount": loan.current_amount,
+        "current_rate": _decimal_text(loan.current_rate),
+        "current_start_date": loan.current_start_date.isoformat(),
+        "forfeit_from_date": loan.forfeit_from_date.isoformat(),
+    }
+
+
+def _loan_back(before: dict) -> dict[str, object]:
+    return _convert({
+        "current_amount": before["current_amount"],
+        "current_rate": Decimal(before["current_rate"]),
+        "current_start_date": date.fromisoformat(before["current_start_date"]),
+        "forfeit_from_date": date.fromisoformat(before["forfeit_from_date"]),
+    })
+
+
 def _convert(changes: dict[str, object]) -> dict[str, object]:
     unknown = set(changes) - set(_LOAN_FIELDS)
     if unknown:
@@ -903,6 +954,8 @@ def transaction_from_row(row: sqlite3.Row) -> Transaction:
         note=row["note"],
         money_given=row["money_given"],
         new_rate=_opt_decimal(row["new_rate"]),
+        cancelled_at=row["cancelled_at"],
+        cancel_reason=row["cancel_reason"],
         snapshot=Snapshot(
             customer_name=row["snap_customer_name"],
             address=row["snap_address"],
@@ -1743,7 +1796,7 @@ class Repo:
         lines = [ReceiptLine(loan.pawn_date, loan.original_amount, TxType.PAWN, LineState.WRITTEN)]
         rows = self.conn.execute(
             """
-            SELECT t.type, t.new_start_date, t.new_amount,
+            SELECT t.type, t.new_start_date, t.new_amount, t.cancelled_at,
                    w.id AS job_id, w.given_back_at, w.close_reason
             FROM transactions t LEFT JOIN write_jobs w ON w.transaction_id = t.id
             WHERE t.loan_id = ? AND t.type IN ('renew', 'partial', 'add_money')
@@ -1752,7 +1805,11 @@ class Repo:
             (loan_id,),
         )
         for row in rows:
-            if row["job_id"] is not None and row["given_back_at"] is None:
+            if row["cancelled_at"] is not None:  # spec 3.15: never written, or written and crossed out
+                if (row["close_reason"] or "").startswith(CANCELLED_BEFORE_WRITTEN):
+                    continue
+                state = LineState.CROSSED_OUT
+            elif row["job_id"] is not None and row["given_back_at"] is None:
                 state = LineState.WAITING
             elif row["close_reason"] is not None:
                 state = LineState.NOT_WRITTEN
@@ -1946,6 +2003,7 @@ class Repo:
         count it was sent to; its item to fetch turns paid, in the same place in the list."""
         quote = self.quote_redeem(loan, today)
         _check_total(quote.total, expected_total)
+        closed_ids = [job.id for job in self.open_jobs_for_loan(loan.id)]
         tx_id = self._insert_transaction(
             loan.id,
             TxType.REDEEM,
@@ -1956,6 +2014,7 @@ class Repo:
             principal_paid=loan.current_amount,
             total_paid=quote.total,
             past_year_ok=past_year_ok,
+            undo=json.dumps({"jobs": closed_ids}),  # spec 3.15: a cancel opens them again
         )
         self._write_loan(loan.id, _convert({"status": Status.DONE, "done_date": today}))
         # Boss OK's Items to fetch: the line from Send to count turns paid; else a new one, only while a phone is added
@@ -1965,7 +2024,6 @@ class Repo:
         ).rowcount > 0
         if not paid and _has_phones(self.get_setting(PHONES)):
             self._add_fetch_item(today, transaction_id=tx_id)
-        closed_ids = [job.id for job in self.open_jobs_for_loan(loan.id)]
         self.conn.execute(
             "UPDATE write_jobs SET given_back_at = ?, close_reason = ?"
             " WHERE loan_id = ? AND given_back_at IS NULL",
@@ -2011,6 +2069,7 @@ class Repo:
             new_amount=loan.current_amount,
             new_start_date=quote.new_start,
             past_year_ok=past_year_ok,
+            undo=json.dumps(_loan_before(loan)),  # spec 3.15: a cancel puts it back
         )
         self._write_loan(
             loan.id,
@@ -2056,6 +2115,7 @@ class Repo:
             new_amount=quote.new_amount,
             new_start_date=quote.new_start,
             past_year_ok=past_year_ok,
+            undo=json.dumps(_loan_before(loan)),  # spec 3.15: a cancel puts it back
         )
         changes: dict[str, object] = {
             "current_amount": quote.new_amount,
@@ -2081,12 +2141,7 @@ class Repo:
             self._check_receipt_not_with_boss(loan.id)
             quote = self.quote_add_money(loan, today, added, pay_now)
             _check_total(quote.total, expected_total)
-            undo = {  # the loan before, for the boss's Cancel
-                "current_amount": loan.current_amount,
-                "current_rate": _decimal_text(loan.current_rate),
-                "current_start_date": loan.current_start_date.isoformat(),
-                "forfeit_from_date": loan.forfeit_from_date.isoformat(),
-            }
+            undo = _loan_before(loan)  # the loan before, for the boss's Cancel
             paid = quote.interest is not None
             tx_id = self._insert_transaction(
                 loan.id,
@@ -2134,13 +2189,7 @@ class Repo:
                 tx.id, tx.new_amount, tx.new_start_date, tx.new_rate
             ):
                 raise InvalidInput(f"{loan.item_code} changed after the Add money, so it can't be cancelled")
-            before = json.loads(row["undo"])
-            self._write_loan(loan.id, _convert({
-                "current_amount": before["current_amount"],
-                "current_rate": Decimal(before["current_rate"]),
-                "current_start_date": date.fromisoformat(before["current_start_date"]),
-                "forfeit_from_date": date.fromisoformat(before["forfeit_from_date"]),
-            }))
+            self._write_loan(loan.id, _loan_back(json.loads(row["undo"])))
             self.conn.execute("DELETE FROM write_jobs WHERE id = ?", (job.id,))
             self.conn.execute(  # its number is never given again that day
                 "INSERT INTO cancelled_receipt_numbers (job_date, job_number) VALUES (?, ?)",
@@ -2150,6 +2199,97 @@ class Repo:
             interest = tx.total_paid or 0
             self._audit(loan.id, ADD_MONEY_CANCELLED, tx.money_given, interest or None, _text("reason", reason))
         return CancelledAddMoney(loan.customer_name, loan.item_code, loan.item_type, tx.money_given, interest)
+
+    # ------------------------------------- a payment on the wrong loan (spec 3.15)
+
+    def _latest_payment(self, loan_id: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM transactions WHERE loan_id = ? AND cancelled_at IS NULL ORDER BY id DESC LIMIT 1", (loan_id,)
+        ).fetchone()
+
+    def cancellable_payment(self, loan_id: int, today: date) -> tuple[Transaction | None, str | None]:
+        """The loan's payment that can be cancelled now (spec 3.15): its newest, if it is a
+        redeem, renewal or partial payment of today. (None, why): today's newest can't be.
+        (None, None): it has none today."""
+        try:
+            return self._cancellable(self.get_loan(loan_id), today), None
+        except InvalidInput as error:
+            return None, str(error)
+
+    def _cancellable(self, loan: Loan, today: date) -> Transaction | None:
+        row = self._latest_payment(loan.id)
+        if row is None:
+            return None
+        tx = transaction_from_row(row)
+        if tx.type.value not in CANCELLABLE or tx.business_date != today:
+            return None
+        if self.conn.execute("SELECT 1 FROM lost_cases WHERE transaction_id = ?", (tx.id,)).fetchone():
+            raise InvalidInput(CANT_CANCEL_LOST)
+        if tx.type is TxType.REDEEM:
+            if loan.status is not Status.DONE or loan.done_date != tx.business_date:
+                raise InvalidInput(CANT_CANCEL_CHANGED)
+        else:
+            if row["undo"] is None:
+                raise InvalidInput(CANT_CANCEL_OLD)
+            if (loan.status, loan.current_amount, loan.current_start_date) != (Status.ACTIVE, tx.new_amount, tx.new_start_date):
+                raise InvalidInput(CANT_CANCEL_CHANGED)
+            _check_not_waiting(loan)
+        return tx
+
+    def cancel_payment(self, transaction_id: int, *, today: date, reason: str) -> CancelledPayment:
+        """A redeem, renewal or partial payment of today taken on the wrong loan (the screen asks
+        the boss first): the loan is exactly as it was before; the payment stays, crossed out,
+        with when and why; the money goes back to the customer. A redeem's item goes back in
+        its box (Boss OK's line: Put back), and the receipt jobs it closed are open again. A
+        renewal's or partial payment's receipt job closes if the boss hadn't written its line;
+        if he had, he crosses the line out. One change-log row."""
+        reason = _text("reason", reason)
+        with transaction(self.conn):
+            row = self.conn.execute("SELECT * FROM transactions WHERE id = ?", (transaction_id,)).fetchone()
+            if row is None:
+                raise NotFound(f"transaction {transaction_id} not found")
+            tx = transaction_from_row(row)
+            if tx.cancelled:
+                raise InvalidInput(CANT_CANCEL_TWICE)
+            loan = self.get_loan(tx.loan_id)
+            latest = self._cancellable(loan, today)
+            if latest is None or latest.id != tx.id:
+                raise InvalidInput(CANT_CANCEL_NOT_LATEST)
+            stamp = self._stamp()
+            undo = json.loads(row["undo"]) if row["undo"] else {}
+            line_written = put_back = False
+            if tx.type is TxType.REDEEM:
+                self._write_loan(loan.id, _convert({"status": Status.ACTIVE, "done_date": None}))
+                self.conn.execute(  # the receipt jobs the redeem closed: open again
+                    "UPDATE write_jobs SET given_back_at = NULL, close_reason = NULL"
+                    " WHERE loan_id = ? AND close_reason LIKE ?",
+                    (loan.id, f"Loan redeemed (transaction {tx.id})%"),
+                )
+                put_back = self.conn.execute(  # Boss OK: red, "put it back", buzzed again; not done any more
+                    "UPDATE fetch_items SET state = ?, cancelled_at = ?, done_at = NULL, done_by = NULL,"
+                    " buzz = (SELECT MAX(buzz) + 1 FROM fetch_items) WHERE transaction_id = ?",
+                    (FETCH_CANCELLED, stamp, tx.id),
+                ).rowcount > 0
+            else:
+                self._write_loan(loan.id, _loan_back(undo))
+                job = self.conn.execute(
+                    "SELECT id, given_back_at FROM write_jobs WHERE transaction_id = ?", (tx.id,)
+                ).fetchone()
+                if job is not None and job["given_back_at"] is None:
+                    self.conn.execute(
+                        "UPDATE write_jobs SET given_back_at = ?, close_reason = ? WHERE id = ?",
+                        (stamp, f"{CANCELLED_BEFORE_WRITTEN}: {reason}", job["id"]),
+                    )
+                else:
+                    line_written = job is not None
+            self.conn.execute(
+                "UPDATE transactions SET cancelled_at = ?, cancel_reason = ? WHERE id = ?", (stamp, reason, tx.id)
+            )
+            details = {"transaction": tx.id, "total": tx.total_paid or 0, "line_written": line_written,
+                       "put_back": put_back}
+            self._audit(loan.id, PAYMENT_CANCELLED, tx.type.value, json.dumps(details), reason)
+        return CancelledPayment(self.get_transaction(tx.id), loan.customer_name, loan.item_code, loan.item_type,
+                                tx.total_paid or 0, line_written, put_back)
 
     # ------------------------------------------------- money to count (spec 3.12)
 
@@ -2554,7 +2694,7 @@ class Repo:
         lines: dict[int, list[tuple[date, int]]] = {}
         rows = self.conn.execute(
             "SELECT loan_id, new_start_date, new_amount FROM transactions"
-            " WHERE type IN ('renew', 'partial', 'add_money') ORDER BY id"
+            " WHERE type IN ('renew', 'partial', 'add_money') AND cancelled_at IS NULL ORDER BY id"
         )
         for row in rows:
             lines.setdefault(row["loan_id"], []).append((date.fromisoformat(row["new_start_date"]), row["new_amount"]))
@@ -2677,9 +2817,11 @@ class Repo:
                 loan.id, PAST_FORFEIT_PAYMENT, loan.forfeitable_from.isoformat(), None, _text("reason", reason)
             )
 
-    def close_lost_case(self, case_id: int, outcome: CaseStatus) -> LostCase:
-        """Receipt found (staff can: no gold leaves the shop), or Not found (the screen
-        asks for the password; only while no loan is linked)."""
+    def close_lost_case(self, case_id: int, outcome: CaseStatus, note: str | None = None) -> LostCase:
+        """Receipt found: the lost receipt is cancelled (the screen asks the boss: his OK lifts
+        the Counter's block; `note`, why: "Receipt found"), or Not found (the password; only
+        while no loan is linked). The loan itself never changed: it is exactly as before."""
+        note = _optional_text("note", note)
         steps = {CaseStatus.RECEIPT_FOUND: CaseStep.RECEIPT_FOUND, CaseStatus.NOT_FOUND: CaseStep.NOT_FOUND}
         if outcome not in steps:
             raise InvalidInput("a case closes as receipt found or not found")
@@ -2691,7 +2833,7 @@ class Repo:
                 "UPDATE lost_cases SET status = ?, closed_at = ? WHERE id = ?",
                 (outcome.value, self._stamp(), case_id),
             )
-            self._lost_step(case_id, steps[outcome])
+            self._lost_step(case_id, steps[outcome], note=note)
         return self.get_lost_case(case_id)
 
     def _open_case(self, case_id: int) -> LostCase:

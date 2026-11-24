@@ -18,12 +18,13 @@ import sqlite3
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
+from pawnshop import live_copy
 from pawnshop.phone import restore as phone_restore
 from pawnshop.repo import RepoError
 from pawnshop.ui import strings as s
 from pawnshop.ui.qr import qr_pixmap
 from pawnshop.ui.store import Store
-from pawnshop.ui.widgets import button, label
+from pawnshop.ui.widgets import button, label, message, set_message
 
 log = logging.getLogger("pawnshop")
 WATCH_MS = 300
@@ -51,7 +52,9 @@ class PhoneRestorePanel(QFrame):
         self.title = label(s.RESTORE_PHONE_SCAN, "confirmTitle", wrap=True)
         self.detail = label(s.RESTORE_PHONE_EXPIRES, "secondary", wrap=True)
         self.status = label(s.RESTORE_PHONE_WAITING, "secondary", wrap=True)
-        for widget in (self.title, self.detail, self.status):
+        self.older = message("", "danger")  # the copy is older than this PC's records: what goes
+        self.older.hide()
+        for widget in (self.title, self.detail, self.older, self.status):
             texts.addWidget(widget)
         texts.addStretch()
         buttons = QHBoxLayout()
@@ -85,6 +88,7 @@ class PhoneRestorePanel(QFrame):
         self.qr_text = url
         self.qr.setPixmap(qr_pixmap(url, QR_SCALE))
         self.qr.show()
+        self.older.hide()
         self.title.setText(s.RESTORE_PHONE_SCAN)
         self.detail.setText(s.RESTORE_PHONE_EXPIRES)
         self.status.setText(s.RESTORE_PHONE_WAITING)
@@ -109,6 +113,7 @@ class PhoneRestorePanel(QFrame):
                 loans=s.loans_count(info.loans), when=when, phone=session.phone,
                 which=s.copy_kind_text(session.kind, session.made)))
             self.status.hide()
+            set_message(self.older, older_text(self.store.repo.conn, info.newest, s.RESTORE_OLDER_COPY), "danger")
             self.yes_button.show()
             self.yes_button.setFocus()
         elif session.state == phone_restore.FAILED:
@@ -151,6 +156,15 @@ class PhoneRestorePanel(QFrame):
         self.hide()
         if text:
             self.finished.emit(text, kind)
+
+
+def older_text(conn, restored_newest: str, template: str) -> str:
+    """"This PC has records up to 21 Nov 2026 · 5:40 PM. Restoring this copy removes everything after
+    20 Nov 2026 · 6:00 PM." when what is restored is older than this PC's records; else ""."""
+    mine = live_copy.newest(conn)
+    if not mine or (restored_newest and restored_newest >= mine):
+        return ""
+    return template.format(pc=s.log_time(mine), copy=s.log_time(restored_newest) if restored_newest else s.NEVER)
 
 
 class NewerOnPhoneBox(QFrame):

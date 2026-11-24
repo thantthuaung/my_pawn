@@ -1533,6 +1533,13 @@ QFrame#dangerConfirm {
     border-radius: 12px;
 }
 
+/* The Counter: today's payment on this loan, and its Cancel (spec 3.15) */
+QFrame#cancelBox {
+    background: #FFFFFF;
+    border: 1px solid #E4E7EC;
+    border-radius: 12px;
+}
+
 QFrame#dangerBox {
     background: #FEF3F2;
     border: 1px solid #F3C3BE;

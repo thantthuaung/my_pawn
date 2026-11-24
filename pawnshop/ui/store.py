@@ -23,6 +23,7 @@ from pawnshop.repo import (
     CUSTOMER_SCREEN_ON,
     ActionResult,
     CancelledAddMoney,
+    CancelledPayment,
     CaseStatus,
     ClosingSummary,
     CountJob,
@@ -176,6 +177,13 @@ class Store(QObject):
         self.jobs_changed.emit()
         return cancelled
 
+    def cancel_payment(self, transaction_id: int, reason: str) -> CancelledPayment:
+        """A payment of today on the wrong loan (spec 3.15; the screen asked the boss first)."""
+        cancelled = self.repo.cancel_payment(transaction_id, today=self.today(), reason=reason)
+        self.loans_changed.emit()
+        self.jobs_changed.emit()
+        return cancelled
+
     def send_to_count(
         self,
         loan_id: int,
@@ -306,8 +314,8 @@ class Store(QObject):
             self.jobs_changed.emit()
         return result
 
-    def close_lost_case(self, case_id: int, outcome: CaseStatus) -> LostCase:
-        case = self.repo.close_lost_case(case_id, outcome)
+    def close_lost_case(self, case_id: int, outcome: CaseStatus, note: str | None = None) -> LostCase:
+        case = self.repo.close_lost_case(case_id, outcome, note)
         self._lost_changed(loan=case.loan_id is not None)
         return case
 

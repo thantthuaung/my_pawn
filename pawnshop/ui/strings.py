@@ -315,6 +315,49 @@ SAVE_FAILED = "Nothing was saved: {reason}"
 
 # ------------------------------------------------------------ after saving
 
+# The Counter: a payment of today taken on the wrong loan, cancelled with the boss's OK (spec 3.15)
+TODAY_PAYMENT_LINE = {
+    TxType.REDEEM: "Redeemed today at {time} · {total} Ks",
+    TxType.RENEW: "Renewed today at {time} · {total} Ks",
+    TxType.PARTIAL: "Partial payment today at {time} · {total} Ks",
+}
+
+
+def today_payment_line(tx_type: TxType, time: str, total: str) -> str:
+    """Redeemed today at 10:15 AM · 1,545,000 Ks"""
+    return TODAY_PAYMENT_LINE[tx_type].format(time=time, total=total)
+
+
+CANCEL_PAYMENT_BUTTON = {
+    TxType.REDEEM: "Cancel this redeem…", TxType.RENEW: "Cancel this renewal…",
+    TxType.PARTIAL: "Cancel this partial payment…",
+}
+CANCEL_PAYMENT_QUESTION = {
+    TxType.REDEEM: "Cancel the redeem of {code}?", TxType.RENEW: "Cancel the renewal of {code}?",
+    TxType.PARTIAL: "Cancel the partial payment on {code}?",
+}
+CANCEL_PAYMENT_DETAIL = (
+    "Only if it was taken on the wrong loan. {code} goes back to exactly how it was before, and today's Total "
+    "collected goes down by {total} Ks. The payment stays in Reports and History, crossed out, with the reason."
+)
+CANCEL_PAYMENT_REASON = "Why"
+CANCEL_PAYMENT_REASON_HINT = "e.g. Wrong receipt: the customer wanted another loan"
+CANCEL_PAYMENT_NEEDS_REASON = "Say why it is cancelled."
+CANCEL_PAYMENT_YES = {
+    TxType.REDEEM: "Cancel the redeem", TxType.RENEW: "Cancel the renewal", TxType.PARTIAL: "Cancel the partial payment",
+}
+CANT_CANCEL = "Today's payment can't be cancelled here: {why}."
+CANCELLED_PAYMENT_DONE = {
+    TxType.REDEEM: "The redeem of {code} is cancelled.", TxType.RENEW: "The renewal of {code} is cancelled.",
+    TxType.PARTIAL: "The partial payment on {code} is cancelled.",
+}
+CANCELLED_GIVE_BACK = (
+    "Give back {total} Ks, or use it for the customer's other loan. Give receipt {code} back to the customer."
+)
+CANCELLED_PUT_BACK_PHONE = "Item {code} goes back in its box: the boss presses Put back on his phone."
+CANCELLED_PUT_BACK = "Item {code} goes back in its box."
+CANCELLED_CROSS_OUT = "The boss crosses out the new line on receipt {code} ({line})."
+
 SAVED_REDEEM = "Saved. Loan marked Done."
 SAVED_RENEW = "Saved. Loan renewed for {months}."
 SAVED_PARTIAL = "Saved. Partial payment recorded."
@@ -1092,6 +1135,12 @@ ACTION_PAST_YEAR = "Allow a payment past the 1-year date · {loan}"
 ACTION_CANCEL_ADD = "Cancel the Add money · {loan} · {money} Ks"
 ACTION_REDEEM_LOST = "Redeem {case} without the receipt · {total} Ks"
 ACTION_NOT_FOUND = "Close {case} as not found"
+ACTION_CANCEL_PAYMENT = {  # the phone's lock screen shows only the words before the first " · "
+    TxType.REDEEM: "Cancel a redeem · {loan} · {total} Ks · {reason}",
+    TxType.RENEW: "Cancel a renewal · {loan} · {total} Ks · {reason}",
+    TxType.PARTIAL: "Cancel a partial payment · {loan} · {total} Ks · {reason}",
+}
+ACTION_CANCEL_LOST = "Cancel the lost receipt {case} · {loan} · {reason}"
 ACTION_CHANGE_PASSWORD = "Change the password"
 LOCKED_PHONE_HINT = "The boss approves on his phone."
 PASSWORD_ON_PHONE = (
@@ -1228,6 +1277,9 @@ RESTORED_FROM_PHONE = ("Restored from {label}. The records from before are kept 
                        " PC; add the other phones again in Admin → Boss's phones. Next: enter any payments taken on"
                        " paper, then Back up now.")
 RESTORE_PHONE_REASON = "Restored from the boss's phone in Admin"
+# Restoring older records onto a PC that has newer ones (24 Nov 2026): said in red before Yes, restore
+RESTORE_OLDER_COPY = "This PC has records up to {pc}. Restoring this copy removes everything after {copy}."
+RESTORE_OLDER_FILE = "This PC has records up to {pc}. Restoring this file removes everything after {copy}."
 # Before a backup file is restored: a phone with newer records (the newer-records rule)
 RESTORE_FROM_THE_PHONE = "Restore from the phone"
 RESTORE_FILE_ANYWAY = "Restore the file anyway"
@@ -1272,6 +1324,7 @@ LOG_WHAT = {
     "late_entry": "Late item",
     "past_forfeit_payment": "Payment past the 1-year date",
     "add_money_cancelled": "Add money cancelled",
+    "payment_cancelled": "Payment cancelled (wrong loan)",
     FETCH_LOG: "Item to fetch",
     SUMMARY_LOG: "Closing summary",
     COPY_LOG: "Phone's copy",
@@ -1405,6 +1458,36 @@ def past_year_text(since: str | None) -> str:
     return f"{PAST_YEAR_REASON} (since {change_value('pawn_date', since)})"
 
 
+CANCELLED_CHIP = "Cancelled"
+CANCEL_LOG = "{type} of {total} Ks cancelled: given back to the customer"
+CANCEL_LOG_LINE = "; the boss crosses out its line on the receipt"
+CANCEL_LOG_ITEM = "; the item goes back in its box"
+
+
+def cancelled_line(at: str | None, reason: str | None) -> str:
+    """Under a cancelled payment (Reports, History): Cancelled at 10:32 AM · Wrong receipt"""
+    when = clock_time(datetime.fromisoformat(at)) if at else ""
+    return f"Cancelled at {when}" + (f" · {reason}" if reason else "")
+
+
+def cancel_log_text(old: str | None, new: str | None) -> str:
+    """The change log (spec 3.15): Redeem of 1,545,000 Ks cancelled: given back to the customer; the item…"""
+    try:
+        d = json.loads(new or "{}")
+    except ValueError:
+        d = {}
+    try:
+        kind = TYPE_NAMES[TxType(old)]
+    except ValueError:
+        kind = old or ""
+    text = CANCEL_LOG.format(type=kind, total=calc.format_ks(int(d.get("total") or 0)))
+    if d.get("line_written"):
+        text += CANCEL_LOG_LINE
+    if d.get("put_back"):
+        text += CANCEL_LOG_ITEM
+    return text
+
+
 def change_text(what: str, old: str | None, new: str | None) -> str:
     """Address: 56 Bogyoke Rd → 56 Bogyoke Road, Pabedan"""
     name = LOG_WHAT.get(what, what)
@@ -1416,6 +1499,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return f"{name}: {late_entry_text(old, new)}"
     if what == "past_forfeit_payment":
         return past_year_text(old)
+    if what == "payment_cancelled":
+        return f"{name}: {cancel_log_text(old, new)}"
     if what == "add_money_cancelled":
         return f"{name}: {add_cancel_text(old, new)}"
     if what == PHONE_LOG:
@@ -1949,14 +2034,26 @@ VISIT_PLACEHOLDER = "e.g. Came back. Receipt still lost. Asked for the village h
 SAVE_VISIT = "Save visit"
 VISIT_NEEDS_NOTE = "Write what happened at this visit."
 OTHER_TITLE = "Other"
-RECEIPT_FOUND_TEXT = "The customer found the receipt after all. Closes the case and the Counter works normally again."
-RECEIPT_FOUND = "Receipt found"
+RECEIPT_FOUND_TEXT = (
+    "The customer found the receipt after all. Cancelling the lost receipt closes the case, with the boss's OK; "
+    "the loan is as it was, and the Counter works normally again."
+)
+RECEIPT_FOUND = "Cancel lost receipt"
 NOT_FOUND_TEXT = "No matching loan after the visits. Closes the case."
 CLOSE_NOT_FOUND = "Close as not found"
-FOUND_QUESTION = "The customer has the receipt again?"
-FOUND_DETAIL = "Check it's the right receipt (first line {line}). This closes {number} and removes the block on the Counter."
-FOUND_DETAIL_NO_LOAN = "This closes {number}."
-YES_RECEIPT_FOUND = "Yes, receipt found"
+FOUND_QUESTION = "Cancel the lost receipt {number}?"
+FOUND_DETAIL = (
+    "Only once the customer has the receipt again. This closes {number} and removes the block on the Counter; "
+    "the loan is exactly as it was. The boss says OK, because the block also protects a receipt that was stolen."
+)
+FOUND_DETAIL_NO_LOAN = "Only once the customer has the receipt again. This closes {number}."
+FOUND_LINE_MATCHES = "The receipt's first line matches the loan: {line}"
+FOUND_HAS_RECEIPT = "The customer has the receipt again"
+FOUND_NEEDS_TICK = "Check the receipt's first line, then tick it."
+FOUND_REASON = "Why"
+FOUND_REASON_DEFAULT = "Receipt found"
+FOUND_NEEDS_REASON = "Say why the lost receipt is cancelled."
+YES_RECEIPT_FOUND = "Cancel lost receipt"
 NOT_FOUND_QUESTION = "Close {number} as not found?"
 NOT_FOUND_DETAIL = "Use this when no matching loan exists. Needs the password."
 NOT_FOUND_DETAIL_PHONE = "Use this when no matching loan exists. The boss approves it on his phone."
@@ -1977,7 +2074,10 @@ KEEP_PAWNED = (
 )
 KEEP_PAPERS = "Keep the proof papers with the paper book, marked {number}."
 BACK_TO_CASES = "Back to all cases"
-CLOSED_REDEEMED = "On {date} · collected {total} Ks. If the old receipt shows up, the Counter shows this case and blocks it."
+CLOSED_REDEEMED = (
+    "On {date} · collected {total} Ks. If the old receipt shows up, the Counter shows this case and blocks it. "
+    "This case can't be cancelled: the item was given out without the receipt. Any correction is made in Admin."
+)
 CLOSED_RECEIPT_FOUND = "Closed on {date}. The customer found the receipt, so the Counter works normally."
 CLOSED_NOT_FOUND = "Closed on {date}. No matching loan was found."
 CLOSED_MARKED = "Marked as lost in Admin on {date}, before the Lost receipts tab. Nothing is blocked."
@@ -2000,6 +2100,7 @@ EDIT_FIELD_NAMES = {
     "told_renew_date": "renew date", "told_new_amount": "new amount", "come_back_on": "come back",
 }
 STEP_RECEIPT_FOUND = "The customer found the receipt. Case closed; the Counter works normally again."
+STEP_LOST_CANCELLED = "Lost receipt cancelled, with the boss's OK: {note}. The loan is as it was; the Counter works normally again."
 STEP_NOT_FOUND = "No matching loan found. Closed by the boss."
 STEP_MARKED = "Marked as lost in Admin, before the Lost receipts tab. Note: {note}"
 
@@ -2175,8 +2276,8 @@ def step_text(
         template = STEP_REDEEMED if case.proof is not None else STEP_REDEEMED_PAPER
         text = template.format(total=calc.format_ks(total or 0), code=loan_code)
         return text + (STEP_NOTE.format(note=step.note) if step.note else "")
-    if kind is CaseStep.RECEIPT_FOUND:
-        return STEP_RECEIPT_FOUND
+    if kind is CaseStep.RECEIPT_FOUND:  # since 24 Nov 2026 with the boss's OK and why (spec 3.10)
+        return STEP_LOST_CANCELLED.format(note=step.note.rstrip(".")) if step.note else STEP_RECEIPT_FOUND
     if kind is CaseStep.NOT_FOUND:
         return STEP_NOT_FOUND
     return STEP_MARKED.format(note=step.note or "–")

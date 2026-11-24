@@ -100,6 +100,25 @@ def eye_button() -> QPushButton:
     return eye
 
 
+def _cancelled_cells(payment: Payment, hidden: bool) -> list:
+    """A payment cancelled on the wrong loan (spec 3.15): kept, crossed out, never hidden."""
+    t = payment.transaction
+    struck = "cellStruck"
+    figures = [
+        Text(calc.format_ks(t.interest_collected or 0), struck),
+        Text(s.signed_ks(t.rounding_diff or 0), struck),
+        Text(calc.format_ks(t.principal_paid) if t.principal_paid else "–", struck),
+    ]
+    return [
+        Lines((ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type]), ChipCell(s.CANCELLED_CHIP, "danger"))),
+        Lines((Text(payment.customer_name, struck), Text(s.cancelled_line(t.cancelled_at, t.cancel_reason), "small"))),
+        Text(s.item_label(payment), struck),
+        *([_dots()] * len(figures) if hidden else figures),
+        Text("–", "cellNone"),
+        Text(calc.format_ks(t.total_paid or 0), struck),
+    ]
+
+
 def _dots() -> Text:
     """A hidden figure in a table."""
     return Text(s.HIDDEN_CELL, "cellDots")
@@ -585,7 +604,7 @@ class ReportsScreen(QWidget):
         hidden = not self.figures_shown
         rows = [Row(self._payment_cells(payment, hidden), data=payment) for payment in shown]
         if shown:
-            sums = totals(shown)
+            sums = totals(p for p in shown if not p.transaction.cancelled)  # a cancelled one is in no total (spec 3.15)
             totals_row = [
                 s.payments_count(sums.count), "", "", calc.format_ks(sums.interest), s.signed_ks(sums.rounding),
                 calc.format_ks(sums.loan_paid), calc.format_ks(sums.money_given), calc.format_ks(sums.total),
@@ -638,8 +657,11 @@ class ReportsScreen(QWidget):
 
     @staticmethod
     def _payment_cells(payment: Payment, hidden: bool) -> list:
-        """`hidden`: dots for the interest, rounding and loan paid (the numbers aren't in the table)."""
+        """`hidden`: dots for the interest, rounding and loan paid (the numbers aren't in the table).
+        A cancelled payment (spec 3.15): crossed out, "Cancelled" under its type, when and why under the name."""
         t = payment.transaction
+        if t.cancelled:
+            return _cancelled_cells(payment, hidden)
         rounding = t.rounding_diff or 0
         direction = "cellUp" if rounding > 0 else "cellDown" if rounding < 0 else "cellNone"
         figures = [

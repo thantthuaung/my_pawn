@@ -56,6 +56,7 @@ from pawnshop.ui import icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.boss_check import ASK, OK, PASSWORD, BossOk
+from pawnshop.ui.cancel_payment import CancelPaymentBox, cancelled_text
 from pawnshop.ui.lock import password_box, password_problem
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
@@ -1168,6 +1169,7 @@ class CounterScreen(QWidget):
             set_prop(card, "selected", self.loan is not None and card.loan_id == self.loan.id)
 
     def pick(self, loan_id: int) -> None:
+        self.cancelled_note.hide()
         self.loan = self.store.repo.get_loan(loan_id)
         self.allowed_past_loan = None  # a new payment: past its 1-year date, the boss allows it again
         self.past_year.close_ask()
@@ -1200,6 +1202,10 @@ class CounterScreen(QWidget):
         self.collect_area = QWidget()
         collect = QVBoxLayout(self.collect_area)
         collect.setContentsMargins(0, 0, 0, 0)
+        # Spec 3.15: today's payment on this loan, and its Cancel (the wrong loan)
+        self.cancel_box = CancelPaymentBox(self.store)
+        self.cancel_box.cancelled.connect(self._payment_cancelled)
+        collect.addWidget(self.cancel_box)
         self.collect_card = self._build_collect()
         collect.addWidget(self.collect_card)
         self.done_notice = Notice("neutral", size="large")
@@ -1215,6 +1221,10 @@ class CounterScreen(QWidget):
         self.past_year = PastYearBox(self.store)
         self.past_year.allowed.connect(self._past_year_allowed)
         page.addWidget(self.past_year)
+        # There too, in view: a payment just cancelled on the wrong loan, and what to do now (spec 3.15)
+        self.cancelled_note = Notice("success", size="large")
+        self.cancelled_note.hide()
+        page.addWidget(self.cancelled_note)
         page.addWidget(self.loan_scroll, 1)
         page.addWidget(self._build_total())  # pinned: always in view
         # In Total to collect's place, so it is in view too: a receipt reported lost,
@@ -1740,6 +1750,7 @@ class CounterScreen(QWidget):
     def _fill_collect(self) -> None:
         loan = self.loan
         today = self.store.today()
+        self.cancel_box.show_for(loan)
         self.confirm.hide()
         self.main_button.show()
         self.send_button.show()
@@ -2134,6 +2145,14 @@ class CounterScreen(QWidget):
         self.loan = self.store.repo.get_loan(self.loan.id)
         self._fill_loan()
 
+    def _payment_cancelled(self, done) -> None:
+        """Spec 3.15: the loan as it was, and what staff do now."""
+        self._reload_loan()
+        title, body = cancelled_text(done)
+        self.cancelled_note.set(title, "success", body)
+        self.cancelled_note.show()
+        self.loan_scroll.verticalScrollBar().setValue(0)
+
     def _show_result(self, kind: str, loan: Loan, result: ActionResult) -> None:
         self.allowed_past_loan = None  # the payment the boss allowed is taken
         body = self.result_card.body
@@ -2206,6 +2225,7 @@ class CounterScreen(QWidget):
         self.next_button.setFocus()
 
     def next_customer(self) -> None:
+        self.cancelled_note.hide()
         self.loan = None
         self.allowed_past_loan = None
         self._last_search = None

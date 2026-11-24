@@ -1,9 +1,9 @@
 {
  "generation": "shared-cases",
- "change": 109,
- "fingerprint": "0edeb5d4cffafb1f65979c4697e4044e32475454970aec442d10d3ab1973b272",
+ "change": 129,
+ "fingerprint": "b368e0ab6c207658e422f1ab3db5839f27ac1c6907d44ff4f64cb8cdd12c3018",
  "newest": "2026-10-22 15:00:00",
- "rules": 1,
+ "rules": 2,
  "cases": [
   {
    "call": "lookup",
@@ -617,6 +617,66 @@
     "notes": [],
     "forfeit": "18 Sep 2027",
     "closed": "22 Oct 2026"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-21 18:45:00",
+   "typed": "W-15",
+   "answer": {
+    "found": true,
+    "id": 17,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-15",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "350,000",
+    "amount": "350,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "366,000",
+    "interest": "16,000",
+    "months": "1½ months"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-21 18:45:00",
+   "typed": "W-16",
+   "answer": {
+    "found": true,
+    "id": 18,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-16",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "400,000",
+    "amount": "400,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "418,000",
+    "interest": "18,000",
+    "months": "1½ months"
    }
   },
   {
@@ -1358,8 +1418,29 @@
    "now": "2026-10-21 18:45:00",
    "id": 17,
    "answer": {
-    "found": false,
-    "code": ""
+    "found": true,
+    "id": 17,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-15",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "350,000",
+    "amount": "350,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "366,000",
+    "interest": "16,000",
+    "months": "1½ months"
    }
   },
   {
@@ -1376,7 +1457,7 @@
    "now": "2026-10-21 18:45:00",
    "answer": {
     "today": "Wed 21 Oct 2026",
-    "latest": 9,
+    "latest": 11,
     "items": [
      {
       "id": 1,
@@ -1390,7 +1471,7 @@
       "time": "4:30 PM"
      },
      {
-      "id": 8,
+      "id": 9,
       "code": "W-14",
       "type": "Package",
       "type_key": "package",
@@ -1401,7 +1482,7 @@
       "time": "2:10 PM"
      },
      {
-      "id": 7,
+      "id": 8,
       "code": "W-2",
       "type": "Package",
       "type_key": "package",
@@ -1410,6 +1491,17 @@
       "earlier": false,
       "day": "21 Oct 2026",
       "time": "6:20 PM"
+     },
+     {
+      "id": 7,
+      "code": "W-15",
+      "type": "Normal",
+      "type_key": "normal",
+      "state": "cancelled",
+      "done": false,
+      "earlier": false,
+      "day": "21 Oct 2026",
+      "time": "1:15 PM"
      },
      {
       "id": 6,
@@ -1625,6 +1717,31 @@
    "id": 7,
    "answer": {
     "id": 7,
+    "code": "W-15",
+    "type": "Normal",
+    "type_key": "normal",
+    "state": "cancelled",
+    "description": "Gold necklace, 1 kyattha",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "paid": "366,000",
+    "loan": "350,000",
+    "interest": "16,000",
+    "came_out": "21 Oct 2026 · 1:10 PM",
+    "done": false,
+    "done_by": "",
+    "done_at": "",
+    "count": 0,
+    "paid_at": "21 Oct 2026 · 1:10 PM",
+    "cancelled_at": "21 Oct 2026 · 1:15 PM"
+   }
+  },
+  {
+   "call": "item",
+   "now": "2026-10-21 18:45:00",
+   "id": 8,
+   "answer": {
+    "id": 8,
     "code": "W-2",
     "type": "Package",
     "type_key": "package",
@@ -1647,31 +1764,6 @@
   {
    "call": "item",
    "now": "2026-10-21 18:45:00",
-   "id": 8,
-   "answer": {
-    "id": 8,
-    "code": "W-14",
-    "type": "Package",
-    "type_key": "package",
-    "state": "paid",
-    "description": "Gold necklace, 1 kyattha",
-    "name": "ကိုဇော်",
-    "address": "No. 28, Bogyoke Road",
-    "paid": "261,500",
-    "loan": "250,000",
-    "interest": "11,500",
-    "came_out": "22 Oct 2026 · 2:10 PM",
-    "done": false,
-    "done_by": "",
-    "done_at": "",
-    "count": 0,
-    "paid_at": "22 Oct 2026 · 2:10 PM",
-    "cancelled_at": ""
-   }
-  },
-  {
-   "call": "item",
-   "now": "2026-10-21 18:45:00",
    "id": 999,
    "answer": null
   },
@@ -1684,10 +1776,10 @@
     "nothing": false,
     "items_out": 4,
     "with_boss": 3,
-    "not_done": 7,
+    "not_done": 8,
     "open_counts": 1,
     "line": "Today: collected 2,793,500 Ks · 4 items out · 3 receipts still with you",
-    "warning": "7 items to fetch not marked Done · 1 count still open",
+    "warning": "8 items to fetch not marked Done · 1 count still open",
     "closing_time": "6:00 PM",
     "sent": true,
     "summary": "Closing summary sent at 6:00 PM.",
@@ -2312,6 +2404,66 @@
   {
    "call": "lookup",
    "now": "2026-10-22 16:00:00",
+   "typed": "W-15",
+   "answer": {
+    "found": true,
+    "id": 17,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-15",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "350,000",
+    "amount": "350,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "366,000",
+    "interest": "16,000",
+    "months": "1½ months"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-22 16:00:00",
+   "typed": "W-16",
+   "answer": {
+    "found": true,
+    "id": 18,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-16",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "400,000",
+    "amount": "400,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "418,000",
+    "interest": "18,000",
+    "months": "1½ months"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-22 16:00:00",
    "typed": "W-999",
    "answer": {
     "found": false,
@@ -3048,8 +3200,29 @@
    "now": "2026-10-22 16:00:00",
    "id": 17,
    "answer": {
-    "found": false,
-    "code": ""
+    "found": true,
+    "id": 17,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-15",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "350,000",
+    "amount": "350,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "366,000",
+    "interest": "16,000",
+    "months": "1½ months"
    }
   },
   {
@@ -3066,10 +3239,10 @@
    "now": "2026-10-22 16:00:00",
    "answer": {
     "today": "Thu 22 Oct 2026",
-    "latest": 9,
+    "latest": 11,
     "items": [
      {
-      "id": 7,
+      "id": 8,
       "code": "W-2",
       "type": "Package",
       "type_key": "package",
@@ -3078,6 +3251,17 @@
       "earlier": true,
       "day": "21 Oct 2026",
       "time": "6:20 PM"
+     },
+     {
+      "id": 7,
+      "code": "W-15",
+      "type": "Normal",
+      "type_key": "normal",
+      "state": "cancelled",
+      "done": false,
+      "earlier": true,
+      "day": "21 Oct 2026",
+      "time": "1:15 PM"
      },
      {
       "id": 6,
@@ -3135,7 +3319,7 @@
       "time": "4:30 PM"
      },
      {
-      "id": 8,
+      "id": 9,
       "code": "W-14",
       "type": "Package",
       "type_key": "package",
@@ -3304,6 +3488,31 @@
    "id": 7,
    "answer": {
     "id": 7,
+    "code": "W-15",
+    "type": "Normal",
+    "type_key": "normal",
+    "state": "cancelled",
+    "description": "Gold necklace, 1 kyattha",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "paid": "366,000",
+    "loan": "350,000",
+    "interest": "16,000",
+    "came_out": "21 Oct 2026 · 1:10 PM",
+    "done": false,
+    "done_by": "",
+    "done_at": "",
+    "count": 0,
+    "paid_at": "21 Oct 2026 · 1:10 PM",
+    "cancelled_at": "21 Oct 2026 · 1:15 PM"
+   }
+  },
+  {
+   "call": "item",
+   "now": "2026-10-22 16:00:00",
+   "id": 8,
+   "answer": {
+    "id": 8,
     "code": "W-2",
     "type": "Package",
     "type_key": "package",
@@ -3326,31 +3535,6 @@
   {
    "call": "item",
    "now": "2026-10-22 16:00:00",
-   "id": 8,
-   "answer": {
-    "id": 8,
-    "code": "W-14",
-    "type": "Package",
-    "type_key": "package",
-    "state": "paid",
-    "description": "Gold necklace, 1 kyattha",
-    "name": "ကိုဇော်",
-    "address": "No. 28, Bogyoke Road",
-    "paid": "261,500",
-    "loan": "250,000",
-    "interest": "11,500",
-    "came_out": "22 Oct 2026 · 2:10 PM",
-    "done": false,
-    "done_by": "",
-    "done_at": "",
-    "count": 0,
-    "paid_at": "22 Oct 2026 · 2:10 PM",
-    "cancelled_at": ""
-   }
-  },
-  {
-   "call": "item",
-   "now": "2026-10-22 16:00:00",
    "id": 999,
    "answer": null
   },
@@ -3363,10 +3547,10 @@
     "nothing": false,
     "items_out": 1,
     "with_boss": 3,
-    "not_done": 7,
+    "not_done": 8,
     "open_counts": 1,
     "line": "Today: collected 261,500 Ks · 1 item out · 3 receipts still with you",
-    "warning": "7 items to fetch not marked Done · 1 count still open",
+    "warning": "8 items to fetch not marked Done · 1 count still open",
     "closing_time": "6:00 PM",
     "sent": true,
     "summary": "Closing summary sent at 3:00 PM, as the PC app closed.",
@@ -3991,6 +4175,66 @@
   {
    "call": "lookup",
    "now": "2026-10-23 09:00:00",
+   "typed": "W-15",
+   "answer": {
+    "found": true,
+    "id": 17,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-15",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "350,000",
+    "amount": "350,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "366,000",
+    "interest": "16,000",
+    "months": "1½ months"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-23 09:00:00",
+   "typed": "W-16",
+   "answer": {
+    "found": true,
+    "id": 18,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-16",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "400,000",
+    "amount": "400,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "418,000",
+    "interest": "18,000",
+    "months": "1½ months"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-23 09:00:00",
    "typed": "W-999",
    "answer": {
     "found": false,
@@ -4727,8 +4971,29 @@
    "now": "2026-10-23 09:00:00",
    "id": 17,
    "answer": {
-    "found": false,
-    "code": ""
+    "found": true,
+    "id": 17,
+    "tag": "Active",
+    "tag_key": "active",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-15",
+    "type": "Normal",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "350,000",
+    "amount": "350,000",
+    "rate": "3%",
+    "status": "Active",
+    "active": true,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "",
+    "total": "366,000",
+    "interest": "16,000",
+    "months": "1½ months"
    }
   },
   {
@@ -4745,10 +5010,10 @@
    "now": "2026-10-23 09:00:00",
    "answer": {
     "today": "Fri 23 Oct 2026",
-    "latest": 9,
+    "latest": 11,
     "items": [
      {
-      "id": 8,
+      "id": 9,
       "code": "W-14",
       "type": "Package",
       "type_key": "package",
@@ -4759,7 +5024,7 @@
       "time": "2:10 PM"
      },
      {
-      "id": 7,
+      "id": 8,
       "code": "W-2",
       "type": "Package",
       "type_key": "package",
@@ -4768,6 +5033,17 @@
       "earlier": true,
       "day": "21 Oct 2026",
       "time": "6:20 PM"
+     },
+     {
+      "id": 7,
+      "code": "W-15",
+      "type": "Normal",
+      "type_key": "normal",
+      "state": "cancelled",
+      "done": false,
+      "earlier": true,
+      "day": "21 Oct 2026",
+      "time": "1:15 PM"
      },
      {
       "id": 6,
@@ -4983,6 +5259,31 @@
    "id": 7,
    "answer": {
     "id": 7,
+    "code": "W-15",
+    "type": "Normal",
+    "type_key": "normal",
+    "state": "cancelled",
+    "description": "Gold necklace, 1 kyattha",
+    "name": "Daw Nu",
+    "address": "No. 28, Bogyoke Road",
+    "paid": "366,000",
+    "loan": "350,000",
+    "interest": "16,000",
+    "came_out": "21 Oct 2026 · 1:10 PM",
+    "done": false,
+    "done_by": "",
+    "done_at": "",
+    "count": 0,
+    "paid_at": "21 Oct 2026 · 1:10 PM",
+    "cancelled_at": "21 Oct 2026 · 1:15 PM"
+   }
+  },
+  {
+   "call": "item",
+   "now": "2026-10-23 09:00:00",
+   "id": 8,
+   "answer": {
+    "id": 8,
     "code": "W-2",
     "type": "Package",
     "type_key": "package",
@@ -5005,31 +5306,6 @@
   {
    "call": "item",
    "now": "2026-10-23 09:00:00",
-   "id": 8,
-   "answer": {
-    "id": 8,
-    "code": "W-14",
-    "type": "Package",
-    "type_key": "package",
-    "state": "paid",
-    "description": "Gold necklace, 1 kyattha",
-    "name": "ကိုဇော်",
-    "address": "No. 28, Bogyoke Road",
-    "paid": "261,500",
-    "loan": "250,000",
-    "interest": "11,500",
-    "came_out": "22 Oct 2026 · 2:10 PM",
-    "done": false,
-    "done_by": "",
-    "done_at": "",
-    "count": 0,
-    "paid_at": "22 Oct 2026 · 2:10 PM",
-    "cancelled_at": ""
-   }
-  },
-  {
-   "call": "item",
-   "now": "2026-10-23 09:00:00",
    "id": 999,
    "answer": null
   },
@@ -5042,10 +5318,10 @@
     "nothing": true,
     "items_out": 0,
     "with_boss": 3,
-    "not_done": 7,
+    "not_done": 8,
     "open_counts": 1,
     "line": "Today: nothing collected yet · 3 receipts still with you",
-    "warning": "7 items to fetch not marked Done · 1 count still open",
+    "warning": "8 items to fetch not marked Done · 1 count still open",
     "closing_time": "6:00 PM",
     "sent": false,
     "summary": "The closing summary goes at 6:00 PM.",

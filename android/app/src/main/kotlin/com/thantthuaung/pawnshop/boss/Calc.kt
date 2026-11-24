@@ -31,7 +31,7 @@ object Calc {
      * One more whenever they change on the PC, together. Offline, a copy with newer rules than these
      * shows no totals ("Update Boss OK to see totals offline").
      */
-    const val RULES_VERSION = 1
+    const val RULES_VERSION = 2 // 2 (24 Nov 2026): a cancelled payment is in no total
 
     // ------------------------------------------------------------ 3.1 Rates
 

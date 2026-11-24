@@ -34,6 +34,7 @@ from pawnshop import backup, calc, live_copy, security
 from pawnshop.phone.signin import SigninError, Waiting
 from pawnshop.repo import (
     ADD_MONEY_CANCELLED,
+    PAYMENT_CANCELLED,
     APP_SIZE_FIT,
     COPY_LOG,
     FETCH_LOG,
@@ -58,7 +59,7 @@ from pawnshop.ui import app_size, icons
 from pawnshop.ui import screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.admin_phones import PhonesSection
-from pawnshop.ui.admin_restore import NewerOnPhoneBox, PhoneRestorePanel
+from pawnshop.ui.admin_restore import NewerOnPhoneBox, PhoneRestorePanel, older_text
 from pawnshop.ui.counter import loan_chips
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.fast_table import FastTable, Row, Text
@@ -181,6 +182,8 @@ def log_cells(entry: AuditEntry) -> list[Text]:
         change = s.late_entry_text(entry.old_value, entry.new_value)
     elif entry.what == PAST_FORFEIT_PAYMENT:
         change = s.PAST_YEAR_LOG.format(date=s.change_value("pawn_date", entry.old_value))
+    elif entry.what == PAYMENT_CANCELLED:
+        change = s.cancel_log_text(entry.old_value, entry.new_value)
     elif entry.what == ADD_MONEY_CANCELLED:
         change = s.add_cancel_text(entry.old_value, entry.new_value)
     elif entry.what == PHONE_LOG:
@@ -1166,6 +1169,7 @@ class BackupSection(QWidget):
         self.store = store
         self.restore_file: Path | None = None
         self.restore_info: backup.BackupInfo | None = None
+        self.file_newest = ""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         card = Card(s.BACKUP_TITLE, s.BACKUP_HINT)
@@ -1212,6 +1216,9 @@ class BackupSection(QWidget):
         card.body.addWidget(danger)
         self.newer = NewerOnPhoneBox()  # Boss OK 0.3.0: a phone has newer records than the file
         card.body.addWidget(self.newer)
+        self.older = message("", "danger")  # the file is older than this PC's records: what goes (24 Nov 2026)
+        self.older.hide()
+        card.body.addWidget(self.older)
         self.confirm = ConfirmPanel(s.YES_RESTORE, s.GO_BACK)
         self.confirm.setObjectName("dangerConfirm")
         self.confirm.yes_button.setProperty("kind", "danger")
@@ -1241,6 +1248,7 @@ class BackupSection(QWidget):
         self.folder_button.clicked.connect(self.change_folder)
         self.restore_button.clicked.connect(self.choose_restore)
         self.confirm.confirmed.connect(self.restore)
+        self.confirm.cancelled.connect(self.older.hide)
         self.phone_button.clicked.connect(self.restore_from_phone)
         self.phone_panel.finished.connect(self._phone_finished)
         self.newer.from_phone.connect(self.restore_from_phone)
@@ -1264,6 +1272,7 @@ class BackupSection(QWidget):
         self.database_text.setText(s.DATABASE_FILE.format(path=breakable(db_path)) if db_path else "")
         self.confirm.hide()
         self.newer.hide()
+        self.older.hide()
 
     def _say(self, text: str, kind: str) -> None:
         set_message(self.result, text, kind)
@@ -1311,7 +1320,9 @@ class BackupSection(QWidget):
         self.restore_file = path
         self.restore_info = info
         self.confirm.hide()
+        self.older.hide()
         ahead, file_newest = self._phones_ahead(path)
+        self.file_newest = file_newest
         if ahead and self.store.phones is not None:  # Boss OK 0.3.0: never wipe newer records from the phones
             today = self.store.today()
             self.newer.ask(s.newer_on_phones_text([(a.phone, a.newest) for a in ahead], today),
@@ -1335,6 +1346,7 @@ class BackupSection(QWidget):
 
     def _ask_restore(self) -> None:
         info, path = self.restore_info, self.restore_file
+        set_message(self.older, older_text(self.store.repo.conn, self.file_newest, s.RESTORE_OLDER_FILE), "danger")
         when = s.log_time(info.newest_change) if info.newest_change else s.NEVER
         self.confirm.ask(
             s.RESTORE_QUESTION.format(file=path.name),
@@ -1346,6 +1358,7 @@ class BackupSection(QWidget):
         self.result.hide()
         self.confirm.hide()
         self.newer.hide()
+        self.older.hide()
         self.phone_panel.begin()
 
     def _phone_finished(self, text: str, kind: str) -> None:

@@ -468,3 +468,53 @@ def test_the_phone_asks_the_fingerprint_and_keeps_its_own_laptop_until_restored(
     assert "saved.token = token" in done and "saved.pin = link.pin" in done
     laptop = (boss / "Laptop.kt").read_text(encoding="utf-8")
     assert "val remember = { found: String -> if (keep) remember(found) else found }" in laptop
+
+
+# ============================================================== restoring older records than this PC has
+
+
+def test_restoring_an_older_copy_says_in_red_what_it_removes(shop):
+    """24 Nov 2026: the boss restores an older copy onto a PC that has newer records: said in red
+    before Yes, restore ("This PC has records up to …. Restoring this copy removes everything after …")."""
+    from datetime import datetime
+
+    app, mirror = phone_with_copy(shop)  # the phone's copy: records up to 10:00 AM
+    shop.repo.now = lambda: datetime(2026, 10, 21, 11, 40)
+    redeem(shop, loan(shop, "W-8"))  # this PC takes money after it
+    section = backup_section(shop)
+    section.phone_button.click()
+    panel = section.phone_panel
+    code = app.scan_restore(panel.qr_text)
+    assert send(app, code, mirror.export())[0] == 200
+
+    def asked():
+        shop.settle()
+        return panel.yes_button.isVisibleTo(panel)
+
+    assert wait_for(asked)
+    assert panel.older.isVisibleTo(panel) and panel.older.property("message") == "danger"
+    assert panel.older.text() == ("This PC has records up to 21 Oct 2026 · 11:40 AM. Restoring this copy removes"
+                                  " everything after 21 Oct 2026 · 10:00 AM.")
+    panel.cancel_button.click()
+
+
+def test_restoring_an_older_file_says_so_in_red_too_and_a_current_one_doesnt(shop, tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from PySide6.QtWidgets import QFileDialog
+
+    redeem(shop, loan(shop, "W-1"))
+    older = backup.back_up_to(shop.repo.conn, tmp_path, shop.db_path, shop.repo.now())  # 10:00 AM
+    section = backup_section(shop)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(older), ""))
+    section.restore_button.click()
+    assert section.confirm.isVisibleTo(section) and not section.older.isVisibleTo(section)  # nothing newer here yet
+    section.confirm.no_button.click()
+    shop.repo.now = lambda: datetime(2026, 10, 21, 17, 40)
+    redeem(shop, loan(shop, "W-2"))
+    section.restore_button.click()
+    assert section.confirm.isVisibleTo(section) and section.older.isVisibleTo(section)
+    assert section.older.text() == ("This PC has records up to 21 Oct 2026 · 5:40 PM. Restoring this file removes"
+                                    " everything after 21 Oct 2026 · 10:00 AM.")
+    section.confirm.no_button.click()
+    assert not section.older.isVisibleTo(section)  # Go back: it goes too

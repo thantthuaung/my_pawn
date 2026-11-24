@@ -47,8 +47,14 @@
   rules' version (spec 6.12); on Thant's Samsung as the test version 0.3.0-beta. Stage 5 is done:
   a PC restored from the boss's phone (Admin → Backup → Restore from the boss's phone; in Boss OK,
   More → Restore a PC from this phone), and the question before a backup file is restored when a
-  phone has newer records (spec 6.12). Next: 6 (payments taken on paper), 7 (the home and shop
-  tests, the battery over a full day).
+  phone has newer records (spec 6.12). Then, before stage 6 (Thant, 24 Nov 2026), in parts, each
+  tested and reported: **A** (done) the cancels (Cancel lost receipt with the boss's OK; a redeem,
+  renewal or partial payment of today on the wrong loan, spec 3.15; PC database version 19; the
+  rules' version 2, as a cancelled payment is in no total on the phones either) and the red
+  warning before restoring older records than the PC has; **B** two kinds of phone (approval
+  phones keep no copy; the shop's backup phone keeps it, the Infinix), the USB reminder and the
+  backup phone's warning; **C** stage 6, payments taken on paper (version 20). Then 7 (the home
+  and shop tests, the battery over a full day).
 - **A PC restored from an older USB backup must never wipe newer records from the phones**
   (Thant, 20 Nov 2026; built in stages 3 and 5, each with tests):
   - *Stage 3, the phone:* before a fresh full copy replaces its copy, the phone keeps the old one

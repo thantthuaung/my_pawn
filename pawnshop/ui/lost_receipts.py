@@ -321,9 +321,12 @@ class TickBox(RichButton):
         self.inside.setContentsMargins(14, 12, 14, 12)
         self.inside.setSpacing(12)
         self.box = self.add(label())
-        self.add(label(text, "tickText", wrap=True), 1)
+        self.sentence = self.add(label(text, "tickText", wrap=True), 1)
         self.toggled.connect(self._show_tick)
         self._show_tick(False)
+
+    def set_text(self, text: str) -> None:
+        self.sentence.setText(text)
 
     def _show_tick(self, on: bool) -> None:
         self.box.setPixmap(icons.pixmap("box_ticked" if on else "box", ACCENT if on else SECONDARY, 22))
@@ -949,14 +952,30 @@ class LostReceiptsScreen(QWidget):
         return self.other_card
 
     def _build_found(self) -> Card:
-        self.found_card = Card(s.FOUND_QUESTION, object_name="stepCard")
+        """Cancel lost receipt (spec 3.10): the receipt's first line checked, why, and the boss's OK
+        (the block on the Counter also protects a receipt that was stolen, not lost)."""
+        self.found_card = Card(s.FOUND_QUESTION, object_name="stepCard")  # the title gets the case number
         self.found_card.body.setSpacing(12)
         self.found_text = label("", "caseText", wrap=True)
         self.found_card.body.addWidget(self.found_text)
+        self.found_tick = TickBox("")
+        self.found_card.body.addWidget(self.found_tick)
+        self.found_reason = _line()
+        self.found_card.body.addWidget(_holder(field(s.FOUND_REASON, self.found_reason), 420))
+        self.found_password = self._password_field(self.found_card)
+        self.found_error = message("", "danger")
+        self.found_error.hide()
+        self.found_card.body.addWidget(self.found_error)
+        self.found_ok = BossOk(self.store, self.confirm_receipt_found, password_widgets=[self.found_password.holder])
+        self.found_card.body.addWidget(self.found_ok.panel)
         buttons, self.found_no, self.found_yes = _two_buttons(s.GO_BACK, s.YES_RECEIPT_FOUND)
         self.found_card.body.addLayout(buttons)
         self.found_no.clicked.connect(lambda: self._set_mode(IDLE))
         self.found_yes.clicked.connect(self.confirm_receipt_found)
+        self.found_tick.toggled.connect(self.found_error.hide)
+        self.found_reason.textEdited.connect(self.found_error.hide)
+        self.found_password.returnPressed.connect(self.confirm_receipt_found)
+        self.found_password.textEdited.connect(self.found_error.hide)
         return self.found_card
 
     def _password_field(self, card: Card) -> QLineEdit:
@@ -1165,9 +1184,12 @@ class LostReceiptsScreen(QWidget):
         self.closed_card.title.setText(title)
         self.closed_text.setText(text)
         line = calc.paper_line(loan.pawn_date, loan.original_amount) if loan else ""
+        self.found_card.title.setText(s.FOUND_QUESTION.format(number=case.number))
         self.found_text.setText(
             s.FOUND_DETAIL.format(line=line, number=case.number) if loan else s.FOUND_DETAIL_NO_LOAN.format(number=case.number)
         )
+        tick_text = s.FOUND_LINE_MATCHES.format(line=line) if loan else s.FOUND_HAS_RECEIPT
+        self.found_tick.set_text(tick_text)
         self.not_found_card.title.setText(s.NOT_FOUND_QUESTION.format(number=case.number))
 
     def _fill_case_matches(self, searching: bool) -> None:
@@ -1194,10 +1216,14 @@ class LostReceiptsScreen(QWidget):
         if mode == REDEEM:
             self.proof_checked_box.setChecked(False)
             self.redeem_note.clear()
-        for box, error in ((self.redeem_password, self.redeem_error), (self.not_found_password, self.not_found_error)):
+        if mode == RECEIPT_FOUND:
+            self.found_tick.setChecked(False)
+            self.found_reason.setText(s.FOUND_REASON_DEFAULT)
+        for box, error in ((self.redeem_password, self.redeem_error), (self.not_found_password, self.not_found_error),
+                           (self.found_password, self.found_error)):
             box.clear()
             error.hide()
-        for boss_ok in (self.redeem_ok, self.not_found_ok):
+        for boss_ok in (self.redeem_ok, self.not_found_ok, self.found_ok):
             boss_ok.prepare()  # the password box only while no phone is added; nothing left waiting
         self.not_found_detail.setText(s.NOT_FOUND_DETAIL_PHONE if self.not_found_ok.phones() else s.NOT_FOUND_DETAIL)
         self._fill_case()
@@ -1206,7 +1232,7 @@ class LostReceiptsScreen(QWidget):
         self._show_mode()
         not_found = self.not_found_yes if self.not_found_ok.phones() else self.not_found_password
         focus = {EDIT: self.edit_form.name_input, REDEEM: self.proof_checked_box, NOT_FOUND: not_found,
-                 RECEIPT_FOUND: self.found_yes}.get(mode)
+                 RECEIPT_FOUND: self.found_tick}.get(mode)
         if focus is not None:
             focus.setFocus()
             self.case_scroll.ensureWidgetVisible(focus, 0, 80)
@@ -1303,7 +1329,29 @@ class LostReceiptsScreen(QWidget):
         self._reload_case()
 
     def confirm_receipt_found(self) -> None:
-        self._close(CaseStatus.RECEIPT_FOUND)
+        """Cancel lost receipt: the first line ticked, why, then the boss's OK (the password with no phone)."""
+        if not self.found_tick.isChecked():
+            set_message(self.found_error, s.FOUND_NEEDS_TICK, "danger")
+            self.found_tick.setFocus()
+            return
+        reason = self.found_reason.text().strip()
+        if not reason:
+            set_message(self.found_error, s.FOUND_NEEDS_REASON, "danger")
+            self.found_reason.setFocus()
+            return
+        loan = s.item_label(self.store.repo.get_loan(self.case.loan_id)) if self.case.loan_id else "–"
+        how = self.found_ok.check(s.ACTION_CANCEL_LOST.format(case=self.case.number, loan=loan, reason=reason),
+                                  self.case.loan_id)
+        if how == ASK:
+            return
+        if how == PASSWORD:
+            problem = password_problem(self.store, self.found_password.text(), s.PASSWORD_TO_CLOSE)
+            if problem:
+                set_message(self.found_error, problem, "danger")
+                self.found_password.clear()
+                self.found_password.setFocus()
+                return
+        self._close(CaseStatus.RECEIPT_FOUND, reason)
 
     def confirm_not_found(self) -> None:
         how = self.not_found_ok.check(s.ACTION_NOT_FOUND.format(case=self.case.number), self.case.loan_id)
@@ -1318,9 +1366,9 @@ class LostReceiptsScreen(QWidget):
                 return
         self._close(CaseStatus.NOT_FOUND)
 
-    def _close(self, outcome: CaseStatus) -> None:
+    def _close(self, outcome: CaseStatus, note: str | None = None) -> None:
         try:
-            self.store.close_lost_case(self.case.id, outcome)
+            self.store.close_lost_case(self.case.id, outcome, note)
         except RepoError as error:
             log.warning("Could not close %s: %s", self.case.number, error)
         self.mode = IDLE
