@@ -15,9 +15,13 @@ from openpyxl import load_workbook
 from pawnshop import export
 from pawnshop.history import EventKind, day_events, loan_events
 from pawnshop.reports import day_report
+from pawnshop import calc
 from pawnshop.repo import (
     PAPER_DAY,
+    PAPER_MISMATCH,
     PAPER_PAYMENT,
+    PAPER_RETRY,
+    PaperNeedsOk,
     InvalidInput,
     LineState,
     NotAsWritten,
@@ -62,8 +66,12 @@ def test_a_paper_redeem_is_worked_out_with_its_own_day_and_saved_on_that_day(sho
     ok = ok_for(shop)
     with pytest.raises(NotAsWritten) as wrong:
         paper(shop, loan, TxType.REDEEM, written=today, ok=ok)
-    assert (wrong.value.written, wrong.value.total, wrong.value.day) == (today, on_paper, PAPER)
+    assert (wrong.value.item_code, wrong.value.day, wrong.value.tries) == ("W-1", PAPER, 1)
+    assert str(on_paper) not in str(wrong.value) and f"{on_paper:,}" not in str(wrong.value)  # never the right total
     assert repo.get_loan(loan.id).status is Status.ACTIVE  # nothing saved
+    [typed] = [e for e in repo.audit_entries() if e.what == PAPER_MISMATCH]  # in History, with what was typed
+    assert log_cells(typed)[3].text == f"Redeem of 9 Oct 2026 · typed {today:,} Ks"
+    assert str(on_paper) not in typed.new_value
     latest = repo.latest_fetch_buzz()
     result = paper(shop, loan, TxType.REDEEM, written=on_paper, ok=ok)
     t = result.transaction
@@ -227,8 +235,9 @@ def test_the_counter_enters_a_days_paper_payments_with_the_password(shop):
     total = repo.quote_redeem(a, PAPER).total
     page.written_input.setText(f"{total + 5_000:,}")
     page.save_button.click()
-    assert page.error.text() == (f"The sheet says {total + 5_000:,} Ks, but on 9 Oct 2026 the total for W-1 was {total:,} Ks."
-                                 " Nothing was saved: check the item number, the date and the amount on the sheet.")
+    assert page.error.text() == ("This doesn't match W-1's total on 9 Oct. Nothing was saved. Check the item number,"
+                                 " the type and the amount on the sheet.")
+    assert not [text for text in visible_texts(shop.window) if f"{total:,}" in text]  # never the right total
     page.written_input.setText(f"{total:,}")
     page.save_button.click()
     assert page.result.text() == f"Saved: W-1 · Normal · Redeem · {total:,} Ks, on 9 Oct 2026, entered later from paper."
@@ -281,3 +290,138 @@ def test_the_paper_page_fits_the_smallest_window(shop):
     for widget in (page.save_button, page.find_button, page.change_day_button):
         assert widget.width() >= widget.sizeHint().width(), widget
     assert "Enter payments taken on paper…" not in visible_texts(shop.window)  # the start page is behind it
+
+
+# ============================================================== mismatches (25 Nov 2026)
+
+
+def test_after_3_mismatches_each_try_needs_the_boss_ok_and_his_phone_shows_the_difference(shop):
+    repo = shop.repo
+    boss = add_app(shop)
+    loan = shop.add_loan(PAWNED, 1_500_000, code="W-1", name="Daw Nu")
+    total = repo.quote_redeem(loan, PAPER).total
+    ok = ok_for(shop)
+    for tries in (1, 2, 3):
+        with pytest.raises(NotAsWritten) as wrong:
+            paper(shop, loan, TxType.REDEEM, written=1_000_000 + tries, ok=ok)
+        assert wrong.value.tries == tries
+    with pytest.raises(PaperNeedsOk) as needs:  # even the right amount: the boss first
+        paper(shop, loan, TxType.REDEEM, written=total, ok=ok)
+    assert (needs.value.item_code, needs.value.tries) == ("W-1", 3)
+    repo.allow_paper_retry(loan.id, day=PAPER, today=TODAY, by="on Boss's Samsung (Boss OK app)")
+    with pytest.raises(NotAsWritten):  # one try per OK
+        paper(shop, loan, TxType.REDEEM, written=1_000_009, ok=ok)
+    with pytest.raises(PaperNeedsOk):
+        paper(shop, loan, TxType.REDEEM, written=total, ok=ok)
+    repo.allow_paper_retry(loan.id, day=PAPER, today=TODAY, by="on Boss's Samsung (Boss OK app)")
+    assert paper(shop, loan, TxType.REDEEM, written=total, ok=ok).transaction.on_paper
+    assert len([e for e in repo.audit_entries() if e.what == PAPER_MISMATCH]) == 4
+    [allowed, _] = [e for e in repo.audit_entries() if e.what == PAPER_RETRY]
+    assert log_cells(allowed)[3].text == ("the boss allowed another try at the payment of 9 Oct 2026"
+                                          " (on Boss's Samsung (Boss OK app))")
+    other = shop.add_loan(PAWNED, 455_000, code="W-2")  # another item: its own count
+    with pytest.raises(NotAsWritten) as wrong:
+        paper(shop, other, TxType.REDEEM, written=1, ok=ok)
+    assert wrong.value.tries == 1
+    assert boss
+
+
+def test_the_counter_asks_the_boss_after_3_mismatches_and_only_his_phone_shows_the_total(shop):
+    repo = shop.repo
+    boss = add_app(shop)
+    loan = shop.add_loan(PAWNED, 1_500_000, code="W-1", name="Daw Nu")
+    total = repo.quote_redeem(loan, PAPER).total
+    page = open_paper(shop)
+    page.day_input.set_value(PAPER)
+    page.day_button.click()
+    request = shop.phones.signin.asking()
+    app_approves(shop.phones.signin, boss, request.id)
+    page.day_ok.panel.poll()
+    shop.settle()
+    page.item_input.setText("W-1")
+    page.find_button.click()
+    page.kind.buttons[TxType.REDEEM].click()
+    for n in (1, 2, 3):
+        page.written_input.setText(f"{1_000_000 + n:,}")
+        page.save_button.click()
+    assert page.error.text().endswith(" That is 3 times: the next try needs the boss's OK.")
+    page.written_input.setText(f"{total:,}")
+    page.save_button.click()
+    assert page.retry_note.text() == ("3 tries for W-1 didn't match. Another try needs the boss's OK: he sees the"
+                                      " difference on his phone.")
+    page.retry_button.click()
+    request = shop.phones.signin.asking()
+    assert request.action == (f"Another try at W-1's paper payment · Redeem of 9 Oct · the sheet: {total:,} Ks ·"
+                              f" the total that day: {total:,} Ks · 3 didn't match")
+    shop.settle()
+    assert not [text for text in visible_texts(shop.window) if f"{total:,} Ks" in text and "Another try" in text]
+    app_approves(shop.phones.signin, boss, request.id)
+    page.retry_boss.panel.poll()
+    shop.settle()
+    assert page.result.text().startswith("Saved: W-1")  # the one more try, at once
+
+
+def test_with_no_phone_another_try_takes_the_password(shop):
+    loan = shop.add_loan(PAWNED, 1_500_000, code="W-1")
+    ok = ok_for(shop)
+    for n in (1, 2, 3):
+        with pytest.raises(NotAsWritten):
+            paper(shop, loan, TxType.REDEEM, written=n, ok=ok)
+    page = open_paper(shop)
+    page.day_input.set_value(PAPER)
+    page.day_button.click()
+    page.day_password.setText(PASSWORD)
+    page.day_password_button.click()
+    page.item_input.setText("W-1")
+    page.find_button.click()
+    page.kind.buttons[TxType.REDEEM].click()
+    page.written_input.setText("4")
+    page.save_button.click()
+    page.retry_button.click()
+    assert page.retry_ask.isVisible()
+    page.retry_password.setText(PASSWORD)
+    page.retry_password_button.click()
+    assert page.error.text().startswith("This doesn't match W-1's total on 9 Oct.")  # its one more try
+
+
+# ============================================================== the rates of that day (25 Nov 2026)
+
+
+def test_a_paper_partial_payment_uses_the_rates_of_its_day_from_the_change_log(shop):
+    repo = shop.repo
+    loan = shop.add_loan(PAWNED, 1_500_000, code="W-1")
+    before = repo.rate_settings()
+    repo.set_rates(before.rate_low + 1, before.rate_high + 1, before.threshold, "Higher rates")  # today, after 9 Oct
+    settings, changed, known = repo.rate_settings_on(PAPER)
+    assert (settings, changed, known) == (before, TODAY, True)
+    assert repo.rate_settings_on(TODAY) == (repo.rate_settings(), None, True)
+    t = paper(shop, loan, TxType.PARTIAL, principal_paid=500_000,
+              written=repo.quote_partial(loan, PAPER, 500_000, before).total).transaction
+    expected = calc.loan_rate(1_000_000, before, False)
+    assert repo.get_loan(loan.id).current_rate == expected != calc.loan_rate(1_000_000, repo.rate_settings(), False)
+    assert t.on_paper
+    page = open_paper(shop)
+    page.day_input.set_value(PAPER)
+    page.day_button.click()
+    page.day_password.setText(PASSWORD)
+    page.day_password_button.click()
+    page.kind.buttons[TxType.PARTIAL].click()
+    assert page.rates_note.text() == ("The rates changed on 21 Oct 2026: this partial payment uses the rates of"
+                                      " 9 Oct 2026 (from the change log).")
+
+
+def test_when_the_change_log_doesnt_say_the_old_rates_the_page_warns(shop):
+    repo = shop.repo
+    repo._audit(None, "rate_low", None, "3", "Set before the change log kept old values")
+    settings, changed, known = repo.rate_settings_on(PAPER)
+    assert (settings, changed, known) == (repo.rate_settings(), TODAY, False)
+    page = open_paper(shop)
+    page.day_input.set_value(PAPER)
+    page.day_button.click()
+    page.day_password.setText(PASSWORD)
+    page.day_password_button.click()
+    page.kind.buttons[TxType.PARTIAL].click()
+    assert page.rates_note.text() == ("The rates changed on 21 Oct 2026, and the change log doesn't say what they were"
+                                      " on 9 Oct 2026: this partial payment uses today's rates. Check the new rate on"
+                                      " the receipt.")
+    assert page.rates_note.property("message") == "warning"

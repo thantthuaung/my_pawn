@@ -20,7 +20,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, 
 
 from pawnshop import calc
 from pawnshop.repo import (
+    PAPER_TRIES,
     NotAsWritten,
+    PaperNeedsOk,
     PaperOutOfOrder,
     PastForfeitDate,
     RepoError,
@@ -183,6 +185,31 @@ class PaperPage(QWidget):
         self.form.body.addWidget(self.year_ask)
         self.year_boss = BossOk(store, self.allow_past_year)
         self.form.body.addWidget(self.year_boss.panel)
+        # 25 Nov 2026: after PAPER_TRIES didn't match, each try needs the boss's OK (his phone shows the difference)
+        self.retry_note = message("", "warning")
+        self.retry_note.hide()
+        self.form.body.addWidget(self.retry_note)
+        self.retry_button = button(s.PAPER_ASK_BOSS)
+        self.retry_button.hide()
+        self.form.body.addWidget(self.retry_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.retry_ask = QWidget()
+        ask = QHBoxLayout(self.retry_ask)
+        ask.setContentsMargins(0, 0, 0, 0)
+        ask.setSpacing(8)
+        self.retry_password = password_box()
+        self.retry_password.setPlaceholderText(s.PASSWORD)
+        self.retry_password.setMaximumWidth(320)
+        self.retry_password_button = button(s.PASSWORD_INSTEAD_OK, "primary")
+        ask.addWidget(self.retry_password)
+        ask.addWidget(self.retry_password_button)
+        ask.addStretch()
+        self.retry_ask.hide()
+        self.form.body.addWidget(self.retry_ask)
+        self.retry_boss = BossOk(store, self.ask_retry)
+        self.form.body.addWidget(self.retry_boss.panel)
+        self.rates_note = message("", "info")  # a partial payment: the rates of that day
+        self.rates_note.hide()
+        self.form.body.addWidget(self.rates_note)
         self.save_button = button(s.PAPER_SAVE, "primary")
         self.form.body.addWidget(self.save_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.error = message("", "danger")
@@ -214,6 +241,9 @@ class PaperPage(QWidget):
         self.allow_button.clicked.connect(self.allow_past_year)
         self.year_password_button.clicked.connect(self._year_password)
         self.year_password.returnPressed.connect(self._year_password)
+        self.retry_button.clicked.connect(self.ask_retry)
+        self.retry_password_button.clicked.connect(self._retry_password)
+        self.retry_password.returnPressed.connect(self._retry_password)
         self.save_button.clicked.connect(self.save)
         self.back_button.clicked.connect(self.back.emit)
         self.start()
@@ -321,6 +351,10 @@ class PaperPage(QWidget):
         self.allow_button.hide()
         self.year_ask.hide()
         self.year_boss.close()
+        self.retry_note.hide()
+        self.retry_button.hide()
+        self.retry_ask.hide()
+        self.retry_boss.close()
 
     def find(self) -> None:
         self.result.hide()
@@ -349,6 +383,14 @@ class PaperPage(QWidget):
     def _kind_chosen(self, kind: object) -> None:
         self.months_row.setVisible(kind == TxType.RENEW)
         self.paid_off_row.setVisible(kind == TxType.PARTIAL)
+        self.rates_note.hide()
+        if kind == TxType.PARTIAL and self.day is not None:  # 25 Nov 2026: the new rate from that day's rates
+            _, changed, known = self.store.repo.rate_settings_on(self.day)
+            if changed is not None:
+                text = s.PAPER_RATES_FROM_LOG if known else s.PAPER_RATES_UNKNOWN
+                set_message(self.rates_note, text.format(changed=calc.format_date(changed),
+                                                         date=calc.format_date(self.day)),
+                            "info" if known else "warning")
 
     def _months(self) -> Decimal | None:
         try:
@@ -386,10 +428,16 @@ class PaperPage(QWidget):
                 principal_paid=self.paid_off_input.value() if kind == TxType.PARTIAL else None,
                 past_year_ok=self.year_ok,
             )
-        except NotAsWritten as error:
-            self._say(self.error, s.PAPER_NOT_AS_WRITTEN.format(
-                written=calc.format_ks(error.written), date=calc.format_date(error.day), code=loan.item_code,
-                total=calc.format_ks(error.total)), "danger")
+        except NotAsWritten as error:  # never the right total
+            text = s.PAPER_NOT_AS_WRITTEN.format(code=error.item_code, date=short_day(error.day))
+            if error.tries >= PAPER_TRIES:
+                text += s.PAPER_TRIES_OVER.format(n=error.tries)
+            self._say(self.error, text, "danger")
+            return
+        except PaperNeedsOk as error:
+            self.error.hide()
+            self._say(self.retry_note, s.PAPER_NEEDS_OK.format(n=error.tries, code=error.item_code), "warning")
+            self.retry_button.show()
             return
         except PaperOutOfOrder as error:
             self._say(self.error, s.PAPER_OUT_OF_ORDER.format(
@@ -442,6 +490,43 @@ class PaperPage(QWidget):
         self.year_ok = self.store.allow_past_forfeit_payment(self.loan.id, s.PAST_YEAR_REASON)
         self._hide_year()
         self.save()
+
+    # ------------------------------------------------------------ another try, after PAPER_TRIES didn't match
+
+    def ask_retry(self) -> None:
+        """The boss's OK for one more try: his phone shows him the difference (the PC's screen doesn't)."""
+        loan, kind = self.loan, self.kind.current()
+        if loan is None or kind is None or self.day is None:
+            return
+        self.retry_button.hide()
+        tries = self.store.repo.paper_mismatches(loan.id, self.store.today())
+        try:
+            total = calc.format_ks(self.store.repo.paper_total(
+                loan.id, kind, self.day, months_paid=self._months() if kind == TxType.RENEW else None,
+                principal_paid=self.paid_off_input.value() if kind == TxType.PARTIAL else None))
+        except RepoError:
+            total = "–"
+        action = s.ACTION_PAPER_RETRY.format(code=loan.item_code, kind=s.TYPE_NAMES[kind], date=short_day(self.day),
+                                             typed=calc.format_ks(self.written_input.value() or 0), total=total, n=tries)
+        how = self.retry_boss.check(action, loan.id, s.ACTION_PAPER_RETRY_SHOWN.format(code=loan.item_code, n=tries))
+        if how == OK:
+            self._retry_allowed(self.retry_boss.who())
+        elif how == PASSWORD:
+            self.retry_ask.show()
+            self.retry_password.setFocus()
+
+    def _retry_password(self) -> None:
+        problem = password_problem(self.store, self.retry_password.text(), s.PAPER_RETRY_NEEDS_PASSWORD)
+        self.retry_password.clear()
+        if problem:
+            self._say(self.error, problem, "danger")
+            return
+        self._retry_allowed(s.ok_by("password on the PC", ""))
+
+    def _retry_allowed(self, by: str) -> None:
+        self.store.repo.allow_paper_retry(self.loan.id, day=self.day, today=self.store.today(), by=by)
+        self._hide_year()
+        self.save()  # the one more try
 
     def hideEvent(self, event: QHideEvent) -> None:
         """Left (another tab, Lock, Back): the day's OK ends; the next time, the boss is asked again."""

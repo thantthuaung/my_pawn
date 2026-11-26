@@ -1,137 +1,126 @@
-# Showing the app to the boss (Friday 20 Nov 2026, about 16 minutes)
+# Showing the app to the boss (Boss OK 0.3.0, about 20 minutes)
 
-Everything here uses the sample data (password **1234**). The loans named below come
-from `scripts/seed_sample_data.py`. The Counter finds each by its first line: the pawn
-date **20 Oct 2026** (the same day last month) and the amount.
+For when the demo is set again. Everything here uses the sample data (password **1234**). The
+loans named below come from `scripts/seed_sample_data.py`. The Counter finds each by its first
+line: the pawn date **the same day last month** (the sample prints it, for example "the date
+26 Oct 2026"; below it is written *DAY*) and the amount.
 
-Your phone has **Boss OK 0.2.3**: pages at the bottom (**Items** · **Approve** · **Look up**
-· **More**). If 0.2.3 misbehaves, fall back to the tag `demo-2026-11-20-v2`: the exact commands
-are at the end, "Falling back to v2" (about 3 minutes); Boss OK 0.2.3 stays on the phone. The
-last resort is the tag `demo-2026-11-20` with Boss OK 0.1.1 (skip the steps marked *0.2.0*).
-Whichever you use, make the sample data with that version (step 1 below).
+Your Samsung has **Boss OK 0.3.0** as an **approval phone**: pages at the bottom (**Items** ·
+**Approve** · **Look up** · **More**). It keeps no copy of the records. The shop's backup phone
+(the Infinix) is not needed for the demo: step 15 shows where it is added. Don't use the old
+demo tags with 0.3.0 on the phone (Android won't put an older Boss OK over a newer one).
 
-## Before the demo (Friday morning, about 10 minutes)
+## Before the demo (about 10 minutes)
 
 1. **Fresh sample data, for today.** Close the app if it is open. In Terminal:
    `cd ~/Projects/shwe-tha-min && venv/bin/python scripts/seed_sample_data.py`.
-   It must print "the date 20 Oct 2026". This makes "today" in the sample Friday, and empties
-   the change log and the items to fetch.
+   Note the date it prints (*DAY*). It empties the change log and the items to fetch.
 2. **Start the sample app:** `venv/bin/python -m pawnshop.app --sample`.
 3. **Add your phone again** (the fresh sample has a new laptop key, so Boss OK must be set
    up again):
    - On the phone: Boss OK → **More** → **About this phone** → **Set this phone up again**.
-   - On the Mac: **Admin** → `1234` → **Boss's phones** → **Add a phone** → `1234`.
+   - On the Mac: **Admin** → `1234` → **Boss's phones** → **Add an approval phone** → `1234`.
    - On the phone: **Scan the QR code** → fingerprint. It says "Added: …" on the **Items** page.
 4. **Buzz on:** Boss OK → **More** → **Buzz when the PC asks → On** (if Android asks to let it
-   run in the background, tap **Allow**: More then says "Battery: allowed to run in the background").
-5. **Phone charged.** The Mac and the phone on the same Wi-Fi (not a guest network). Mac
-   plugged in, and the Wi-Fi checked at the place beforehand.
-6. On the Mac, press **Lock**, then go to the **Counter**. Leave Boss OK open on the phone, on
-   **Items** (empty: "Nothing to fetch yet today").
+   run in the background, tap **Allow**).
+5. **Closing time for the demo:** Admin → Boss's phones → **Closing summary** → set it to
+   **about 25 minutes from now** (step 14 waits for it). Set it back to 6:00 PM afterwards.
+6. **Phone charged.** The Mac and the phone on the same Wi-Fi (not a guest network). Mac
+   plugged in.
+7. On the Mac, press **Lock**, then go to the **Counter**. Leave Boss OK open on **Items**.
 
-From now on, every locked place asks your phone. Boss OK shows a **red bar** at the top, "The
-PC asks for your OK", and a red dot on **Approve**: tap the bar, then **Approve** → fingerprint.
-**Type the password here instead** → `1234` always works if the phone is not at hand.
+From now on, every locked place asks your phone: a **red bar** at the top, "The PC asks for your
+OK", and a red dot on **Approve**: tap the bar, then **Approve** → fingerprint. **Type the
+password here instead** → `1234` always works if the phone is not at hand.
 
 ## The demo
 
 **1. The Counter, at a glance (0:00–1:00).** Point at SAMPLE DATA, the tabs, and "3 receipts for the boss".
-- Say: "This is what the counter staff see all day. Everything here is sample data, with sample customers."
+- Say: "This is what the counter staff see all day. Everything here is sample data."
 
-**2. Night entry (1:00–3:00).** Click **Night entry**; approve on the phone (the red bar). Type two loans: name,
-address, amount (650,000 and 1,200,000), item, then Enter after each. Then **Save**.
-- Say: "At night we type in the day's new loans. The app gives each item its number, W-21 and on, and saves them together."
+**2. Night entry (1:00–2:30).** **Night entry**; approve on the phone. Type one loan: name, address, amount
+`650,000`, item, Enter. **Save**.
+- Say: "At night we type in the day's new loans. The app gives each item its number."
 
-**3. Renew (3:00–4:00).** **Counter**: date `20 Oct 2026`, amount `455,000` → **Search** → ဦးအောင်ကျော် (W-8) →
+**3. Renew (2:30–3:30).** **Counter**: date *DAY*, amount `455,000` → **Search** → ဦးအောင်ကျော် (W-8) →
 **Renew** → **Collect 13,500 Ks and renew** → **Yes, money collected**.
-- Say: "The app works out the interest and rounds it the shop's way, so nobody has to calculate. The receipt goes to the boss to write the new line."
+- Say: "The app works out the interest and rounds it the shop's way. The receipt goes to the boss to write the new line."
 
-**4. Redeem, and Items to fetch (4:00–5:30).** Date `20 Oct 2026`, amount `300,000` → ဒေါ်ခင်မာ (W-9) → **Redeem** →
-**Collect 309,000 Ks and release item** → **Yes, money collected**. *0.2.0:* show the phone: tap **Items** at the bottom
-(it stays on Approve after an OK): **W-9 · Normal** is there at once, with a green **Paid** tag. Tap it: the customer, the item, what was paid and when. **Back to the list** → **Done**: it
-is struck through.
-- Say: "No more copying item numbers into a book: the item to fetch is on the boss's phone the moment it's paid. Done when it's handed over."
+**4. Redeem, and Items to fetch (3:30–5:00).** Date *DAY*, amount `300,000` → ဒေါ်ခင်မာ (W-9) → **Redeem** →
+**Collect 309,000 Ks and release item** → **Yes, money collected**. The Counter shows the item number
+only now, once the money is collected. On the phone, **Items**: **W-9 · Normal**, green **Paid**.
+- Say: "The item to fetch is on the boss's phone the moment it's paid."
 
-**5. Add money (5:30–6:30).** Date `20 Oct 2026`, amount `600,000` → ဦးကျော်မင်း (W-10) → **Add money** → `200,000` →
-**Pay later** → **Save: add 200,000 Ks** → **Yes, save it**.
-- Say: "More money on the same item. The boss writes the new line and gives the 200,000 himself."
+**5. The wrong loan, cancelled (5:00–6:30).** "She wanted her other loan." On the Counter, find W-9 again
+(date *DAY*, `300,000`): "Redeemed today at …" → **Cancel this redeem…** → reason `Wrong receipt` → the
+phone asks → **Approve** → fingerprint. The Counter says what to do now: give the 309,000 Ks back,
+and the loan is Active again. On the phone, **Items**: W-9 is red, "Cancelled · put it back" →
+**Put back**.
+- Say: "A payment on the wrong loan is cancelled only with the boss's OK. It stays in Reports and History, crossed out, never hidden."
 
-**6. Send to count, and the Customer screen (6:30–8:00).** Date `20 Oct 2026`, amount `1,500,000` → ကိုအောင်အောင်
-(W-11) → **Redeem** → **Send to count** (not Collect). Open the **Customer screen** (header, people
-icon): "Please wait while we count your money", the name and 1,545,000 Ks. Then press **Counted ✓**
-on its card in the **Money to count** strip, and close the Customer screen with the same button.
-*0.2.0:* show the phone's Items: **W-11** is there the moment it is sent, with an amber
-**Counting** tag; when Counted ✓ is pressed, the same line turns green **Paid**, in the same place.
-- Say: "For big amounts, a second person counts the money while we serve the next customer. The customer sees only their own name and amount. The boss can fetch the item while it is counted; if the count is cancelled, the phone says to put it back."
+**6. Send to count, and the Customer screen (6:30–8:00).** Date *DAY*, amount `1,500,000` → ကိုအောင်အောင်
+(W-11) → **Redeem** → **Send to count**. Open the **Customer screen** (header, people icon): the name and
+1,545,000 Ks. The **Money to count** card shows the customer and the amount, but no item number. On
+the phone, **Items**: W-11 at once, amber **Counting**. Press **Counted ✓**: the phone's line turns
+green **Paid**. Close the Customer screen.
+- Say: "A second person counts the money while we serve the next customer. Staff don't fetch items, so the PC shows the item number only once the money is confirmed; the boss has it on his phone."
 
-**7. The Boss screen (8:00–9:00).** **Boss screen** (header, screen icon): every receipt waiting to be written,
-numbered, the newest in yellow, and "Give 200,000 Ks" on the Add money. Back on the Counter, open the
-receipts (**Show**) and press **Given back** → **Yes, given back** on one.
-- Say: "The boss sees every receipt waiting for him, on his own screen, and writes exactly the line it shows."
+**7. The Boss screen (8:00–8:45).** **Boss screen** (header, screen icon): every receipt waiting to be
+written. Back on the Counter, **Show** the receipts and press **Given back** on one.
+- Say: "The boss writes exactly the line it shows."
 
-**8. Reports and the eye (9:00–10:00).** **Reports** (no lock): the totals, with some figures as dots. Press an
-**eye**; approve on the phone; the figures show.
-- Say: "Staff see the day's totals. The interest and the shop's own figures show only after the boss's OK."
+**8. Reports (8:45–9:30).** **Reports**: the totals, with some figures as dots. Press an **eye**; approve
+on the phone. The cancelled W-9 is crossed out, in no total.
+- Say: "Staff see the day's totals. The shop's own figures show only after the boss's OK."
 
-**9. Lost receipts (10:00–11:30).** **Lost receipts** (it shows **1**: a customer due back today) → ဦးမြ's case
-(W-6) → **Redeem without receipt** → tick **Proof checked on paper** → **Collect 482,500 Ks and release item** →
-approve on the phone. *0.2.0:* tap **Items** on the phone: **W-6** has joined the list.
-- Say: "When a customer loses the receipt, the shop checks the proof on paper. The boss approves, and the old receipt is no longer valid."
+**9. Payments taken on paper (9:30–11:30).** "The PC was off yesterday; we took one payment on paper."
+**Counter** → **Enter payments taken on paper…** → the day: **yesterday** → **Enter this day's
+payments** → approve on the phone. Item number `W-14` → **Redeem** → amount written `220,000` →
+**Save**: "This doesn't match W-14's total on … Nothing was saved." Then `221,500` → **Save**: saved.
+"Paper payments for …: 1 · total 221,500 Ks". Then **Reports** → yesterday: W-14 with **From paper**.
+- Say: "Each paper payment is worked out with its own day's rules and saved on that day. The PC never shows the right total after a wrong amount, so a difference between the sheet and the money can't be hidden; after three tries the boss is asked, and his phone shows him the difference."
 
-**10. History (11:30–12:30).** **History**; approve on the phone. Today's diary shows every payment of the demo.
-Click ဦးအောင်ကျော် (W-8): its whole story, pawned on 20 Oct and renewed today.
-- Say: "Every loan's whole story, day by day. Nothing can be changed here."
+**10. Lost receipts (11:30–13:00).** "The customer found the receipt after all." **Lost receipts** →
+ဦးမြ's case (W-6) → **Cancel lost receipt** → tick "The receipt's first line matches the loan" (the
+reason says "Receipt found") → **Cancel lost receipt** again, under it → approve on the phone. The case is closed; W-6 can be paid
+at the Counter as usual.
+- Say: "If the receipt turns up, the case is cancelled with the boss's OK, and History keeps both."
 
-**11. Look up on the phone (12:30–13:30).** *0.2.0:* Boss OK → **Look up** → tap the date → `20 Oct 2026` → **OK**;
-amount `800,000` → **Look up**: one card, W-12 ဒေါ်နှင်းဝေ, **Active**. Tap it: its amount and rate, the 1-year date,
-and today's total to redeem. (Without an amount, every loan of 20 Oct shows; **By item number** → `12` also finds it.)
-- Say: "The boss can look up any loan from his phone, as the Counter does, by the first line of the receipt: the same figures as the Counter. Nothing is changed."
+**11. Look up on the phone (13:00–14:00).** Boss OK → **Look up** → the date *DAY*, amount `800,000` →
+**Look up**: W-12 ဒေါ်နှင်းဝေ, **Active**: today's total to redeem, as the Counter. Then turn the
+phone's **Wi-Fi off** and look it up again: "Look up needs the laptop. This phone keeps no copy of
+the records." Wi-Fi back on.
+- Say: "Your phone keeps nothing of the shop's records. The copy lives on the shop's backup phone, which never leaves the shop."
 
-**12. Boss OK and the buzz (13:30–15:00).** Put the phone down with its **screen off**. **Counter**: date
-`20 Oct 2026`, amount `800,000` → ဒေါ်နှင်းဝေ (W-12) → the **Special rate** switch. The Boss screen says
-"Waiting for your OK on your phone". The phone **buzzes**: its notification says only "Turn on the
-special rate", with no name or amount. Tap it: it opens **Approve** → **Approve** → fingerprint: the switch turns on.
-- Say: "The boss approves from his phone with his fingerprint, so staff never see the password. The lock screen never shows a name or an amount."
+**12. The buzz (14:00–15:00).** Phone **screen off**. **Counter**: date *DAY*, `800,000` → W-12 → the
+**Special rate** switch. The phone **buzzes**: "Turn on the special rate", no name or amount. Tap it →
+**Approve** → fingerprint: the switch turns on.
+- Say: "The lock screen never shows a name or an amount."
 
-**13. The record (15:00–16:00).** **Admin** (approve) → **Change log** → **Boss's OKs only**: every approval of
-the demo, with the phone and the time. Then **Lock**.
-- Say: "Every OK is recorded, and every item marked done. If the phone is lost or not at hand, 'Type the password here instead' still works on the PC."
+**13. History (15:00–16:00).** **History**; approve on the phone. Today: every payment of the demo, the
+cancelled W-9 crossed out, the paper payment's OK and the lost receipt cancelled. Yesterday: W-14,
+"On paper".
+- Say: "Every loan's whole story. Nothing can be changed here."
+
+**14. The closing summary (16:00–17:30).** At the closing time set in step 5, the phone buzzes: "Closing
+summary · tap to see" → **Today**: collected, items out, receipts with you, and at the end "No USB
+backup yet: take one tonight" (amber). On the Mac: **Admin** → **Backup**: the Last backup tile is
+amber too; **Back up now** to a USB stick turns it white.
+- Say: "Every evening the boss gets the day on his phone, with a reminder when the USB backup is more than a day old."
+
+**15. The shop's backup phone, and the record (17:30–20:00).** **Admin** → **Boss's phones**: your phone,
+"Approval phone". **Add the shop's backup phone** asks first for a **restore code** (8 digits or more,
+twice): show it, then **Go back**. Then **Change log** → **Boss's OKs only**: every approval of the
+demo. Then **Lock**.
+- Say: "The backup phone stays in the shop on its charger with an encrypted copy of the records. If the laptop dies or is stolen, a new laptop is restored from it, but only with its PIN and the restore code only you know: copying the phone's files doesn't help anyone guess it. The PC keeps no copy of the code either."
 
 ## If something goes wrong
 
 - **The phone doesn't react:** **Type the password here instead** → `1234`, and carry on.
   Check later: same Wi-Fi? The app open on the Mac?
-- **Items stays empty after a redeem:** check the phone is on the shop's Wi-Fi (the green
-  dot beside the page's title says "Connected"; an amber bar under it means the
-  laptop can't be reached). The item numbers are also on the Counter, as before.
-- **A loan isn't found:** check the date says **20 Oct 2026**. If the sample was made on
-  another day, use the date it printed.
-- **Start again:** close the app, run step 1 of "Before the demo" again, then steps 2–6.
-
-## Falling back to v2 (about 3 minutes)
-
-Only if 0.2.3 misbehaves. **Print this part, or keep it open on GitHub:** after the switch,
-the DEMO.md in the folder is v2's own, without it.
-
-Boss OK 0.2.3 stays on the phone (don't install 0.2.2: Android won't put an older version over
-a newer one without deleting it). With v2 it works as before, except: Look up by the first line
-says to switch on **By item number** (step 11: switch it on, type `12`, **Look up**), and Send to
-count shows on Items only when Counted ✓ is pressed (step 6), with no Counting or Paid tag.
-
-1. Close the app on the Mac.
-2. In Terminal:
-
-   ```
-   cd ~/Projects/shwe-tha-min
-   git switch --detach demo-2026-11-20-v2
-   venv/bin/python scripts/seed_sample_data.py
-   venv/bin/python -m pawnshop.app --sample
-   ```
-
-   The switch and the sample data take about a second each; it must print "the date 20 Oct
-   2026". The sample must be made again with v2: the v2 app can't open a sample that 0.2.3 has
-   opened. The app opens in about 10 seconds (its start-up picture; a click skips it).
-3. Set the phone up again and turn the buzz on: "Before the demo" steps 3 and 4 (1–2 minutes),
-   then step 6.
-
-Back to 0.2.3 after the demo: close the app, then `git switch main`.
+- **Items stays empty after a redeem:** the phone must say **Connected** beside the title;
+  an amber bar means it can't reach the laptop (pull the page down to look again).
+- **A loan isn't found:** check the date is the one the sample printed (*DAY*).
+- **The paper payment says "Enter the older paper payments … first":** that loan already
+  has a payment after yesterday; use W-14 as written above.
+- **Start again:** close the app, run step 1 of "Before the demo" again, then steps 2–7.

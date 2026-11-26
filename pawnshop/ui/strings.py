@@ -19,7 +19,8 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAPER_DAY, PAPER_PAYMENT, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
+    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAPER_DAY, PAPER_MISMATCH, PAPER_PAYMENT, PAPER_RETRY, PHONE_LOG,
+    SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
     TxType,
 )
 
@@ -1438,6 +1439,8 @@ LOG_WHAT = {
     "payment_cancelled": "Payment cancelled (wrong loan)",
     PAPER_DAY: "Payments taken on paper",
     PAPER_PAYMENT: "Entered later from paper",
+    PAPER_MISMATCH: "Paper payment didn't match",
+    PAPER_RETRY: "Paper payment: another try",
     FETCH_LOG: "Item to fetch",
     SUMMARY_LOG: "Closing summary",
     COPY_LOG: "Phone's copy",
@@ -1611,10 +1614,22 @@ PAPER_PICK_KIND = "Choose Redeem, Renew or Partial payment, as written on the sh
 PAPER_NO_MONTHS = "Type the months paid, as written on the sheet."
 PAPER_NO_PAID_OFF = "Type the loan paid off, as written on the sheet."
 PAPER_NO_WRITTEN = "Type the amount written on the sheet."
+# Never the right total (25 Nov 2026): else a wrong amount typed once would give it
 PAPER_NOT_AS_WRITTEN = (
-    "The sheet says {written} Ks, but on {date} the total for {code} was {total} Ks. Nothing was saved: check the "
-    "item number, the date and the amount on the sheet."
+    "This doesn't match {code}'s total on {date}. Nothing was saved. Check the item number, the type and the "
+    "amount on the sheet."
 )
+PAPER_TRIES_OVER = " That is {n} times: the next try needs the boss's OK."
+PAPER_NEEDS_OK = "{n} tries for {code} didn't match. Another try needs the boss's OK: he sees the difference on his phone."
+PAPER_ASK_BOSS = "Ask the boss"
+PAPER_RETRY_NEEDS_PASSWORD = "Type the boss password for another try."
+# On his phone: the difference (25 Nov 2026); on the PC's screen: without the amounts
+ACTION_PAPER_RETRY = ("Another try at {code}'s paper payment · {kind} of {date} · the sheet: {typed} Ks · "
+                      "the total that day: {total} Ks · {n} didn't match")
+ACTION_PAPER_RETRY_SHOWN = "Another try at {code}'s paper payment ({n} didn't match)"
+PAPER_RATES_FROM_LOG = "The rates changed on {changed}: this partial payment uses the rates of {date} (from the change log)."
+PAPER_RATES_UNKNOWN = ("The rates changed on {changed}, and the change log doesn't say what they were on {date}: this "
+                       "partial payment uses today's rates. Check the new rate on the receipt.")
 PAPER_OUT_OF_ORDER = "Enter the older paper payments for {code} first. It already has a payment saved on {newest}, after {date}."
 PAPER_PAST_YEAR = "{code} was past its 1-year date on {date} (from {since}): it needs the boss's OK."
 PAPER_ALLOW = "Boss allows this payment"
@@ -1660,11 +1675,18 @@ def paper_log_text(what: str, old: str | None, new: str | None) -> str:
     if what == PAPER_DAY:
         day = calc.format_date(date.fromisoformat(old)) if old else "–"
         return f"the boss's OK to enter {day} ({d.get('by', '')})"
+    if what == PAPER_RETRY:
+        day = calc.format_date(date.fromisoformat(old)) if old else "–"
+        return f"the boss allowed another try at the payment of {day} ({d.get('by', '')})"
     try:
         kind = TYPE_NAMES[TxType(old)]
     except ValueError:
         kind = old or ""
     day = calc.format_date(date.fromisoformat(d["day"])) if d.get("day") else "–"
+    if what == PAPER_MISMATCH:  # what was typed, never the total
+        extra = (f" · {d['months']} months" if d.get("months") else "") + (
+            f" · loan paid off {calc.format_ks(int(d['paid_off']))} Ks" if d.get("paid_off") else "")
+        return f"{kind} of {day}{extra} · typed {calc.format_ks(int(d.get('typed') or 0))} Ks"
     return f"{kind} of {day} · {calc.format_ks(int(d.get('total') or 0))} Ks"
 
 
@@ -1705,7 +1727,7 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return past_year_text(old)
     if what == "payment_cancelled":
         return f"{name}: {cancel_log_text(old, new)}"
-    if what in (PAPER_DAY, PAPER_PAYMENT):
+    if what in (PAPER_DAY, PAPER_PAYMENT, PAPER_MISMATCH, PAPER_RETRY):
         return f"{name}: {paper_log_text(what, old, new)}"
     if what == "add_money_cancelled":
         return f"{name}: {add_cancel_text(old, new)}"

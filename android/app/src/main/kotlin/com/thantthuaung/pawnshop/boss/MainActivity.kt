@@ -862,6 +862,8 @@ class MainActivity : ComponentActivity() {
         if (listOld) parts += ui.note(getString(R.string.items_old_pc), null)
         else if (current == null) parts += ui.text(listProblem ?: getString(R.string.loading), 17f, R.color.secondary)
         if (current != null) {
+            // The laptop doesn't answer: said first, above the list from its last answer (25 Nov 2026: in view)
+            listProblem?.let { parts += ui.note(it, false) }
             val earlier = current.lines.filter { it.earlier }
             val today = current.lines.filterNot { it.earlier }
             val before = knownLines
@@ -874,7 +876,6 @@ class MainActivity : ComponentActivity() {
             if (current.lines.isEmpty()) {
                 parts += ui.empty(R.drawable.ic_empty_tray, getString(R.string.items_none), getString(R.string.items_none_hint))
             }
-            listProblem?.let { parts += ui.note(it, false) }
             knownLines = current.lines.map { it.id }.toSet()
         }
         return parts

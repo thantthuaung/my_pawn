@@ -43,6 +43,10 @@ CANT_CANCEL_NOT_LATEST = "only the loan's newest payment of today can be cancell
 # Payments taken on paper while the PC was off, entered later (Boss OK 0.3.0 stage 6, 25 Nov 2026)
 PAPER_DAY = "paper_day"  # the change log: the boss's OK to enter a day's paper payments (old_value: the day)
 PAPER_PAYMENT = "paper_payment"  # the change log: one paper payment entered (old_value: its type)
+PAPER_MISMATCH = "paper_mismatch"  # one that didn't match the day's total: what was typed (never the total)
+PAPER_RETRY = "paper_retry"  # the boss's OK for one more try, after PAPER_TRIES that didn't match
+PAPER_TRIES = 3  # mismatches for one item in a day, then each try needs the boss's OK
+RATE_KEYS = ("rate_low", "rate_high", "rate_threshold")
 # A cancelled renewal or partial payment whose line the boss hadn't written: its receipt job closes with this
 CANCELLED_BEFORE_WRITTEN = "Payment cancelled before the boss wrote this line"
 LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
@@ -252,11 +256,20 @@ class BeforeGoLive(RepoError):
 
 
 class NotAsWritten(RepoError):
-    """A payment taken on paper: the amount written on the sheet is not that day's total."""
+    """A payment taken on paper doesn't match that day's total. The total is never told (25 Nov 2026:
+    else a wrong amount typed once would give the right one); the change log has what was typed."""
 
-    def __init__(self, written: int, total: int, day: date):
-        self.written, self.total, self.day = written, total, day
-        super().__init__(f"the sheet says {written}, but on {day} the total was {total}")
+    def __init__(self, item_code: str, day: date, tries: int):
+        self.item_code, self.day, self.tries = item_code, day, tries
+        super().__init__(f"this doesn't match {item_code}'s total on {day}")
+
+
+class PaperNeedsOk(RepoError):
+    """PAPER_TRIES paper payments for this item didn't match today: another try needs the boss's OK."""
+
+    def __init__(self, item_code: str, tries: int):
+        self.item_code, self.tries = item_code, tries
+        super().__init__(f"{tries} tries for {item_code} didn't match: another needs the boss's OK")
 
 
 class PaperOutOfOrder(RepoError):
@@ -1937,7 +1950,10 @@ class Repo:
         except ValueError as error:
             raise InvalidInput(str(error)) from error
 
-    def quote_partial(self, loan: Loan, today: date, principal_paid: int) -> calc.PartialQuote:
+    def quote_partial(
+        self, loan: Loan, today: date, principal_paid: int, settings: calc.RateSettings | None = None
+    ) -> calc.PartialQuote:
+        """`settings`: the rate settings for the new amount's rate (a paper payment: those of its day)."""
         try:
             return calc.quote_partial(
                 loan.current_amount,
@@ -1945,7 +1961,7 @@ class Repo:
                 loan.current_start_date,
                 today,
                 principal_paid,
-                self.rate_settings(),
+                settings or self.rate_settings(),
                 loan.special_rate,
             )
         except ValueError as error:
@@ -2341,6 +2357,71 @@ class Repo:
             return self._audit(None, PAPER_DAY, day.isoformat(), json.dumps({"by": _text("by", by)}),
                                "Payments taken on paper, entered later")
 
+    def rate_settings_on(self, day: date) -> tuple[calc.RateSettings, date | None, bool]:
+        """The rate settings in force at the end of `day` (25 Nov 2026), from the change log: each changed
+        since then is put back to its value before its first change after that day. Also the first
+        day they changed since (None: not since), and whether the log said every old value (if not,
+        today's settings, and the screen warns)."""
+        values = {key: self.get_setting(key) for key in RATE_KEYS}
+        after = (day + timedelta(days=1)).isoformat()
+        changed_on, known = None, True
+        for key in RATE_KEYS:
+            row = self.conn.execute(
+                "SELECT old_value, at FROM audit_log WHERE what = ? AND at >= ? ORDER BY id LIMIT 1", (key, after)
+            ).fetchone()
+            if row is None:
+                continue
+            changed = date.fromisoformat(row["at"][:10])
+            changed_on = changed if changed_on is None else min(changed_on, changed)
+            if row["old_value"] is None:
+                known = False
+            else:
+                values[key] = row["old_value"]
+        if not known:
+            return self.rate_settings(), changed_on, False
+        return calc.RateSettings(rate_low=Decimal(values["rate_low"]), rate_high=Decimal(values["rate_high"]),
+                                 threshold=int(values["rate_threshold"])), changed_on, True
+
+    def paper_total(self, loan_id: int, tx_type: TxType, day: date, *, months_paid: Decimal | int | None = None,
+                    principal_paid: int | None = None) -> int:
+        """A paper payment's total on its day (for the boss's phone only, when he is asked for another try)."""
+        loan = self.get_loan(loan_id)
+        if tx_type is TxType.REDEEM:
+            return self.quote_redeem(loan, day).total
+        if tx_type is TxType.RENEW:
+            if months_paid is None:
+                raise InvalidInput("type the months paid")
+            return self.quote_renew(loan, day, months_paid).total
+        if tx_type is TxType.PARTIAL:
+            if principal_paid is None:
+                raise InvalidInput("type the loan paid off")
+            return self.quote_partial(loan, day, principal_paid, self.rate_settings_on(day)[0]).total
+        raise InvalidInput("a payment taken on paper is a redeem, a renewal or a partial payment")
+
+    def paper_mismatches(self, loan_id: int, today: date) -> int:
+        """Paper payments for this loan that didn't match, typed today."""
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM audit_log WHERE loan_id = ? AND what = ? AND substr(at, 1, 10) = ?",
+            (loan_id, PAPER_MISMATCH, today.isoformat()),
+        ).fetchone()[0]
+
+    def _paper_retry_needed(self, loan_id: int, today: date) -> bool:
+        """PAPER_TRIES didn't match today, and the boss gave no OK since the last one that didn't."""
+        if self.paper_mismatches(loan_id, today) < PAPER_TRIES:
+            return False
+        last = {row["what"]: row["id"] for row in self.conn.execute(
+            "SELECT what, MAX(id) AS id FROM audit_log WHERE loan_id = ? AND what IN (?, ?) AND substr(at, 1, 10) = ?"
+            " GROUP BY what", (loan_id, PAPER_MISMATCH, PAPER_RETRY, today.isoformat()))}
+        return last.get(PAPER_RETRY, 0) < last[PAPER_MISMATCH]
+
+    def allow_paper_retry(self, loan_id: int, *, day: date, today: date, by: str) -> int:
+        """The boss's OK for one more try at this loan's paper payment of `day`, after PAPER_TRIES didn't
+        match (his phone showed him the difference): the change log, with who gave it."""
+        loan = self.get_loan(loan_id)
+        with transaction(self.conn):
+            return self._audit(loan.id, PAPER_RETRY, day.isoformat(), json.dumps({"by": _text("by", by)}),
+                               f"{PAPER_TRIES} tries didn't match")
+
     def _paper_ok(self, ok: int | None, day: date, today: date) -> str:
         """The boss's OK for `day`'s paper payments, given today: who gave it."""
         row = None if ok is None else self.conn.execute(
@@ -2358,9 +2439,13 @@ class Repo:
         day, marked with when it was entered and the boss's OK for that day (`ok`, allow_paper_day).
         In date order for each loan: never before its newest saved payment, never after today. A
         redeem adds no line to Items to fetch (the item was given out that day); a renewal or partial
-        payment, no receipt job (the boss wrote its line by hand). The change log has it."""
+        payment, no receipt job (the boss wrote its line by hand); a partial payment's new rate is from
+        the rate settings of that day. The change log has it. One that doesn't match is in the change
+        log with what was typed (never the total); after PAPER_TRIES for one item in a day, each try
+        needs the boss's OK (allow_paper_retry)."""
         if written_total <= 0:
             raise InvalidInput("type the amount written on the sheet")
+        mismatch = None
         with transaction(self.conn):
             if day > today:
                 raise InvalidInput(f"{day} is after today")
@@ -2371,35 +2456,38 @@ class Repo:
             ).fetchone()[0]
             if newest is not None and day < date.fromisoformat(newest):
                 raise PaperOutOfOrder(loan.item_code, date.fromisoformat(newest), day)
-            if tx_type is TxType.REDEEM:
-                total = self.quote_redeem(loan, day).total
-            elif tx_type is TxType.RENEW:
-                if months_paid is None:
-                    raise InvalidInput("type the months paid")
-                total = self.quote_renew(loan, day, months_paid).total
-            elif tx_type is TxType.PARTIAL:
-                if principal_paid is None:
-                    raise InvalidInput("type the loan paid off")
-                total = self.quote_partial(loan, day, principal_paid).total
-            else:
-                raise InvalidInput("a payment taken on paper is a redeem, a renewal or a partial payment")
+            if self._paper_retry_needed(loan.id, today):
+                raise PaperNeedsOk(loan.item_code, self.paper_mismatches(loan.id, today))
+            total = self.paper_total(loan.id, tx_type, day, months_paid=months_paid, principal_paid=principal_paid)
             if written_total != total:
-                raise NotAsWritten(written_total, total, day)
-            year_ok = self._check_past_year(loan, day, past_year_ok)  # that day's rules: past its 1-year date then
-            if tx_type is TxType.REDEEM:
-                tx_id, closed = self._redeem(loan, day, total, year_ok, fetch=False)
-            elif tx_type is TxType.RENEW:
-                tx_id, _ = self._renew(loan, day, months_paid, total, year_ok, job=False)
-                closed = []
+                mismatch = loan  # nothing saved; the change log has what was typed (below, kept)
             else:
-                tx_id, _ = self._partial(loan, day, principal_paid, total, past_year_ok=year_ok, job=False)
-                closed = []
-            self.conn.execute(
-                "UPDATE transactions SET paper_entered_at = ?, paper_ok = ?, paper_ok_by = ? WHERE id = ?",
-                (self._stamp(), ok, by, tx_id),
-            )
-            self._audit(loan.id, PAPER_PAYMENT, tx_type.value,
-                        json.dumps({"day": day.isoformat(), "total": total, "transaction": tx_id, "ok": ok}), None)
+                year_ok = self._check_past_year(loan, day, past_year_ok)  # that day's rules: past its 1-year date then
+                if tx_type is TxType.REDEEM:
+                    tx_id, closed = self._redeem(loan, day, total, year_ok, fetch=False)
+                elif tx_type is TxType.RENEW:
+                    tx_id, _ = self._renew(loan, day, months_paid, total, year_ok, job=False)
+                    closed = []
+                else:
+                    rate = self.quote_partial(loan, day, principal_paid, self.rate_settings_on(day)[0]).new_rate
+                    tx_id, _ = self._partial(loan, day, principal_paid, total, new_rate=rate, past_year_ok=year_ok,
+                                             job=False)
+                    closed = []
+                self.conn.execute(
+                    "UPDATE transactions SET paper_entered_at = ?, paper_ok = ?, paper_ok_by = ? WHERE id = ?",
+                    (self._stamp(), ok, by, tx_id),
+                )
+                self._audit(loan.id, PAPER_PAYMENT, tx_type.value,
+                            json.dumps({"day": day.isoformat(), "total": total, "transaction": tx_id, "ok": ok}), None)
+        if mismatch is not None:
+            typed = {"day": day.isoformat(), "typed": written_total}
+            if months_paid is not None and tx_type is TxType.RENEW:
+                typed["months"] = _decimal_text(Decimal(months_paid))
+            if principal_paid is not None and tx_type is TxType.PARTIAL:
+                typed["paid_off"] = principal_paid
+            with transaction(self.conn):
+                self._audit(mismatch.id, PAPER_MISMATCH, tx_type.value, json.dumps(typed), None)
+            raise NotAsWritten(mismatch.item_code, day, self.paper_mismatches(mismatch.id, today))
         return self._redeem_result(tx_id, closed) if tx_type is TxType.REDEEM else ActionResult(self.get_transaction(tx_id), None)
 
     def paper_payments_on(self, day: date) -> list[Transaction]:
