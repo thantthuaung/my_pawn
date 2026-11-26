@@ -380,6 +380,12 @@ is read-only: none of these change the records.
   `/app/refuse` and `/app/change-password` answer 400 for it; an approval phone gets no `copy` in the
   wait, and `/app/copy/…` answer 400 for it. The closing summary and `/app/today` add `notes`:
   `[{text, warn}]` (the last USB backup, the shop's backup phone).
+- The restore code (24 Nov 2026, spec 6.12): the backup phone's wait answer carries `restore_code:
+  {id, code}` while a new one is on its way (it answers at once the first time); the phone keeps only
+  HMAC-SHA256(its hardware key, salt + code), then `POST /app/restore-code/taken {id}` (the PC forgets
+  the code, keeps only when). `POST /app/restore-code/wrong {tries: [{at, pc, left, locked}]}`: wrong
+  codes typed on the phone, for History (50 at most at once). The restore protocol itself is unchanged:
+  the phone checks the code before it shows the copies or asks for the PIN.
 
 ## The signing key
 

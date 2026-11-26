@@ -158,6 +158,9 @@ def app_call(port, pin, method, path, body=None, token=None, origin=None, raw=Fa
     return response.status, data if raw else json.loads(data or b"{}")
 
 
+RESTORE_CODE = "59031472"  # the shop's backup phone's restore code in the tests (24 Nov 2026)
+
+
 def add_app(shop_or_service, name: str = "Boss's Samsung", kind: str = "approval") -> SoftApp:
     """The app added with a one-time code, as from Admin's QR code (the boss said yes),
     with the phone link running. `kind`: an approval phone, or "backup", the shop's backup
@@ -165,7 +168,7 @@ def add_app(shop_or_service, name: str = "Boss's Samsung", kind: str = "approval
     service = getattr(shop_or_service, "phones", shop_or_service)
     assert service.start()
     app = SoftApp(name)
-    code = app.scan(service.add_url(service.signin.new_add_code(kind)))
+    code = app.scan(service.add_url(service.signin.new_add_code(kind, RESTORE_CODE if kind == "backup" else None)))
     status, data = app.call("POST", "/app/add", app.add_body(code), token=None)
     assert status == 200, data
     app.token = data["token"]

@@ -347,6 +347,7 @@ class BuzzService : Service() {
                     continue
                 }
                 val buzzing = saved.buzz && !saved.isBackup // the shop's backup phone never buzzes
+                if (saved.isBackup) restoreCode(laptop, body)
                 first = false
                 pause = 0
                 findEvery = FIND_FIRST_MS
@@ -409,6 +410,25 @@ class BuzzService : Service() {
                 pause = (pause * 2).coerceIn(5_000L, PAUSE_LONGEST_MS)
                 if (!rest(pause)) return
             }
+        }
+    }
+
+    /**
+     * 24 Nov 2026: the restore code the boss chose on the PC (kept as its keyed fingerprint only, then the
+     * laptop is told, and forgets it), and the wrong restore codes typed here, told to the laptop (History).
+     */
+    private fun restoreCode(laptop: Laptop, body: JSONObject) {
+        val guard = RestoreCodes.guard(this)
+        body.optJSONObject("restore_code")?.let { new ->
+            val code = new.optString("code")
+            if (code.length >= 8 && runCatching { guard.set(code) }.isSuccess) {
+                runCatching { laptop.call("POST", "/app/restore-code/taken", JSONObject().put("id", new.optLong("id"))) }
+            }
+        }
+        val reports = guard.reports()
+        if (reports.length() > 0) {
+            runCatching { laptop.call("POST", "/app/restore-code/wrong", JSONObject().put("tries", reports)) }
+                .onSuccess { guard.reported(reports.length()) }
         }
     }
 

@@ -122,6 +122,9 @@ def _handler(signin: Signin, new_password_problem: Callable[[str, str], str | No
                         latest_copy = signin.copy_latest(token) if copy is not None else None
                         if latest_copy is not None:  # the shop's backup phone only (an approval phone keeps none)
                             answer["copy"] = latest_copy
+                        new_code = signin.code_for(token)  # 24 Nov 2026: its new restore code, until it took it
+                        if new_code is not None:
+                            answer["restore_code"] = new_code
                         self._json(200, answer)
                         if summary is not None:  # it went out: logged when the phone says it has it
                             signin.summary_sent(token, summary["id"])
@@ -141,6 +144,13 @@ def _handler(signin: Signin, new_password_problem: Callable[[str, str], str | No
                                             note_newer)
                     self._send(200, full.body, "application/gzip", {"X-Copy-Change": str(full.change)})
                     signin.copy_full_sent(token, full.change, query.get("reason", ["asked"])[0][:20])  # it went out
+                elif method == "POST" and path == "/app/restore-code/taken":  # 24 Nov 2026: the backup phone has it
+                    body = self._body()
+                    self._json(200, {"taken": signin.code_taken(token, int(body["id"]))})
+                elif method == "POST" and path == "/app/restore-code/wrong":  # wrong restore codes typed on it
+                    body = self._body()
+                    tries = body.get("tries")
+                    self._json(200, {"logged": signin.code_wrong(token, tries if isinstance(tries, list) else [])})
                 elif method == "POST" and path == "/app/copy/deleted":  # the phone deleted its copy by itself
                     body = self._body()
                     signin.copy_deleted(token, str(body.get("on", "")), str(body.get("reason", "")))

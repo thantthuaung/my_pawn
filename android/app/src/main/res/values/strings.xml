@@ -213,6 +213,27 @@
     <string name="about_kind_backup">The shop\'s backup phone: it keeps the copy of the records, and approves nothing</string>
     <string name="about_kind_not_yet">Not known yet: the PC says when it is connected</string>
     <string name="about_copy_approval">None: an approval phone keeps no copy of the records</string>
+    <!-- 24 Nov 2026: the restore code (the boss chose it on the PC): a second key for Restore a PC -->
+    <string name="restore_code_title">Restore code</string>
+    <string name="restore_code_ask">Type the restore code</string>
+    <string name="restore_code_hint">The boss chose it on the PC (8 digits or more). Then the phone\'s PIN.</string>
+    <string name="restore_code_field">Restore code</string>
+    <string name="restore_code_next">Next</string>
+    <string name="restore_code_none">This phone has no restore code yet. The boss sets it on the PC: Admin → Boss\'s phones → Change restore code.</string>
+    <plurals name="restore_code_wrong">
+        <item quantity="one">That is not the restore code. %d more try before Restore locks for an hour.</item>
+        <item quantity="other">That is not the restore code. %d more tries before Restore locks for an hour.</item>
+    </plurals>
+    <plurals name="restore_code_locked">
+        <item quantity="one">Too many wrong restore codes. Restore is locked for %d more minute.</item>
+        <item quantity="other">Too many wrong restore codes. Restore is locked for %d more minutes.</item>
+    </plurals>
+    <string name="about_restore_code">Restore code</string>
+    <string name="about_restore_code_set">Set (the boss chose it on the PC; this phone keeps only a fingerprint of it)</string>
+    <string name="about_restore_code_none">Not set yet: the boss sets it on the PC</string>
+    <string name="about_restore_code_approval">None: only the shop\'s backup phone restores a PC</string>
+    <string name="backup_restore_code_set">Restore code: set</string>
+    <string name="backup_restore_code_none">Restore code: not set yet. The boss sets it on the PC (Admin → Boss\'s phones).</string>
     <string name="about_keys">Where the app\'s keys are kept</string>
     <string name="about_keys_strongbox">The secure chip (StrongBox)</string>
     <string name="about_keys_tee">The phone\'s secure area (TEE)</string>

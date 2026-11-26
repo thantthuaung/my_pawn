@@ -24,6 +24,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.text.method.DigitsKeyListener
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewTreeObserver
@@ -1500,7 +1501,10 @@ class MainActivity : ComponentActivity() {
         val free = Buzz.unrestricted(this)
         val card = ui.card(ui.text(getString(R.string.backup_title), 20f, bold = true),
             ui.text(getString(R.string.backup_hint), 16f, R.color.secondary),
-            ui.text(copyFacts(), 16f), gap = 8)
+            ui.text(copyFacts(), 16f),
+            ui.text(getString(if (RestoreCodes.guard(this).has()) R.string.backup_restore_code_set else R.string.backup_restore_code_none),
+                16f, if (RestoreCodes.guard(this).has()) R.color.secondary else R.color.amber_ink, bold = !RestoreCodes.guard(this).has()),
+            gap = 8)
         card.add(ui.note(getString(if (free) R.string.buzz_battery_ok else R.string.backup_battery_not), free), top = ui.dp(10))
         if (!free) card.add(ui.button(getString(R.string.buzz_battery_button), Ui.Kind.SECOND) { askBattery() }, top = ui.dp(10))
         parts += card
@@ -1516,6 +1520,7 @@ class MainActivity : ComponentActivity() {
 
     private var scanForRestore = false // the camera reads a PC's restore code, not Admin's Add a phone code
     private var restoring: String? = null // the code of the restore this phone's copy went to (its answers are watched)
+    private var codeRightFor: String? = null // 24 Nov 2026: the PC's code the boss typed the right restore code for
     private var restoreAddress: String? = null
 
     /** A copy this phone can send: its newest, the one before the last refresh, or a nightly one (`name`: a saved one). */
@@ -1567,7 +1572,78 @@ class MainActivity : ComponentActivity() {
             link == null -> showRestore(getString(R.string.restore_not_ours))
             !link.restore -> showRestore(getString(R.string.restore_add_code))
             sendables().isEmpty() -> showRestore(getString(R.string.about_copy_none))
-            else -> showRestoreChoose(link)
+            !RestoreCodes.guard(this).has() -> showRestore(getString(R.string.restore_code_none))
+            else -> showRestoreCode(link)
+        }
+    }
+
+    /**
+     * 24 Nov 2026: the restore code (the boss chose it on the PC), before the copies and the phone's PIN.
+     * 5 wrong tries lock Restore for an hour; each is told to the shop's laptop (History).
+     */
+    private fun showRestoreCode(link: SetupLink, problem: String? = null) {
+        codeRightFor = null
+        val guard = RestoreCodes.guard(this)
+        val locked = guard.lockedMs()
+        val field = ui.field(getString(R.string.restore_code_field), password = true).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            typeface = Fonts.of(this@MainActivity, false) // (a password box would turn to a typewriter font)
+            imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        val next = ui.button(getString(R.string.restore_code_next)) { checkCode(link, field.text.toString()) }
+        field.setOnEditorActionListener { _, action, event ->
+            // Enter once: the keyboard's Done, or a key's press (not its release too: that would be a second try)
+            val enter = action == EditorInfo.IME_ACTION_DONE || (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            if (enter && next.isEnabled) checkCode(link, field.text.toString())
+            true
+        }
+        val parts = mutableListOf<View>(ui.card(
+            ui.text(getString(R.string.restore_code_ask), 20f, bold = true),
+            ui.text(getString(R.string.restore_code_hint), 16f, R.color.secondary),
+            field, next, gap = 12))
+        val note = if (locked > 0) {
+            val minutes = ((locked + 59_999) / 60_000).toInt()
+            resources.getQuantityString(R.plurals.restore_code_locked, minutes, minutes)
+        } else problem
+        if (note != null) parts.add(0, ui.note(note, false)) // above the box: the keyboard never hides it
+        if (locked > 0) { // greyed while locked: nothing can be typed
+            needsLaptop(next)
+            field.isEnabled = false
+            field.alpha = 0.45f
+            hideKeyboard()
+        }
+        parts += ui.button(getString(R.string.cancel), Ui.Kind.QUIET) { showRestore() }
+        show(Screen.RESTORE, tabPage(Screen.MORE, getString(R.string.restore_code_title), parts))
+        if (locked <= 0) field.requestFocus()
+    }
+
+    private var checkingCode = false // one try at a time
+
+    private fun checkCode(link: SetupLink, typed: String) {
+        if (checkingCode) return
+        checkingCode = true
+        hideKeyboard()
+        val pc = link.addresses.firstOrNull().orEmpty()
+        io.execute {
+            val checked = runCatching { RestoreCodes.guard(this).check(typed.trim(), pc) }
+            main.post {
+                checkingCode = false
+                when (val answer = checked.getOrElse { error -> return@post showRestore(error.message ?: error.javaClass.simpleName) }) {
+                    RestoreGuard.Checked.Right -> {
+                        codeRightFor = link.code
+                        showRestoreChoose(link)
+                    }
+                    is RestoreGuard.Checked.Wrong -> {
+                        Buzz.nudge(this) // the laptop hears of it soon
+                        showRestoreCode(link, resources.getQuantityString(R.plurals.restore_code_wrong, answer.left, answer.left))
+                    }
+                    is RestoreGuard.Checked.Locked -> {
+                        Buzz.nudge(this)
+                        showRestoreCode(link)
+                    }
+                    RestoreGuard.Checked.NotSet -> showRestore(getString(R.string.restore_code_none))
+                }
+            }
         }
     }
 
@@ -1597,6 +1673,7 @@ class MainActivity : ComponentActivity() {
 
     /** The chosen copy, ready (its fingerprint), then the boss's fingerprint: the key signs the PC's code and the copy's fingerprint. */
     private fun sendCopy(link: SetupLink, copy: Sendable) {
+        if (codeRightFor != link.code) return showRestoreCode(link) // never without the restore code
         val key = Keys.publicKey() ?: return showRestore(getString(R.string.error_key_gone))
         showRestoreWait(getString(R.string.restore_preparing))
         io.execute {
@@ -1872,6 +1949,7 @@ class MainActivity : ComponentActivity() {
         saved.forget()
         Keys.delete()
         runCatching { Copies.forget(this) }
+        RestoreCodes.forget(this) // 24 Nov 2026
         waiting = null
         result = null
         status = "" to null
@@ -2173,6 +2251,11 @@ class MainActivity : ComponentActivity() {
                 else -> R.string.about_kind_approval
             }), null),
             Triple(R.string.about_copy, if (saved.isBackup) copyFacts() else getString(R.string.about_copy_approval), null), // 0.3.0
+            Triple(R.string.about_restore_code, getString(when {
+                !saved.isBackup -> R.string.about_restore_code_approval
+                RestoreCodes.guard(this).has() -> R.string.about_restore_code_set
+                else -> R.string.about_restore_code_none
+            }), if (saved.isBackup) RestoreCodes.guard(this).has() else null),
             Triple(R.string.b0_signed_by, signer?.let { Facts.inLines(Facts.sha256Fingerprint(it)) } ?: getString(R.string.b0_unknown), null),
         )
         val card = ui.card()

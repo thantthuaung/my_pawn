@@ -18,7 +18,7 @@ from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from pawnshop import closing, live_copy
-from pawnshop.phone.signin import ADD_CODE_SECONDS, APPROVAL, BACKUP, Phone, SigninError
+from pawnshop.phone.signin import ADD_CODE_SECONDS, APPROVAL, BACKUP, Phone, SigninError, restore_code_problem
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_check import BossCheck
 from pawnshop.ui.lock import password_box
@@ -31,6 +31,7 @@ from pawnshop.ui.widgets import (
     button,
     clear_layout,
     field,
+    set_prop,
     label,
     message,
     set_message,
@@ -81,6 +82,8 @@ class PhonesSection(QWidget):
         self.pending: tuple[str, str | None] | None = None  # what the boss's OK is for: ("add", kind), ("remove", id), ("kind", id)
         self.adding_kind = APPROVAL  # the phone being added: an approval phone or the shop's backup phone
         self.pending_kind = APPROVAL  # what a phone's kind is being changed to
+        self.code_for: tuple[str, str | None] | None = None  # the restore code being typed: ("add"|"kind"|"change", id)
+        self.new_code: str | None = None  # the restore code the boss typed, until it is used (never saved)
         self.phones_before = 0
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -176,6 +179,41 @@ class PhonesSection(QWidget):
         self.kind_password.returnPressed.connect(self._kind_password)
         self.kind_back_button.clicked.connect(self.kind_box.hide)
 
+        self.code_box = QWidget()  # 24 Nov 2026: the shop's backup phone's restore code, typed twice
+        code = QVBoxLayout(self.code_box)
+        code.setContentsMargins(0, 0, 0, 0)
+        code.setSpacing(8)
+        self.code_title = label("", "confirmTitle", wrap=True)
+        code.addWidget(self.code_title)
+        code.addWidget(_hint(s.RESTORE_CODE_HINT))
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.code_input = password_box()
+        self.code_input.setPlaceholderText(s.RESTORE_CODE_FIELD)
+        self.code_repeat = password_box()
+        self.code_repeat.setPlaceholderText(s.RESTORE_CODE_AGAIN)
+        for box in (self.code_input, self.code_repeat):
+            box.setMaximumWidth(260)
+            box.setInputMethodHints(Qt.InputMethodHint.ImhDigitsOnly)
+            box.textEdited.connect(lambda _=None: self.code_error.hide())
+        self.code_next_button = button(s.RESTORE_CODE_NEXT, "primary")
+        self.code_back_button = button(s.GO_BACK)
+        row.addWidget(self.code_input)
+        row.addWidget(self.code_repeat)
+        row.addWidget(self.code_next_button)
+        row.addWidget(self.code_back_button)
+        row.addStretch()
+        code.addLayout(row)
+        self.code_error = message("", "danger")
+        self.code_error.hide()
+        code.addWidget(self.code_error)
+        self.code_box.hide()
+        card.body.addWidget(self.code_box)
+        self.code_next_button.clicked.connect(self._code_typed)
+        self.code_repeat.returnPressed.connect(self._code_typed)
+        self.code_input.returnPressed.connect(self.code_repeat.setFocus)
+        self.code_back_button.clicked.connect(self._code_back)
+
         self.add_box = QFrame()  # the QR the new phone scans
         self.add_box.setObjectName("phoneRow")
         inside = QHBoxLayout(self.add_box)
@@ -229,6 +267,19 @@ class PhonesSection(QWidget):
                                                              self.store.today()) if state else ""))
         row.state_line.setVisible(state is not None)
         texts.addWidget(row.state_line)
+        row.code_line = row.code_button = None
+        if phone.kind == BACKUP:  # its restore code: set or not, never the code itself (24 Nov 2026)
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            row.code_line = _hint(s.restore_code_text(phone.restore_code_at,
+                                                      self.service.signin.restore_code_waiting(phone.id)))
+            set_prop(row.code_line, "warn", not phone.restore_code_at)
+            line.addWidget(row.code_line)
+            row.code_button = button(s.CHANGE_RESTORE_CODE, "link")
+            row.code_button.clicked.connect(lambda _=False, phone=phone: self.ask_code("change", phone))
+            line.addWidget(row.code_button)
+            line.addStretch()
+            texts.addLayout(line)
         layout.addLayout(texts, 1)
         kind = button(s.MAKE_KIND[phone.kind])
         kind.clicked.connect(lambda _=False, phone=phone: self.ask_kind(phone))
@@ -266,10 +317,86 @@ class PhonesSection(QWidget):
         else:
             set_message(self.page_state, s.PAGE_NOT_RUNNING, "info")
 
+    # ------------------------------------------------------------ the restore code (24 Nov 2026)
+
+    def ask_code(self, purpose: str, phone: Phone | None = None) -> None:
+        """The restore code, typed twice, before the boss's OK: to add the shop's backup phone, to make
+        a phone it, or a new one for it."""
+        self.result.hide()
+        self.code_for = (purpose, phone.id if phone else None)
+        self.new_code = None
+        self.code_title.setText(s.RESTORE_CODE_TITLE[purpose].format(name=phone.name if phone else ""))
+        self.code_input.clear()
+        self.code_repeat.clear()
+        self.code_error.hide()
+        self.code_box.show()
+        self.code_input.setFocus()
+
+    def _code_typed(self) -> None:
+        code, again = self.code_input.text().strip(), self.code_repeat.text().strip()
+        problem = restore_code_problem(code) or (s.RESTORE_CODE_MISMATCH if code != again else None)
+        if problem:
+            set_message(self.code_error, problem, "danger")
+            self.code_input.clear()
+            self.code_repeat.clear()
+            self.code_input.setFocus()
+            return
+        self.code_input.clear()
+        self.code_repeat.clear()
+        self.code_box.hide()
+        self.new_code = code
+        purpose, phone_id = self.code_for or ("", None)
+        self.code_for = None
+        phone = next((p for p in self.service.signin.phones if p.id == phone_id), None)
+        if purpose == "add":
+            self._ask_to_add(BACKUP)
+        elif purpose == "kind" and phone is not None:
+            self._ask_kind(phone)
+        elif purpose == "change" and phone is not None:
+            self.pending = ("code", phone.id)
+            self._ask_ok(s.ACTION_RESTORE_CODE.format(name=phone.name))
+
+    def _code_back(self) -> None:
+        self.code_box.hide()
+        self.code_for = None
+        self.new_code = None
+
+    def _set_code(self, phone_id: str | None) -> None:
+        code, self.new_code = self.new_code, None
+        phone = next((p for p in self.service.signin.phones if p.id == phone_id), None)
+        if phone is None or code is None:
+            self.refresh()
+            return
+        try:
+            self.service.set_restore_code(phone.id, code)
+        except SigninError as error:
+            set_message(self.result, str(error), "danger")
+            return
+        set_message(self.result, s.RESTORE_CODE_SENT.format(name=phone.name), "success")
+        self.refresh()
+
+    def _ask_ok(self, action: str) -> None:
+        """The boss's OK on an approval phone; with none added, the password here."""
+        if self.service.has_approval_phones():
+            self.boss_check.ask(action)
+        else:
+            self.kind_question.setText(action + "?")
+            self.kind_password.clear()
+            self.kind_error.hide()
+            self.kind_box.show()
+            self.kind_password.setFocus()
+
     def start_adding(self, kind: str = APPROVAL) -> None:
         """The first phone: the boss password once. Later ones: his OK on an approval phone he has
-        (with only the shop's backup phone added, the password: it approves nothing)."""
+        (with only the shop's backup phone added, the password: it approves nothing). The shop's backup
+        phone: its restore code first."""
         self.result.hide()
+        if kind == BACKUP and self.new_code is None:
+            self.ask_code("add")
+            return
+        self._ask_to_add(kind)
+
+    def _ask_to_add(self, kind: str) -> None:
         self.adding_kind = kind
         if self.service.has_approval_phones():
             self.pending = ("add", kind)
@@ -284,7 +411,8 @@ class PhonesSection(QWidget):
             set_message(self.first_error, s.TYPE_PASSWORD, "danger")
             return
         try:
-            code = self.service.signin.start_adding(password, self.adding_kind)
+            code = self.service.signin.start_adding(password, self.adding_kind,
+                                                    self.new_code if self.adding_kind == BACKUP else None)
         except SigninError as error:
             set_message(self.first_error, str(error), "danger")
             self.first_password.clear()
@@ -292,6 +420,7 @@ class PhonesSection(QWidget):
             return
         self.first_password.clear()
         self.first_box.hide()
+        self.new_code = None  # with the code being added now (in memory only)
         self._show_add_qr(code)
 
     def _show_add_qr(self, code: str) -> None:
@@ -333,20 +462,19 @@ class PhonesSection(QWidget):
         self.add_backup_button.show()
 
     def ask_kind(self, phone: Phone) -> None:
-        """An approval phone becomes the shop's backup phone, or the other way: the boss's OK (the
-        password with no approval phone added)."""
+        """An approval phone becomes the shop's backup phone (its restore code first), or the other way:
+        the boss's OK (the password with no approval phone added)."""
         self.result.hide()
+        if phone.kind == APPROVAL and self.new_code is None:
+            self.ask_code("kind", phone)
+            return
+        self._ask_kind(phone)
+
+    def _ask_kind(self, phone: Phone) -> None:
         new = APPROVAL if phone.kind == BACKUP else BACKUP
         self.pending = ("kind", phone.id)
         self.pending_kind = new
-        if self.service.has_approval_phones():
-            self.boss_check.ask(s.ACTION_PHONE_KIND.format(name=phone.name, kind=s.PHONE_KIND_NAMES[new]))
-        else:  # no approval phone to ask: the boss password, once
-            self.kind_question.setText(s.ACTION_PHONE_KIND.format(name=phone.name, kind=s.PHONE_KIND_NAMES[new]) + "?")
-            self.kind_password.clear()
-            self.kind_error.hide()
-            self.kind_box.show()
-            self.kind_password.setFocus()
+        self._ask_ok(s.ACTION_PHONE_KIND.format(name=phone.name, kind=s.PHONE_KIND_NAMES[new]))
 
     def _kind_password(self) -> None:
         try:
@@ -358,7 +486,9 @@ class PhonesSection(QWidget):
             return
         self.kind_box.hide()
         pending, self.pending = self.pending, None
-        if pending is not None:
+        if pending is not None and pending[0] == "code":
+            self._set_code(pending[1])
+        elif pending is not None:
             self._change_kind(pending[1])
 
     def _change_kind(self, phone_id: str | None) -> None:
@@ -366,7 +496,12 @@ class PhonesSection(QWidget):
         if phone is None:  # removed meanwhile
             self.refresh()
             return
-        self.service.set_kind(phone.id, self.pending_kind)
+        code, self.new_code = self.new_code, None
+        try:
+            self.service.set_kind(phone.id, self.pending_kind, code if self.pending_kind == BACKUP else None)
+        except SigninError as error:
+            set_message(self.result, str(error), "danger")
+            return
         set_message(self.result, s.PHONE_KIND_CHANGED[self.pending_kind].format(name=phone.name), "success")
         self.refresh()
 
@@ -380,8 +515,11 @@ class PhonesSection(QWidget):
         if pending is None:
             return
         kind, phone_id = pending
-        if kind == "add":
-            self._show_add_qr(self.service.signin.new_add_code(phone_id or APPROVAL))  # here: the kind
+        if kind == "add":  # here phone_id is the kind
+            code, self.new_code = self.new_code, None
+            self._show_add_qr(self.service.signin.new_add_code(phone_id or APPROVAL, code if phone_id == BACKUP else None))
+        elif kind == "code":
+            self._set_code(phone_id)
         elif kind == "kind":
             self._change_kind(phone_id)
         elif kind == "remove":
@@ -395,6 +533,7 @@ class PhonesSection(QWidget):
 
     def _not_approved(self) -> None:
         self.pending = None
+        self.new_code = None
 
     # ------------------------------------------------------------ the closing summary (Boss OK 0.2.4)
 
@@ -567,4 +706,7 @@ class PhonesSection(QWidget):
             self.first_password.clear()
             self.kind_box.hide()
             self.kind_password.clear()
+            self._code_back()  # a restore code typed is never kept
+            self.code_input.clear()
+            self.code_repeat.clear()
             self.pending = None

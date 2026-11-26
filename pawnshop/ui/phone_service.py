@@ -86,9 +86,14 @@ class PhoneService:
         approves nothing: with only that one, the password is typed on the PC, as before)."""
         return any(phone.kind != BACKUP for phone in self.signin.phones)
 
-    def set_kind(self, phone_id: str, kind: str) -> bool:
-        """Admin, with the boss's OK: an approval phone or the shop's backup phone (24 Nov 2026)."""
-        return self.signin.set_kind(phone_id, kind)
+    def set_kind(self, phone_id: str, kind: str, restore_code: str | None = None) -> bool:
+        """Admin, with the boss's OK: an approval phone or the shop's backup phone (24 Nov 2026; with
+        the restore code the boss chose)."""
+        return self.signin.set_kind(phone_id, kind, restore_code)
+
+    def set_restore_code(self, phone_id: str, code: str) -> None:
+        """Admin, with the boss's OK: a new restore code for the shop's backup phone."""
+        self.signin.set_restore_code(phone_id, code)
 
     @property
     def running(self) -> bool:

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import secrets
 import socket
 import threading
@@ -48,6 +49,12 @@ KINDS = (APPROVAL, BACKUP)
 NOT_ON_BACKUP = "The shop's backup phone only looks up loans and keeps the copy of the records."
 NO_COPY = "An approval phone keeps no copy of the records."
 HISTORY = 20  # the recent boss's OKs the app shows
+# The restore code (Thant, 24 Nov 2026): a second key, besides the backup phone's PIN, for Restore a PC
+# from this phone. The boss chooses it in Admin; it goes to the backup phone over the phone link and is
+# never kept on the PC (only when the phone took it). The phone keeps only a keyed fingerprint of it.
+RESTORE_CODE_DIGITS = 8
+RESTORE_CODE_WAIT = 10 * 60  # seconds a new restore code waits for the backup phone to take it
+RESTORE_REPORTS_MOST = 50  # wrong tries a phone reports at once (more are left out)
 WAIT_LONGEST = 25  # seconds the app's buzz waits on the laptop for a request (then it asks again)
 ITEM_CHECK_SECONDS = 0.5  # while it waits, how often it looks for a new item to fetch (spec 6.12)
 
@@ -62,6 +69,17 @@ class NotAPhone(SigninError):
 
 class WrongKind(SigninError):
     """Not for this kind of phone (Admin decides it)."""
+
+
+def restore_code_problem(code: str) -> str | None:
+    """What is wrong with a restore code the boss chose, or None: at least 8 digits, digits only, and
+    not one digit again and again or a straight run (12345678, 87654321)."""
+    if not (code.isascii() and code.isdigit()) or len(code) < RESTORE_CODE_DIGITS:
+        return f"The restore code must be at least {RESTORE_CODE_DIGITS} digits, digits only."
+    steps = {int(b) - int(a) for a, b in zip(code, code[1:])}
+    if len(set(code)) == 1 or steps in ({1}, {-1}):
+        return "That restore code is too easy to guess. Choose another (not one digit again and again, or 12345678)."
+    return None
 
 
 class WrongPassword(SigninError):
@@ -138,6 +156,7 @@ class Phone:
     app_key: str  # the app's public key (SubjectPublicKeyInfo DER, base64url)
     last_used: str | None = None
     kind: str = APPROVAL  # an approval phone, or the shop's backup phone (24 Nov 2026)
+    restore_code_at: str | None = None  # the backup phone took its restore code then (never the code itself)
 
     @classmethod
     def load(cls, data: dict) -> Phone:
@@ -163,6 +182,17 @@ class _Adding:
     code: str
     started: float
     kind: str = APPROVAL  # what the phone added with this code will be
+    restore_code: str | None = None  # the shop's backup phone's, until it has it (in memory only)
+
+
+@dataclass
+class _NewCode:
+    """A restore code on its way to the shop's backup phone (in memory only, until the phone took it)."""
+
+    id: int
+    code: str
+    started: float
+    sent: bool = False  # in a wait's answer already (the next waits don't hurry for it)
 
 
 @dataclass
@@ -258,6 +288,8 @@ class Signin:
         self.seen: dict[str, datetime] = {}
         self.notes: Callable[[], list[dict]] | None = None  # the closing summary's notes (PhoneService sets it)
         self._answering: set[threading.Event] = set()  # the buzz's waits being answered now
+        self.codes: dict[str, _NewCode] = {}  # phone id → its new restore code, until it took it
+        self._code_ids = itertools.count(1)
         # Closing summaries sent, until the phone says it has them: (phone id, summary id) → (phone, when
         # sent, sent as the app closes)
         self._unconfirmed: dict[tuple[str, int], tuple[str, str, bool]] = {}
@@ -312,21 +344,32 @@ class Signin:
 
     # ------------------------------------------------------------ phones
 
-    def start_adding(self, password: str, kind: str = APPROVAL) -> str:
+    def start_adding(self, password: str, kind: str = APPROVAL, restore_code: str | None = None) -> str:
         """The password once, then a one-time code for the QR (5 minutes)."""
+        self._check_kind(kind, restore_code)
         with self.lock:
             self._password_ok(password, "PC", "add a phone")
-            return self.new_add_code(kind)
+            return self.new_add_code(kind, restore_code)
 
-    def new_add_code(self, kind: str = APPROVAL) -> str:
-        """A one-time code for the QR (5 minutes), once the boss has said yes: the
-        password (start_adding), or his phone's approval of an "Add a phone" request. `kind`:
-        the phone added with it is an approval phone or the shop's backup phone."""
+    @staticmethod
+    def _check_kind(kind: str, restore_code: str | None) -> None:
         if kind not in KINDS:
             raise SigninError(f"No such kind of phone: {kind}")
+        if kind == BACKUP:
+            problem = restore_code_problem(restore_code or "")
+            if problem:
+                raise SigninError(problem)
+
+    def new_add_code(self, kind: str = APPROVAL, restore_code: str | None = None) -> str:
+        """A one-time code for the QR (5 minutes), once the boss has said yes: the
+        password (start_adding), or his phone's approval of an "Add a phone" request. `kind`:
+        the phone added with it is an approval phone or the shop's backup phone, which gets
+        `restore_code` (the boss chose it) when it is added."""
+        self._check_kind(kind, restore_code)
         with self.lock:
             code = secrets.token_urlsafe(16)
-            self.adding = {code: _Adding(code, self.clock(), kind)}  # only the newest QR works
+            # only the newest QR works
+            self.adding = {code: _Adding(code, self.clock(), kind, restore_code if kind == BACKUP else None)}
         self.log("add a phone: QR shown")
         return code
 
@@ -367,6 +410,8 @@ class Signin:
                 raise SigninError("The app's key did not sign the code: scan the QR code again")
             adding = self.adding.pop(code)  # the code is used
             phone, token = self._new_phone(self._phone_name(phone_name), key, adding.kind)
+            if adding.restore_code:
+                self._offer_code(phone, adding.restore_code)
         self.log("phone added", phone=phone.name, way="app", kind=phone.kind)
         return phone, token
 
@@ -382,21 +427,28 @@ class Signin:
                 token = secrets.token_urlsafe(32)
                 phone.token_hash = hashlib.sha256(token.encode()).hexdigest()
                 phone.kind = BACKUP
-                self._save_phones()
+            # it has its restore code (the phone checked it before sending its copy): it keeps it
+            phone.restore_code_at = self.now().isoformat(sep=" ", timespec="seconds")
+            self._save_phones()
         self.log("phone added", phone=phone.name, way="restore", kind=phone.kind)
         return phone, token
 
-    def set_kind(self, phone_id: str, kind: str) -> bool:
-        """Admin, with the boss's OK: an approval phone or the shop's backup phone. One that
-        becomes an approval phone deletes its copy when it next connects (the laptop sends it no
-        more of it from now on). False if it didn't change."""
-        if kind not in KINDS:
-            raise SigninError(f"No such kind of phone: {kind}")
+    def set_kind(self, phone_id: str, kind: str, restore_code: str | None = None) -> bool:
+        """Admin, with the boss's OK: an approval phone or the shop's backup phone (with the restore
+        code the boss chose). One that becomes an approval phone deletes its copy and its restore code
+        when it next connects (the laptop sends it no more of its copy from now on). False if it
+        didn't change."""
+        self._check_kind(kind, restore_code)
         with self.lock:
             phone = next(p for p in self.phones if p.id == phone_id)
             if phone.kind == kind:
                 return False
             old, phone.kind = phone.kind, kind
+            if kind == BACKUP:
+                self._offer_code(phone, restore_code or "")
+            else:
+                phone.restore_code_at = None
+                self.codes.pop(phone.id, None)
             self._save_phones()
         if kind == APPROVAL:
             forget = getattr(self.storage, "copy_phone_forget", None)
@@ -404,6 +456,80 @@ class Signin:
                 forget(phone.id)
         self.log("phone kind", phone=phone.name, old=old, new=kind)
         return True
+
+    # ------------------------------------------------------------ the restore code (24 Nov 2026)
+
+    def _offer_code(self, phone: Phone, code: str) -> None:
+        """The backup phone gets `code` with its next wait (in memory only; the lock is held)."""
+        self.codes[phone.id] = _NewCode(next(self._code_ids), code, self.clock())
+        self.changed.notify_all()
+
+    def set_restore_code(self, phone_id: str, code: str) -> None:
+        """Admin, with the boss's OK: a new restore code for the shop's backup phone. It takes it when
+        it next connects (within 10 minutes; Admin shows whether it has)."""
+        problem = restore_code_problem(code)
+        if problem:
+            raise SigninError(problem)
+        with self.lock:
+            phone = next(p for p in self.phones if p.id == phone_id)
+            if phone.kind != BACKUP:
+                raise WrongKind("Only the shop's backup phone has a restore code.")
+            self._offer_code(phone, code)
+        self.log("restore code new", phone=phone.name)
+
+    def _code_waiting(self, phone: Phone) -> _NewCode | None:
+        """Its new restore code still on its way (one not taken in 10 minutes is dropped, and logged)."""
+        new = self.codes.get(phone.id)
+        if new is not None and self.clock() - new.started > RESTORE_CODE_WAIT:
+            del self.codes[phone.id]
+            self.log("restore code not taken", phone=phone.name)
+            return None
+        return new
+
+    def restore_code_waiting(self, phone_id: str) -> bool:
+        """Admin: a new restore code is on its way to that phone."""
+        with self.lock:
+            phone = next((p for p in self.phones if p.id == phone_id), None)
+            return phone is not None and self._code_waiting(phone) is not None
+
+    def code_for(self, token: str | None) -> dict | None:
+        """The backup phone's new restore code, in its wait's answer, until it says it took it."""
+        phone = self.phone_for(token)
+        if phone.kind != BACKUP:
+            return None
+        with self.lock:
+            new = self._code_waiting(phone)
+            if new is None:
+                return None
+            new.sent = True
+            return {"id": new.id, "code": new.code}
+
+    def code_taken(self, token: str | None, code_id: int) -> bool:
+        """The backup phone keeps the new code now (only its keyed fingerprint): the PC forgets the
+        code and keeps only when. False if that was not the newest one (a newer is on its way)."""
+        phone = self._backup(token)
+        with self.lock:
+            new = self.codes.get(phone.id)
+            if new is None or new.id != code_id:
+                return False
+            del self.codes[phone.id]
+            phone.restore_code_at = self.now().isoformat(sep=" ", timespec="seconds")
+            self._save_phones()
+        self.log("restore code set", phone=phone.name)
+        return True
+
+    def code_wrong(self, token: str | None, tries: list) -> int:
+        """The phone tells of wrong restore codes typed on it (when it next reaches this laptop): each
+        is in the change log and History, with when, the PC it was for, and whether Restore locked."""
+        phone = self.phone_for(token)
+        logged = 0
+        for one in tries[:RESTORE_REPORTS_MOST]:
+            if not isinstance(one, dict):
+                continue
+            self.log("restore code wrong", phone=phone.name, at=str(one.get("at", ""))[:19],
+                     pc=str(one.get("pc", ""))[:60], left=int(one.get("left", 0) or 0), locked=bool(one.get("locked")))
+            logged += 1
+        return logged
 
     def _approval(self, token: str | None) -> Phone:
         phone = self.phone_for(token)
@@ -431,6 +557,7 @@ class Signin:
         with self.lock:
             phone = next(p for p in self.phones if p.id == phone_id)
             self.phones.remove(phone)
+            self.codes.pop(phone.id, None)
             self._save_phones()
         forget = getattr(self.storage, "copy_phone_forget", None)  # 0.3.0: what the PC knew of its copy
         if forget is not None:
@@ -530,7 +657,8 @@ class Signin:
         to the records after `copy_after` (if given), or after `timeout` seconds (at most
         WAIT_LONGEST), or at once when the app is closing; with the newest item's id. The shop's
         backup phone waits only for the copy; an approval phone, never for the copy."""
-        if self.phone_for(token).kind == APPROVAL:
+        phone = self.phone_for(token)
+        if phone.kind == APPROVAL:
             copy_after = None
         else:
             items_after = summary_after = None
@@ -543,8 +671,10 @@ class Signin:
                 new_item = items_after is not None and latest > items_after
                 new_summary = summary_after is not None and self.storage.latest_summary_id() > summary_after
                 new_change = copy_after is not None and self.storage.copy_latest()[1] != copy_after
+                code = self.codes.get(phone.id)
+                new_code = code is not None and not code.sent  # a restore code for the backup phone: at once
                 if (any(request["id"] != seen for request in shown) or new_item or new_summary or new_change
-                        or left <= 0 or self.closing):
+                        or new_code or left <= 0 or self.closing):
                     return shown, latest
                 self.changed.wait(min(left, ITEM_CHECK_SECONDS))
 

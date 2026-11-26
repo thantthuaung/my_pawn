@@ -41,6 +41,10 @@ EVENTS: dict[str, str | None] = {
     "phone added": "added",
     "phone removed": "removed",
     "phone kind": "kind",
+    "restore code new": "restore_code_new",  # 24 Nov 2026: never the code itself
+    "restore code set": "restore_code_set",
+    "restore code not taken": "restore_code_lost",
+    "restore code wrong": "restore_code_wrong",
     "password changed": None,
     "port": "port",
 }

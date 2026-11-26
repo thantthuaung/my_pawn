@@ -33,7 +33,10 @@ object Kinds {
         val changed = kind != saved.kind
         saved.kind = kind
         saved.kindHeard = true
-        if (kind == APPROVAL) runCatching { Copies.forget(context) } // an approval phone keeps no copy
+        if (kind == APPROVAL) { // an approval phone keeps no copy, and no restore code
+            runCatching { Copies.forget(context) }
+            RestoreCodes.forget(context)
+        }
         return changed
     }
 

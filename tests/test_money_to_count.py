@@ -402,6 +402,31 @@ def test_the_item_number_never_shows_before_the_money_is_collected(shop):
     assert app
 
 
+def test_money_to_count_shows_no_item_number_until_counted(shop):
+    """24 Nov 2026 (Thant): the Money to count card has no item number until Counted ✓ (the money
+    confirmed); the boss's approval phone has it from Send to count, as before."""
+    from helpers import add_app
+
+    app = add_app(shop)
+    [loan] = shop.repo.add_loans(
+        [NewLoan(START, "W-1", "U Kyaw Min", "12 Bogyoke Road", 455_000, "Necklace", ItemType.SMALL_BOX)]
+    )
+    c = shop.find(loan)
+    c.mode_control.buttons["redeem"].click()
+    c.send_button.click()
+    shop.settle()
+    [card] = c.count_strip.cards
+    assert card.code is None and card.isVisible()
+    shown = [text for text in visible_texts(shop.window) if "W-1" in text]
+    assert not shown, shown
+    status, items = app.call("GET", "/app/items")
+    assert [line["code"] for line in items["items"]] == ["W-1"]  # his phone: at once, to fetch while counting
+    card.counted_button.click()
+    shop.settle()
+    [card] = c.count_strip.cards
+    assert card.result == "Saved. Loan marked Done."
+
+
 def test_send_to_count_sits_next_to_collect_and_clears_for_the_next_customer(shop):
     loan = shop.add_loan(START, 455_000, code="B-14", name="U Kyaw Min")
     c = shop.find(loan)
@@ -417,7 +442,7 @@ def test_send_to_count_sits_next_to_collect_and_clears_for_the_next_customer(sho
     [card] = c.count_strip.cards
     shown = visible_texts(card)
     assert "Count 1" in shown and "U Kyaw Min" in shown and "Redeem" in shown
-    assert "B-14 · Normal" in shown and "482,500 Ks" in shown
+    assert "482,500 Ks" in shown and not [text for text in shown if "B-14" in text]  # no item number until Counted ✓
 
 
 def test_send_needs_an_amount_for_a_partial_payment_and_a_receipt_back(shop):
@@ -635,7 +660,7 @@ def test_every_word_on_the_buttons_and_the_card_shows(shop, amount):
     c.send_button.click()
     shop.settle()
     [card] = c.count_strip.cards
-    for widget in (card.code, card.amount, card.counted_button):
+    for widget in (card.amount, card.counted_button):
         assert widget.width() >= widget.sizeHint().width(), widget
 
 

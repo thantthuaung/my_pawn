@@ -927,6 +927,34 @@ PHONE_KIND_CHANGED = {
     "backup": "{name} is the shop's backup phone now. It takes a copy of the records when it next connects.",
 }
 ADD_PHONE_FIRST = "The boss password, once. After this phone, the boss approves on his phone."
+# The restore code (Thant, 24 Nov 2026): the shop's backup phone's second key for Restore a PC from this phone
+RESTORE_CODE_TITLE = {
+    "add": "First, the restore code for the shop's backup phone",
+    "kind": "First, the restore code for {name} as the shop's backup phone",
+    "change": "A new restore code for {name}",
+}
+RESTORE_CODE_HINT = (
+    "At least 8 digits. Restore a PC from this phone asks for it as well as the phone's PIN, so that someone "
+    "who knows the PIN can't send the shop's records to another laptop. Write it down and keep it at home "
+    "with the USB drive: the PC doesn't keep it."
+)
+RESTORE_CODE_FIELD = "Restore code (8 digits or more)"
+RESTORE_CODE_AGAIN = "Type it again"
+RESTORE_CODE_NEXT = "Next"
+RESTORE_CODE_MISMATCH = "The two codes are not the same. Type them again."
+CHANGE_RESTORE_CODE = "Change restore code"
+ACTION_RESTORE_CODE = "New restore code for {name}"
+RESTORE_CODE_SENT = "New restore code for {name}: the phone takes it when it next connects (within 10 minutes)."
+
+
+def restore_code_text(at: str | None, waiting: bool) -> str:
+    """Admin, on the shop's backup phone's line: its restore code (never the code itself)."""
+    if waiting:
+        return "Restore code: on its way to the phone…"
+    if at:
+        return f"Restore code: set {moment_text(datetime.fromisoformat(at))}"
+    return "Restore code: not set. Restore a PC from this phone doesn't work until it is."
+
 SHOW_ADD_QR = "Show the QR code"
 ADD_PHONE_QR = "On the new phone, open Boss OK → Scan the QR code, and point the camera here."
 ADD_PHONE_EXPIRES = "Works once, for 5 minutes."
@@ -1225,6 +1253,8 @@ PHONE_LOG_WHAT = {
     "check_failed": "Boss's OK", "wrong_password": "Wrong password", "waiting": "Wrong password",
     "added": "Boss's phones", "removed": "Boss's phones", "add_failed": "Boss's phones", "port": "Phone link",
     "kind": "Boss's phones",
+    "restore_code_new": "Restore code", "restore_code_set": "Restore code", "restore_code_lost": "Restore code",
+    "restore_code_wrong": "Restore code",
     # From before B5 (18 Nov 2026): the phone web page's settings. The rows stay, and read as before.
     "name": "Phone page", "address": "Phone page", "options": "Phone page",
 }
@@ -1259,6 +1289,15 @@ def phone_log_text(event: str | None, details: str | None) -> str:
     if event == "kind":
         return f"{phone}: now {PHONE_KIND_NAMES.get(d.get('new', ''), d.get('new', ''))}" + (
             " (its copy of the records is deleted)" if d.get("new") == "approval" else "")
+    if event == "restore_code_wrong":  # 24 Nov 2026: typed on the backup phone, told when it next connects
+        try:
+            when = moment_text(datetime.fromisoformat(d.get("at", "")))
+        except ValueError:
+            when = d.get("at", "") or "–"
+        to = f", to restore the PC at {d['pc']}" if d.get("pc") else ""
+        if d.get("locked"):
+            return f"{phone}: wrong restore code on {when}{to}: 5 wrong, Restore locked for an hour"
+        return f"{phone}: wrong restore code on {when}{to} ({d.get('left', 0)} more tries before it locks)"
     texts = {
         "refused": f"{action}: refused on {phone}",
         "expired": f"{action}: no answer in 60 seconds",
@@ -1271,6 +1310,9 @@ def phone_log_text(event: str | None, details: str | None) -> str:
         "removed": f"Removed {phone}" + (" (it used the web page, which is gone: add it again in Boss OK)"
                                          if d.get("way") == "web page" else ""),
         "port": f"Port {d.get('old') or '–'} → {d.get('new') or '–'}",
+        "restore_code_new": f"New restore code for {phone} (on its way to the phone; the PC doesn't keep it)",
+        "restore_code_set": f"{phone} took its new restore code",
+        "restore_code_lost": f"{phone} didn't take its new restore code within 10 minutes: set it again",
         "name": f"Name {d.get('old') or '–'} → {d.get('new') or '–'}" + (" (new shop certificate)" if d.get("new_certificate") else ""),
         "address": f"Laptop's address {d.get('old') or '–'} → {d.get('new') or '–'}",
         "options": (

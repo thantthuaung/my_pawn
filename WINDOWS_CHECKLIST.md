@@ -302,6 +302,11 @@ menu isn't there, **search Settings** for the words in bold, and photograph what
 - [ ] On the laptop: Admin → Boss's phones → **Add an approval phone** for the boss's
   phones, **Add the shop's backup phone** for the Infinix (the first phone: the boss
   password once; after that the boss's OK, or **Type the password here instead**).
+- [ ] **The Infinix's restore code:** Add the shop's backup phone first asks the boss for a
+  **restore code** (8 digits or more, twice). Only the boss knows it, not staff: Restore a PC
+  from the phone needs it as well as the phone's PIN. **Write it down and keep it at home
+  with the USB drive**: the PC doesn't keep it. A minute after the phone is added, its line in
+  Admin says "Restore code: set …".
 - [ ] On the phone: open **Boss OK**, check its name, **Scan the QR code**, allow the
   camera once, point it at the laptop's QR code, then the fingerprint (the Infinix: its
   PIN). It says **"Added: …"**; the laptop's list shows the phone with its kind and
@@ -376,6 +381,11 @@ menu isn't there, **search Settings** for the words in bold, and photograph what
   phone ends with the USB backup line and "Shop backup phone: up to date".
 - [ ] An **approval phone** with the laptop off: Look up says "Look up needs the laptop. This
   phone keeps no copy of the records."
+- [ ] **The restore code:** on the Infinix, More → Restore a PC from this phone → scan a
+  restore QR code (Admin → Backup → Restore from the boss's phone, on the laptop itself), then
+  type a wrong code: "That is not the restore code. 4 more tries…" → **Cancel**. History on the
+  laptop shows the wrong try within a minute. (Don't try 5 times: that locks Restore for an
+  hour; Admin → **Change restore code** ends the lock.)
 
 ### If Boss OK doesn't work
 

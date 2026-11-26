@@ -760,9 +760,9 @@ class CountCard(QFrame):
         if result is None:
             details = QHBoxLayout()
             details.setSpacing(12)
-            self.code = label(s.item_label(job), "countCode")
+            # No item number on the PC before Counted ✓ (Thant, 24 Nov 2026): staff don't fetch items, the
+            # boss does, from his phone (which has it from Send to count)
             self.amount = tabular(label(s.COUNT_AMOUNT.format(total=ks(job.total)), "countAmount"))
-            details.addWidget(self.code)
             details.addWidget(self.amount)
             details.addStretch()
             texts.addLayout(details)

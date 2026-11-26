@@ -9,7 +9,7 @@ backup phone's warning on the PC and in the closing summary."""
 from datetime import datetime, timedelta
 
 import pytest
-from helpers import PASSWORD, TODAY, add_app, app_approves
+from helpers import PASSWORD, RESTORE_CODE, TODAY, add_app, app_approves
 from test_live_copy import loan, redeem
 from test_phones_app import phones_section
 
@@ -71,7 +71,10 @@ def test_admin_adds_each_kind_and_changes_one_with_the_boss_ok(shop):
     assert section.add_kind_line.text() == "An approval phone: it approves, and keeps no copy of the records."
     boss = add_app(shop)  # (as if it scanned)
     section.stop_adding()
-    section.add_backup_button.click()  # later phones: the boss's OK on his phone
+    section.add_backup_button.click()  # later phones: its restore code (24 Nov 2026), then the boss's OK on his phone
+    section.code_input.setText(RESTORE_CODE)
+    section.code_repeat.setText(RESTORE_CODE)
+    section.code_next_button.click()
     request = shop.phones.signin.asking()
     assert request.action == "Add the shop's backup phone"
     app_approves(shop.phones.signin, boss, request.id)
