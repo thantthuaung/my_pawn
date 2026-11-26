@@ -242,13 +242,16 @@ def test_an_upgrade_or_a_restore_starts_a_new_generation(shop, tmp_path):
     conn.execute("DROP TABLE copy_changes")
     conn.execute("DROP TABLE copy_phones")
     conn.execute("DELETE FROM settings WHERE key = 'copy_generation'")
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_entered_at")  # before migration 20
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_ok")
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_ok_by")
     conn.execute("ALTER TABLE transactions DROP COLUMN cancelled_at")  # and before migration 19
     conn.execute("ALTER TABLE transactions DROP COLUMN cancel_reason")
     conn.execute("UPDATE settings SET value = '17' WHERE key = 'schema_version'")
     conn.close()
     conn = db.connect(path)
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 19 and live_copy.generation(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 20 and live_copy.generation(conn)
         conn.execute("UPDATE settings SET value = 'x' WHERE key = 'shop_name'")
         conn.execute("INSERT INTO settings (key, value) VALUES ('shop_name', 'Shwe Tha Min')")
         assert live_copy.latest_change(conn) == 1

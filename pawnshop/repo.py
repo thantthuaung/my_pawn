@@ -40,6 +40,9 @@ CANT_CANCEL_OLD = "it was taken before this version of the app could cancel paym
 CANT_CANCEL_CHANGED = "the loan changed after it, so it can't be cancelled here: any correction is made in Admin"
 CANT_CANCEL_TWICE = "it is cancelled already"
 CANT_CANCEL_NOT_LATEST = "only the loan's newest payment of today can be cancelled"
+# Payments taken on paper while the PC was off, entered later (Boss OK 0.3.0 stage 6, 25 Nov 2026)
+PAPER_DAY = "paper_day"  # the change log: the boss's OK to enter a day's paper payments (old_value: the day)
+PAPER_PAYMENT = "paper_payment"  # the change log: one paper payment entered (old_value: its type)
 # A cancelled renewal or partial payment whose line the boss hadn't written: its receipt job closes with this
 CANCELLED_BEFORE_WRITTEN = "Payment cancelled before the boss wrote this line"
 LARGE_AMOUNT = "large_amount"  # Night entry asks before adding a loan above it (spec 6.4)
@@ -248,6 +251,22 @@ class BeforeGoLive(RepoError):
         self.go_live = go_live
 
 
+class NotAsWritten(RepoError):
+    """A payment taken on paper: the amount written on the sheet is not that day's total."""
+
+    def __init__(self, written: int, total: int, day: date):
+        self.written, self.total, self.day = written, total, day
+        super().__init__(f"the sheet says {written}, but on {day} the total was {total}")
+
+
+class PaperOutOfOrder(RepoError):
+    """Paper payments for one loan go in date order: none before its newest saved payment."""
+
+    def __init__(self, item_code: str, newest: date, day: date):
+        self.item_code, self.newest, self.day = item_code, newest, day
+        super().__init__(f"{item_code} already has a payment on {newest}, after {day}")
+
+
 class ReportedLost(RepoError):
     """The receipt was reported lost: the Counter takes no money for it (spec 3.10)."""
 
@@ -414,10 +433,17 @@ class Transaction:
     new_rate: Decimal | None = None  # Add money: the loan's rate from then on
     cancelled_at: str | None = None  # cancelled on the wrong loan (spec 3.15): kept, crossed out
     cancel_reason: str | None = None
+    paper_entered_at: str | None = None  # taken on paper while the PC was off: entered then (stage 6)
+    paper_ok: int | None = None  # ... with the boss's OK for its day (the change-log row)
+    paper_ok_by: str | None = None  # ... given on his phone, or with the password on the PC
 
     @property
     def cancelled(self) -> bool:
         return self.cancelled_at is not None
+
+    @property
+    def on_paper(self) -> bool:
+        return self.paper_entered_at is not None
 
     @property
     def interest_exact(self) -> Decimal | None:
@@ -956,6 +982,9 @@ def transaction_from_row(row: sqlite3.Row) -> Transaction:
         new_rate=_opt_decimal(row["new_rate"]),
         cancelled_at=row["cancelled_at"],
         cancel_reason=row["cancel_reason"],
+        paper_entered_at=row["paper_entered_at"],
+        paper_ok=row["paper_ok"],
+        paper_ok_by=row["paper_ok_by"],
         snapshot=Snapshot(
             customer_name=row["snap_customer_name"],
             address=row["snap_address"],
@@ -1997,10 +2026,11 @@ class Repo:
 
     def _redeem(
         self, loan: Loan, today: date, expected_total: int, past_year_ok: int | None = None,
-        count_job: int | None = None,
+        count_job: int | None = None, fetch: bool = True,
     ) -> tuple[int, list[int]]:
         """Inside a transaction: (the redeem's id, the write jobs it closed). `count_job`: the
-        count it was sent to; its item to fetch turns paid, in the same place in the list."""
+        count it was sent to; its item to fetch turns paid, in the same place in the list. `fetch`:
+        False for one taken on paper (the item was given out that day: no line, no buzz)."""
         quote = self.quote_redeem(loan, today)
         _check_total(quote.total, expected_total)
         closed_ids = [job.id for job in self.open_jobs_for_loan(loan.id)]
@@ -2022,7 +2052,7 @@ class Repo:
             "UPDATE fetch_items SET transaction_id = ?, state = ?, paid_at = ? WHERE count_job_id = ?",
             (tx_id, FETCH_PAID, self._stamp(), count_job),
         ).rowcount > 0
-        if not paid and _has_phones(self.get_setting(PHONES)):
+        if not paid and fetch and _has_phones(self.get_setting(PHONES)):
             self._add_fetch_item(today, transaction_id=tx_id)
         self.conn.execute(
             "UPDATE write_jobs SET given_back_at = ?, close_reason = ?"
@@ -2051,9 +2081,11 @@ class Repo:
         return ActionResult(self.get_transaction(tx_id), self.get_write_job(job_id))
 
     def _renew(
-        self, loan: Loan, today: date, months_paid: Decimal | int, expected_total: int, past_year_ok: int | None = None
-    ) -> tuple[int, int]:
-        """Inside a transaction: (the renewal's id, its write job's)."""
+        self, loan: Loan, today: date, months_paid: Decimal | int, expected_total: int, past_year_ok: int | None = None,
+        job: bool = True,
+    ) -> tuple[int, int | None]:
+        """Inside a transaction: (the renewal's id, its write job's). `job`: False for one taken on
+        paper (the boss wrote its line by hand that day)."""
         self._check_receipt_not_with_boss(loan.id)
         quote = self.quote_renew(loan, today, months_paid)
         _check_total(quote.total, expected_total)
@@ -2080,6 +2112,8 @@ class Repo:
                 }
             ),
         )
+        if not job:
+            return tx_id, None
         return tx_id, self._insert_write_job(loan.id, tx_id, today, quote.new_start, loan.current_amount)
 
     def partial_payment(
@@ -2094,8 +2128,8 @@ class Repo:
 
     def _partial(
         self, loan: Loan, today: date, principal_paid: int, expected_total: int, new_rate: Decimal | None = None,
-        past_year_ok: int | None = None,
-    ) -> tuple[int, int]:
+        past_year_ok: int | None = None, job: bool = True,
+    ) -> tuple[int, int | None]:
         """Inside a transaction: (the partial payment's id, its write job's). `new_rate`:
         the rate picked when it was sent to be counted, even if the settings changed since."""
         self._check_receipt_not_with_boss(loan.id)
@@ -2125,6 +2159,8 @@ class Repo:
         if self.partial_resets_forfeit():  # spec 10.1
             changes["forfeit_from_date"] = quote.new_start
         self._write_loan(loan.id, _convert(changes))
+        if not job:  # taken on paper: the boss wrote its line by hand that day
+            return tx_id, None
         return tx_id, self._insert_write_job(loan.id, tx_id, today, quote.new_start, quote.new_amount)
 
     def add_money(
@@ -2221,7 +2257,9 @@ class Repo:
         if row is None:
             return None
         tx = transaction_from_row(row)
-        if tx.type.value not in CANCELLABLE or tx.business_date != today:
+        # A payment of today; one taken on paper, on the day it was entered (stage 6)
+        day = date.fromisoformat(tx.paper_entered_at[:10]) if tx.on_paper else tx.business_date
+        if tx.type.value not in CANCELLABLE or day != today:
             return None
         if self.conn.execute("SELECT 1 FROM lost_cases WHERE transaction_id = ?", (tx.id,)).fetchone():
             raise InvalidInput(CANT_CANCEL_LOST)
@@ -2280,8 +2318,8 @@ class Repo:
                         "UPDATE write_jobs SET given_back_at = ?, close_reason = ? WHERE id = ?",
                         (stamp, f"{CANCELLED_BEFORE_WRITTEN}: {reason}", job["id"]),
                     )
-                else:
-                    line_written = job is not None
+                else:  # taken on paper: the boss wrote its line by hand, so he crosses it out
+                    line_written = job is not None or tx.on_paper
             self.conn.execute(
                 "UPDATE transactions SET cancelled_at = ?, cancel_reason = ? WHERE id = ?", (stamp, reason, tx.id)
             )
@@ -2290,6 +2328,88 @@ class Repo:
             self._audit(loan.id, PAYMENT_CANCELLED, tx.type.value, json.dumps(details), reason)
         return CancelledPayment(self.get_transaction(tx.id), loan.customer_name, loan.item_code, loan.item_type,
                                 tx.total_paid or 0, line_written, put_back)
+
+    # ------------------------------------- payments taken on paper (Boss OK 0.3.0 stage 6)
+
+    def allow_paper_day(self, day: date, *, today: date, by: str) -> int:
+        """The boss's OK to enter the payments taken on paper on `day` (while the PC was off): the
+        change log, with who gave it (`by`: on his phone, or the password on the PC). Gives the OK's
+        id, which each of that day's paper payments entered today carries."""
+        if day > today:
+            raise InvalidInput(f"{day} is after today")
+        with transaction(self.conn):
+            return self._audit(None, PAPER_DAY, day.isoformat(), json.dumps({"by": _text("by", by)}),
+                               "Payments taken on paper, entered later")
+
+    def _paper_ok(self, ok: int | None, day: date, today: date) -> str:
+        """The boss's OK for `day`'s paper payments, given today: who gave it."""
+        row = None if ok is None else self.conn.execute(
+            "SELECT what, old_value, new_value, at FROM audit_log WHERE id = ?", (ok,)).fetchone()
+        if row is None or row["what"] != PAPER_DAY or row["old_value"] != day.isoformat() or row["at"][:10] != today.isoformat():
+            raise InvalidInput(f"a payment taken on paper on {day} needs the boss's OK for that day, given today")
+        return json.loads(row["new_value"] or "{}").get("by", "")
+
+    def paper_payment(
+        self, loan_id: int, tx_type: TxType, *, day: date, today: date, written_total: int, ok: int | None,
+        months_paid: Decimal | int | None = None, principal_paid: int | None = None, past_year_ok: int | None = None,
+    ) -> ActionResult:
+        """A payment taken on paper on `day` while the PC was off, entered later (stage 6): worked
+        out with that day's rules and checked against the amount written on the sheet; saved on that
+        day, marked with when it was entered and the boss's OK for that day (`ok`, allow_paper_day).
+        In date order for each loan: never before its newest saved payment, never after today. A
+        redeem adds no line to Items to fetch (the item was given out that day); a renewal or partial
+        payment, no receipt job (the boss wrote its line by hand). The change log has it."""
+        if written_total <= 0:
+            raise InvalidInput("type the amount written on the sheet")
+        with transaction(self.conn):
+            if day > today:
+                raise InvalidInput(f"{day} is after today")
+            by = self._paper_ok(ok, day, today)
+            loan = self._payable_loan(loan_id)
+            newest = self.conn.execute(
+                "SELECT MAX(business_date) FROM transactions WHERE loan_id = ? AND cancelled_at IS NULL", (loan.id,)
+            ).fetchone()[0]
+            if newest is not None and day < date.fromisoformat(newest):
+                raise PaperOutOfOrder(loan.item_code, date.fromisoformat(newest), day)
+            if tx_type is TxType.REDEEM:
+                total = self.quote_redeem(loan, day).total
+            elif tx_type is TxType.RENEW:
+                if months_paid is None:
+                    raise InvalidInput("type the months paid")
+                total = self.quote_renew(loan, day, months_paid).total
+            elif tx_type is TxType.PARTIAL:
+                if principal_paid is None:
+                    raise InvalidInput("type the loan paid off")
+                total = self.quote_partial(loan, day, principal_paid).total
+            else:
+                raise InvalidInput("a payment taken on paper is a redeem, a renewal or a partial payment")
+            if written_total != total:
+                raise NotAsWritten(written_total, total, day)
+            year_ok = self._check_past_year(loan, day, past_year_ok)  # that day's rules: past its 1-year date then
+            if tx_type is TxType.REDEEM:
+                tx_id, closed = self._redeem(loan, day, total, year_ok, fetch=False)
+            elif tx_type is TxType.RENEW:
+                tx_id, _ = self._renew(loan, day, months_paid, total, year_ok, job=False)
+                closed = []
+            else:
+                tx_id, _ = self._partial(loan, day, principal_paid, total, past_year_ok=year_ok, job=False)
+                closed = []
+            self.conn.execute(
+                "UPDATE transactions SET paper_entered_at = ?, paper_ok = ?, paper_ok_by = ? WHERE id = ?",
+                (self._stamp(), ok, by, tx_id),
+            )
+            self._audit(loan.id, PAPER_PAYMENT, tx_type.value,
+                        json.dumps({"day": day.isoformat(), "total": total, "transaction": tx_id, "ok": ok}), None)
+        return self._redeem_result(tx_id, closed) if tx_type is TxType.REDEEM else ActionResult(self.get_transaction(tx_id), None)
+
+    def paper_payments_on(self, day: date) -> list[Transaction]:
+        """The payments taken on paper on `day` entered so far (not cancelled), as entered."""
+        rows = self.conn.execute(
+            "SELECT * FROM transactions WHERE business_date = ? AND paper_entered_at IS NOT NULL"
+            " AND cancelled_at IS NULL ORDER BY id",
+            (day.isoformat(),),
+        )
+        return [transaction_from_row(row) for row in rows]
 
     # ------------------------------------------------- money to count (spec 3.12)
 

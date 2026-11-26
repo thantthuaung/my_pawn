@@ -69,6 +69,14 @@ def event_lines(event: Event, day: date | None) -> list[str]:
     if kind is EventKind.REDEEM:
         lines = [s.interest_text(t), s.HISTORY_LOAN_DONE.format(amount=calc.format_ks(t.principal_paid or 0))]
         return lines + ([s.HISTORY_NO_RECEIPT.format(number=event.case.number)] if event.case else [])
+    if kind is EventKind.RENEW and event.receipt is None:  # taken on paper: the boss wrote its line by hand
+        return [s.interest_text(t), s.HISTORY_NEW_DATE_PAPER.format(date=calc.format_date(t.new_start_date))]
+    if kind is EventKind.PARTIAL and event.receipt is None:
+        return [
+            s.interest_text(t),
+            s.HISTORY_PARTIAL_PAPER.format(paid=calc.format_ks(t.principal_paid or 0), amount=calc.format_ks(t.new_amount),
+                                           date=calc.format_date(t.new_start_date)),
+        ]
     if kind is EventKind.RENEW:
         return [
             s.interest_text(t),
@@ -315,10 +323,15 @@ class HistoryScreen(QWidget):
         money = Text(calc.format_ks(collected) if collected is not None else "–",
                      "cellStruck" if cancelled else "cellStrong" if collected else "cellNone")
         kind = ChipCell(s.EVENT_NAMES[event.kind], KIND_CHIPS[event.kind])
+        paper = event.kind in MONEY_KINDS and event.transaction.on_paper  # stage 6: taken on paper, entered later
+        if paper:
+            when = s.paper_when(event.transaction, day is not None)
+        chips = (kind,) + ((ChipCell(s.CANCELLED_CHIP, "danger"),) if cancelled else ()) + (
+            (ChipCell(s.PAPER_CHIP, "warning"),) if paper else ())
         return Row(
             [
                 Text(when, "cellSoft"),
-                Lines((kind, ChipCell(s.CANCELLED_CHIP, "danger"))) if cancelled else kind,
+                Lines(chips) if len(chips) > 1 else kind,
                 cls._customer_cell(event),
                 cls._what_cell(event, day),
                 money,
@@ -343,10 +356,14 @@ class HistoryScreen(QWidget):
     def _what_cell(event: Event, day: date | None) -> Text | Rich | Lines:
         """What happened, a line each. A Night entry save lists its loans, each a link to its history."""
         lines = event_lines(event, day)
+        paper = (Text(s.paper_line(event.transaction), "small"),) if (
+            event.kind in MONEY_KINDS and event.transaction.on_paper) else ()
         if event.kind in MONEY_KINDS and event.transaction.cancelled:
             t = event.transaction
             return Lines(tuple(Text(line, "cellStruck") for line in lines)
-                         + (Text(s.cancelled_line(t.cancelled_at, t.cancel_reason), "small"),))
+                         + (Text(s.cancelled_line(t.cancelled_at, t.cancel_reason), "small"),) + paper)
+        if paper:
+            return Lines(tuple(Text(line) for line in lines) + paper)
         if event.kind is not EventKind.NIGHT_ENTRY:
             return Text("\n".join(lines))
         html = [escape(line) for line in lines]

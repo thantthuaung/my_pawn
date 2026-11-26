@@ -381,6 +381,10 @@ menu isn't there, **search Settings** for the words in bold, and photograph what
   phone ends with the USB backup line and "Shop backup phone: up to date".
 - [ ] An **approval phone** with the laptop off: Look up says "Look up needs the laptop. This
   phone keeps no copy of the records."
+- [ ] **Payments taken on paper** (for the day the PC is off): on the Counter, **Enter payments
+  taken on paper…** → the day on the sheet → the boss's OK → each payment from the sheet with the
+  amount written. A wrong amount is refused ("The sheet says …"). The line "Paper payments for
+  20 Nov: 5 · total …" must match the sheet's total. Reports for that day shows them "From paper".
 - [ ] **The restore code:** on the Infinix, More → Restore a PC from this phone → scan a
   restore QR code (Admin → Backup → Restore from the boss's phone, on the laptop itself), then
   type a wrong code: "That is not the restore code. 4 more tries…" → **Cancel**. History on the

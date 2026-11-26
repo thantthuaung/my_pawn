@@ -325,6 +325,8 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
     )
     if t.cancelled:  # when and why, under it, not crossed out (it is in no total)
         out.line([s.CANCELLED_CHIP, s.cancelled_line(t.cancelled_at, t.cancel_reason)], font=GREY)
+    if t.on_paper:  # stage 6: taken on paper, entered later
+        out.line([s.PAPER_CHIP, s.paper_line(t)], font=GREY)
 
 
 # ------------------------------------------------------------ history
@@ -422,6 +424,9 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
     if money and t.cancelled:  # spec 3.15: when and why, under it
         out.line([None, s.CANCELLED_CHIP, None, None, None, None, None, None, None, None, None, None, None, None, None,
                   None, None, s.cancelled_line(t.cancelled_at, t.cancel_reason)], font=GREY)
+    if money and t.on_paper:  # stage 6: taken on paper, entered later
+        out.line([None, s.PAPER_CHIP, None, None, None, None, None, None, None, None, None, None, None, None, None,
+                  None, None, s.paper_line(t)], font=GREY)
 
 
 # ------------------------------------------------------------ all loans

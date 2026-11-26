@@ -732,6 +732,16 @@ def _v19_cancelled_payments(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE transactions ADD COLUMN cancel_reason TEXT")
 
 
+def _v20_paper_payments(conn: sqlite3.Connection) -> None:
+    # 25 Nov 2026 (Boss OK 0.3.0, stage 6): a payment taken on paper while the PC was off, entered
+    # later: saved on its own day, marked with when it was entered, the boss's OK for that day (the
+    # change-log row) and who gave it. No receipt job for a renewal (the boss wrote its line by hand),
+    # no line on Items to fetch for a redeem (the item was given out that day).
+    conn.execute("ALTER TABLE transactions ADD COLUMN paper_entered_at TEXT")
+    conn.execute("ALTER TABLE transactions ADD COLUMN paper_ok INTEGER")
+    conn.execute("ALTER TABLE transactions ADD COLUMN paper_ok_by TEXT")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -754,6 +764,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v17_closing_summaries,
     _v18_live_copy,
     _v19_cancelled_payments,
+    _v20_paper_payments,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

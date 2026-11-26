@@ -19,7 +19,7 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
+    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAPER_DAY, PAPER_PAYMENT, PHONE_LOG, SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
     TxType,
 )
 
@@ -1436,6 +1436,8 @@ LOG_WHAT = {
     "past_forfeit_payment": "Payment past the 1-year date",
     "add_money_cancelled": "Add money cancelled",
     "payment_cancelled": "Payment cancelled (wrong loan)",
+    PAPER_DAY: "Payments taken on paper",
+    PAPER_PAYMENT: "Entered later from paper",
     FETCH_LOG: "Item to fetch",
     SUMMARY_LOG: "Closing summary",
     COPY_LOG: "Phone's copy",
@@ -1575,6 +1577,97 @@ CANCEL_LOG_LINE = "; the boss crosses out its line on the receipt"
 CANCEL_LOG_ITEM = "; the item goes back in its box"
 
 
+# ------------------------------------------------------------ payments taken on paper (stage 6, 25 Nov 2026)
+
+PAPER_LINK = "Enter payments taken on paper…"
+PAPER_LINK_HINT = "From the paper sheet, after the PC was off: each on its own day."
+PAPER_TITLE = "Payments taken on paper"
+PAPER_HINT = (
+    "The payments written on the paper sheet while the PC was off. Each is worked out with its own day's rules, "
+    "checked against the amount written, and saved on that day, marked \"Entered later from paper\". For one "
+    "item, enter them in date order."
+)
+PAPER_DAY_CAPTION = "Day on the sheet"
+PAPER_USE_DAY = "Enter this day's payments"
+PAPER_CHANGE_DAY = "Change day"
+PAPER_DAY_TITLE = "Taken on paper on {date}"
+PAPER_DAY_OK_BY = "The boss's OK: {by}"
+ACTION_PAPER_DAY = "Enter payments taken on paper on {date}"
+PAPER_NO_DAY = "Type the day written on the sheet."
+PAPER_FUTURE = "{date} is after today. Check the date on the sheet."
+PAPER_DAY_NEEDS_PASSWORD = "Type the boss password to enter this day's payments."
+PAPER_ITEM_CAPTION = "Item number"
+PAPER_FIND = "Find"
+PAPER_NO_ITEM = "Type the item number written on the sheet."
+PAPER_NOT_FOUND = "No loan has the item number {code}. Check the sheet."
+PAPER_LOAN = "{name} · {code} · first line {line} · {status}"
+PAPER_NOT_ACTIVE = "{code} is {status}: a payment on paper can't be entered for it. Check the sheet."
+PAPER_KIND_CAPTION = "Taken on paper as"
+PAPER_MONTHS_CAPTION = "Months paid"
+PAPER_PAID_OFF_CAPTION = "Loan paid off"
+PAPER_WRITTEN_CAPTION = "Amount written on the sheet"
+PAPER_SAVE = "Save"
+PAPER_PICK_KIND = "Choose Redeem, Renew or Partial payment, as written on the sheet."
+PAPER_NO_MONTHS = "Type the months paid, as written on the sheet."
+PAPER_NO_PAID_OFF = "Type the loan paid off, as written on the sheet."
+PAPER_NO_WRITTEN = "Type the amount written on the sheet."
+PAPER_NOT_AS_WRITTEN = (
+    "The sheet says {written} Ks, but on {date} the total for {code} was {total} Ks. Nothing was saved: check the "
+    "item number, the date and the amount on the sheet."
+)
+PAPER_OUT_OF_ORDER = "Enter the older paper payments for {code} first. It already has a payment saved on {newest}, after {date}."
+PAPER_PAST_YEAR = "{code} was past its 1-year date on {date} (from {since}): it needs the boss's OK."
+PAPER_ALLOW = "Boss allows this payment"
+PAPER_FAILED = "Not saved: {reason}"
+PAPER_SAVED = "Saved: {code} · {kind} · {total} Ks, on {date}, entered later from paper."
+PAPER_DAY_TOTAL = "Paper payments for {date}: {n} · total {total} Ks"
+PAPER_DAY_NONE = "Paper payments for {date}: none yet"
+PAPER_ROW = "{code} · {name} · {kind} · {total} Ks"
+PAPER_ENTERED = "Entered for this day"
+PAPER_BACK = "Back to the Counter"
+PAPER_CHIP = "From paper"
+PAPER_WHEN = "On paper"
+HISTORY_NEW_DATE_PAPER = "New date {date} · line written by hand on the receipt"
+HISTORY_PARTIAL_PAPER = "Loan paid {paid} · now {amount} from {date} · line written by hand on the receipt"
+
+
+def ok_by(how: str, by: str) -> str:
+    """Who gave the boss's OK: on Boss's Samsung (Boss OK app); the password on Boss's Samsung; the password on the PC."""
+    if how == "the app":
+        return f"on {by} (Boss OK app)"
+    if how == "password on the phone":
+        return f"the password on {by}"
+    return "the password on the PC"
+
+
+def paper_line(t: Transaction) -> str:
+    """Under a payment taken on paper (Reports, History, Excel): when it was entered, and the boss's OK."""
+    entered = moment_text(datetime.fromisoformat(t.paper_entered_at)) if t.paper_entered_at else "–"
+    return f"Entered later from paper · {entered} · the boss's OK: {t.paper_ok_by or '–'}"
+
+
+def paper_when(t: Transaction, one_day: bool) -> str:
+    """History's time for a payment taken on paper: "On paper" (that day's list), else its day."""
+    return PAPER_WHEN if one_day else f"{calc.format_date(t.business_date)} · {PAPER_WHEN.lower()}"
+
+
+def paper_log_text(what: str, old: str | None, new: str | None) -> str:
+    """The change log: the boss's OK for a day's paper payments, and each one entered."""
+    try:
+        d = json.loads(new or "{}")
+    except ValueError:
+        d = {}
+    if what == PAPER_DAY:
+        day = calc.format_date(date.fromisoformat(old)) if old else "–"
+        return f"the boss's OK to enter {day} ({d.get('by', '')})"
+    try:
+        kind = TYPE_NAMES[TxType(old)]
+    except ValueError:
+        kind = old or ""
+    day = calc.format_date(date.fromisoformat(d["day"])) if d.get("day") else "–"
+    return f"{kind} of {day} · {calc.format_ks(int(d.get('total') or 0))} Ks"
+
+
 def cancelled_line(at: str | None, reason: str | None) -> str:
     """Under a cancelled payment (Reports, History): Cancelled at 10:32 AM · Wrong receipt"""
     when = clock_time(datetime.fromisoformat(at)) if at else ""
@@ -1612,6 +1705,8 @@ def change_text(what: str, old: str | None, new: str | None) -> str:
         return past_year_text(old)
     if what == "payment_cancelled":
         return f"{name}: {cancel_log_text(old, new)}"
+    if what in (PAPER_DAY, PAPER_PAYMENT):
+        return f"{name}: {paper_log_text(what, old, new)}"
     if what == "add_money_cancelled":
         return f"{name}: {add_cancel_text(old, new)}"
     if what == PHONE_LOG:

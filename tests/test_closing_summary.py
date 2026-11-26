@@ -457,13 +457,16 @@ def test_migration_17_adds_the_summaries_to_an_older_database(tmp_path):
     conn.execute("DROP TABLE copy_phones")
     conn.execute("DROP TABLE closing_summary_phones")
     conn.execute("DROP TABLE closing_summaries")
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_entered_at")  # before migration 20
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_ok")
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_ok_by")
     conn.execute("ALTER TABLE transactions DROP COLUMN cancelled_at")  # before migration 19
     conn.execute("ALTER TABLE transactions DROP COLUMN cancel_reason")
     conn.execute("UPDATE settings SET value = '16' WHERE key = 'schema_version'")
     conn.close()
     conn = db.connect(path)
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 19
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 20
         assert conn.execute("SELECT COUNT(*) FROM closing_summaries").fetchone()[0] == 0
     finally:
         conn.close()

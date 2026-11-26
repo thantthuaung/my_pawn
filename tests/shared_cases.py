@@ -182,6 +182,7 @@ def build_shop(path: Path, clock: list[datetime], marks: dict | None = None) -> 
     w14 = _loan(repo, date(2026, 9, 18), "W-14", "ကိုဇော်", 250_000, ItemType.PACKAGE)
     w15 = _loan(repo, date(2026, 9, 19), "W-15", "Daw Nu", 350_000)  # redeemed on the wrong receipt, cancelled
     w16 = _loan(repo, date(2026, 9, 19), "W-16", "Daw Nu", 400_000)  # renewed on the wrong receipt, cancelled
+    w17 = _loan(repo, date(2026, 9, 19), "W-17", "U Kyaw", 300_000)  # redeemed on paper the day before (stage 6)
     clock[0] = datetime(2026, 10, 1, 9, 0)
     repo.set_special_rate(w3.id, True, "The boss's customer")
     # The day before: a redeem whose item is not fetched yet
@@ -238,6 +239,11 @@ def build_shop(path: Path, clock: list[datetime], marks: dict | None = None) -> 
     clock[0] = datetime.combine(DAY, time(13, 15))
     repo.cancel_payment(wrong.transaction.id, today=DAY, reason="Wrong receipt: she wanted W-16")
     repo.cancel_payment(renewed.transaction.id, today=DAY, reason="Wrong receipt")
+    # Stage 6: a redeem taken on paper the day before (the PC was off), entered today with the boss's OK
+    clock[0] = datetime.combine(DAY, time(13, 20))
+    ok = repo.allow_paper_day(yesterday, today=DAY, by="the password on the PC")
+    repo.paper_payment(w17.id, TxType.REDEEM, day=yesterday, today=DAY, ok=ok,
+                       written_total=repo.quote_redeem(repo.get_loan(w17.id), yesterday).total)
     assert lost.id and past.id and w2.id
     # The closing summary at 6:00 PM, then money after it
     clock[0] = datetime.combine(DAY, time(18, 0))
@@ -255,7 +261,7 @@ def build_shop(path: Path, clock: list[datetime], marks: dict | None = None) -> 
 
 
 LOOKUPS = ["W-1", "w1", "w 1", "W-01", "1", "၁", "၁၃", "W-13", "B-1", "b2", "W-3", "W-4", "W-5", "W-6", "W-7", "W-8",
-           "W-9", "W-10", "W-11", "W-12", "W-14", "W-15", "W-16", "W-999", "X-1", "", "  ", "abc"]
+           "W-9", "W-10", "W-11", "W-12", "W-14", "W-15", "W-16", "W-17", "W-999", "X-1", "", "  ", "abc"]
 FINDS = [("2026-09-10", 455_000), ("2026-09-10", None), ("2026-09-12", 300_000), ("2026-09-12", 999_000),
          ("2026-09-20", None), ("2026-09-20", 455_000), ("2025-08-01", 300_000), ("2025-08-01", None),
          ("2025-09-15", 800_000)]

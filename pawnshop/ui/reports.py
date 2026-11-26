@@ -669,9 +669,14 @@ class ReportsScreen(QWidget):
             Text(s.signed_ks(rounding), direction),
             Text(calc.format_ks(t.principal_paid) if t.principal_paid else "–"),
         ]
+        kind = ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type])
+        name = Text(payment.customer_name, "cellName")
+        if t.on_paper:  # stage 6: taken on paper, entered later
+            kind = Lines((kind, ChipCell(s.PAPER_CHIP, "warning")))
+            name = Lines((name, Text(s.paper_line(t), "small")))
         return [
-            ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type]),
-            Text(payment.customer_name, "cellName"),
+            kind,
+            name,
             Text(s.item_label(payment), "cellCode"),
             *([_dots()] * len(figures) if hidden else figures),
             Text(calc.format_ks(t.money_given) if t.money_given else "–", "cellStrong" if t.money_given else "cellNone"),

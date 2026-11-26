@@ -58,6 +58,7 @@ from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.boss_check import ASK, OK, PASSWORD, BossOk
 from pawnshop.ui.cancel_payment import CancelPaymentBox, cancelled_text
 from pawnshop.ui.lock import password_box, password_problem
+from pawnshop.ui.paper_payments import PaperPage
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import (
     SECONDARY,
@@ -1241,8 +1242,12 @@ class CounterScreen(QWidget):
         self.result_card.body.setSpacing(16)
         self.result_page = scroll_area(self.result_card)
 
-        for widget in (self.start_page, self.loan_page, self.result_page):
+        self.paper_page = PaperPage(self.store)  # stage 6: payments taken on paper
+        self.paper_page.back.connect(self.next_customer)
+        self.paper_scroll = scroll_area(self.paper_page)
+        for widget in (self.start_page, self.loan_page, self.result_page, self.paper_scroll):
             self.stack.addWidget(widget)
+        self.paper_button.clicked.connect(self.open_paper)
         # Above it: a payment just cancelled on the wrong loan, and what to do now (spec 3.15), while
         # the Counter is cleared for the next customer
         right = QWidget()
@@ -1277,8 +1282,23 @@ class CounterScreen(QWidget):
         hint.setMinimumHeight(hint.heightForWidth(440))
         body.addWidget(hint, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(card)
+        # Stage 6 (25 Nov 2026): payments taken on paper while the PC was off, entered later
+        paper = QHBoxLayout()
+        paper.setSpacing(10)
+        self.paper_button = button(s.PAPER_LINK, "link")
+        paper.addWidget(self.paper_button)
+        paper.addWidget(label(s.PAPER_LINK_HINT, "secondary"))
+        paper.addStretch()
+        layout.addSpacing(8)
+        layout.addLayout(paper)
         layout.addStretch()
         return page
+
+    def open_paper(self) -> None:
+        """Enter payments taken on paper: the page in place of the loan (the boss's OK for each day)."""
+        self.cancelled_note.hide()
+        self.stack.setCurrentWidget(self.paper_scroll)
+        self.paper_page.day_input.start_typing()
 
     WIDE = 1240  # right column width from which Collect (with its four actions, spec 3.14) fits beside the summary
 

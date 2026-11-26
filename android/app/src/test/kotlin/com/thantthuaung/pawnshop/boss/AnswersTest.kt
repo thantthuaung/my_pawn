@@ -60,7 +60,9 @@ class AnswersTest {
     @Test
     fun theCopyIsWhatThePcSent() {
         val rows = Shared.rows(copy)
-        assertEquals(18L, rows.query("SELECT COUNT(*) AS n FROM loans").first()["n"]) // B-1, B-2, W-1 … W-16
+        assertEquals(19L, rows.query("SELECT COUNT(*) AS n FROM loans").first()["n"]) // B-1, B-2, W-1 … W-17
+        // Stage 6: W-17's redeem was taken on paper the day before and entered later: in the copy, marked
+        assertEquals(1L, rows.query("SELECT COUNT(*) AS n FROM transactions WHERE paper_entered_at IS NOT NULL").first()["n"])
         // Spec 3.15: W-15's redeem and W-16's renewal were cancelled: kept in the copy, crossed out, in no total
         assertEquals(2L, rows.query("SELECT COUNT(*) AS n FROM transactions WHERE cancelled_at IS NOT NULL").first()["n"])
         assertTrue(rows.query("SELECT key FROM settings").none { it["key"] in listOf("password_hash", "phones", "phone_laptop_key") })

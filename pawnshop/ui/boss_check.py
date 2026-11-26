@@ -43,6 +43,7 @@ class BossCheck(QFrame):
         self.store = store
         self.setObjectName("bossCheck")
         self.request: Request | None = None
+        self.approved_request: Request | None = None  # the last one approved: who gave the OK, and how
         self.action, self.loan_id, self.shown = "", None, None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -220,6 +221,7 @@ class BossCheck(QFrame):
     def _done(self) -> None:
         """Approved: acted on once only."""
         if self.request is not None and self._status().status == "approved" and self.phones.signin.use(self.request.id):
+            self.approved_request = self._status()
             self.request = None
             self.timer.stop()
             self.hide()
@@ -323,6 +325,11 @@ class BossOk:
             self.go()
         finally:
             self._ok = False  # for that one step only
+
+    def who(self) -> str:
+        """Who gave the OK just given: on his phone, or the password (with no phone, on the PC)."""
+        request = self.panel.approved_request if self.phones() else None
+        return s.ok_by(request.how, request.by) if request is not None else s.ok_by("password on the PC", "")
 
     def close(self) -> None:
         """The place closed its step: a waiting request is cancelled."""

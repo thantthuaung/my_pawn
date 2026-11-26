@@ -84,6 +84,7 @@ def loan_cells(loan: Loan) -> tuple[str, ...]:
 def payment_cells(t: Transaction) -> tuple[str, ...]:
     lent = r.lent(t)  # a pawn's loan, or an Add money's money given
     kind = s.TYPE_NAMES[t.type] + (f" · {s.CANCELLED_CHIP}" if t.cancelled else "")  # spec 3.15: crossed out, kept
+    kind += f" · {s.PAPER_CHIP}" if t.on_paper else ""  # stage 6: taken on paper, entered later
     return (
         calc.format_date(t.business_date), kind, t.snapshot.customer_name, s.item_label(t.snapshot),
         _ks(t.interest_collected), _ks(t.principal_paid or None), _ks(t.total_paid), _ks(lent),

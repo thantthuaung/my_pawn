@@ -329,6 +329,8 @@ def test_a_database_from_before_this_version_is_upgraded(tmp_path):
         "ALTER TABLE transactions DROP COLUMN new_rate", "ALTER TABLE transactions DROP COLUMN undo",
         "DROP TABLE cancelled_receipt_numbers", "DROP TABLE fetch_items",
         "DROP TABLE closing_summary_phones", "DROP TABLE closing_summaries", "DROP TABLE copy_changes", "DROP TABLE copy_phones",
+        "ALTER TABLE transactions DROP COLUMN paper_entered_at", "ALTER TABLE transactions DROP COLUMN paper_ok",
+        "ALTER TABLE transactions DROP COLUMN paper_ok_by",
         "ALTER TABLE transactions DROP COLUMN cancelled_at", "ALTER TABLE transactions DROP COLUMN cancel_reason",
         "UPDATE settings SET value = '6' WHERE key = 'schema_version'",
     ):

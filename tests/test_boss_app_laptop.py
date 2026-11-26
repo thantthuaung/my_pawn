@@ -686,6 +686,9 @@ def test_migration_16_keeps_the_items_so_far_as_paid(tmp_path):
     conn.execute("INSERT INTO fetch_items VALUES (1, ?, '2026-10-21', '2026-10-21 09:00:00', NULL, NULL)", (tx_ids[0],))
     conn.execute("INSERT INTO fetch_items VALUES (2, ?, '2026-10-21', '2026-10-21 09:30:00', '2026-10-21 09:40:00',"
                  " 'Boss''s Samsung')", (tx_ids[1],))
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_entered_at")  # before migration 20
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_ok")
+    conn.execute("ALTER TABLE transactions DROP COLUMN paper_ok_by")
     conn.execute("ALTER TABLE transactions DROP COLUMN cancelled_at")  # before migration 19
     conn.execute("ALTER TABLE transactions DROP COLUMN cancel_reason")
     conn.execute("UPDATE settings SET value = '15' WHERE key = 'schema_version'")
@@ -693,7 +696,7 @@ def test_migration_16_keeps_the_items_so_far_as_paid(tmp_path):
 
     conn = db.connect(path)  # upgraded as it opens
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 19
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 20
         repo = Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
         kept = repo.fetch_items(TODAY)
         assert [(i.id, i.item_code, i.state, i.paid_at, i.done, i.done_by) for i in kept] == [

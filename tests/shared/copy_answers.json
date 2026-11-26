@@ -1,7 +1,7 @@
 {
  "generation": "shared-cases",
- "change": 129,
- "fingerprint": "b368e0ab6c207658e422f1ab3db5839f27ac1c6907d44ff4f64cb8cdd12c3018",
+ "change": 137,
+ "fingerprint": "b98dad2b843cd1ea9593c4d328c2f14f2b9b9617f171e701abd9caf07f866fcb",
  "newest": "2026-10-22 15:00:00",
  "rules": 2,
  "cases": [
@@ -677,6 +677,33 @@
     "total": "418,000",
     "interest": "18,000",
     "months": "1½ months"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-21 18:45:00",
+   "typed": "W-17",
+   "answer": {
+    "found": true,
+    "id": 19,
+    "tag": "Done",
+    "tag_key": "done",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-17",
+    "type": "Normal",
+    "name": "U Kyaw",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "300,000",
+    "amount": "300,000",
+    "rate": "3%",
+    "status": "Done",
+    "active": false,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "20 Oct 2026"
    }
   },
   {
@@ -2464,6 +2491,33 @@
   {
    "call": "lookup",
    "now": "2026-10-22 16:00:00",
+   "typed": "W-17",
+   "answer": {
+    "found": true,
+    "id": 19,
+    "tag": "Done",
+    "tag_key": "done",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-17",
+    "type": "Normal",
+    "name": "U Kyaw",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "300,000",
+    "amount": "300,000",
+    "rate": "3%",
+    "status": "Done",
+    "active": false,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "20 Oct 2026"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-22 16:00:00",
    "typed": "W-999",
    "answer": {
     "found": false,
@@ -4230,6 +4284,33 @@
     "total": "418,000",
     "interest": "18,000",
     "months": "1½ months"
+   }
+  },
+  {
+   "call": "lookup",
+   "now": "2026-10-23 09:00:00",
+   "typed": "W-17",
+   "answer": {
+    "found": true,
+    "id": 19,
+    "tag": "Done",
+    "tag_key": "done",
+    "extra": [],
+    "type_key": "normal",
+    "code": "W-17",
+    "type": "Normal",
+    "name": "U Kyaw",
+    "address": "No. 28, Bogyoke Road",
+    "description": "Gold necklace, 1 kyattha",
+    "pawn_date": "19 Sep 2026",
+    "original": "300,000",
+    "amount": "300,000",
+    "rate": "3%",
+    "status": "Done",
+    "active": false,
+    "notes": [],
+    "forfeit": "19 Sep 2027",
+    "closed": "20 Oct 2026"
    }
   },
   {

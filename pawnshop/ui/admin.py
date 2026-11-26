@@ -39,6 +39,8 @@ from pawnshop.repo import (
     COPY_LOG,
     FETCH_LOG,
     LATE_ENTRY,
+    PAPER_DAY,
+    PAPER_PAYMENT,
     PAST_FORFEIT_PAYMENT,
     PHONE_LOG,
     SUMMARY_LOG,
@@ -186,6 +188,8 @@ def log_cells(entry: AuditEntry) -> list[Text]:
         change = s.cancel_log_text(entry.old_value, entry.new_value)
     elif entry.what == ADD_MONEY_CANCELLED:
         change = s.add_cancel_text(entry.old_value, entry.new_value)
+    elif entry.what in (PAPER_DAY, PAPER_PAYMENT):  # stage 6: payments taken on paper
+        change = s.paper_log_text(entry.what, entry.old_value, entry.new_value)
     elif entry.what == PHONE_LOG:
         change = s.phone_log_text(entry.old_value, entry.new_value)
     elif entry.what == FETCH_LOG:

@@ -329,6 +329,18 @@ class Store(QObject):
         self._lost_changed(loan=case.loan_id is not None)
         return case
 
+    def allow_paper_day(self, day: date, by: str) -> int:
+        """The boss's OK to enter `day`'s payments taken on paper (stage 6): the change log."""
+        return self.repo.allow_paper_day(day, today=self.today(), by=by)
+
+    def paper_payment(self, loan_id: int, tx_type: TxType, **kwargs) -> ActionResult:
+        """A payment taken on paper while the PC was off, entered later (stage 6)."""
+        result = self.repo.paper_payment(loan_id, tx_type, today=self.today(), **kwargs)
+        self.loans_changed.emit()
+        if result.closed_jobs:
+            self.jobs_changed.emit()
+        return result
+
     def allow_past_forfeit_payment(self, loan_id: int, reason: str) -> int:
         """The boss's OK for one payment past the 1-year date (spec 6.2): the change log.
         Gives the OK, which that payment carries."""
