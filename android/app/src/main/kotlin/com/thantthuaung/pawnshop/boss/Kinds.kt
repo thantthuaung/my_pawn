@@ -40,6 +40,16 @@ object Kinds {
         return changed
     }
 
+    /**
+     * 26 Nov 2026: an approval phone keeps nothing. What its pages showed (the items, Today, a loan looked
+     * up, the request waiting) is only ever in memory, never saved; it goes when Boss OK leaves the screen,
+     * and after this long without an answer from the laptop while it is open. The buzz's item and request
+     * notifications go after this long away too.
+     */
+    const val FORGET_AWAY_MS = 5 * 60_000L
+
+    fun forgetDue(backup: Boolean, heardAtMs: Long, nowMs: Long): Boolean = !backup && nowMs - heardAtMs >= FORGET_AWAY_MS
+
     /** Whether the background connection runs: the backup phone always, an approval phone only while the buzz is on. */
     fun listens(saved: Saved): Boolean = listens(saved.isSetUp, saved.isBackup, saved.buzz, saved.kindHeard)
 

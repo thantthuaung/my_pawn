@@ -28,6 +28,7 @@ import android.view.KeyEvent
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     // What the Approve page shows, kept between polls.
     private var waiting: Waiting? = null
+    private var heardAt = SystemClock.elapsedRealtime() // the laptop last answered (26 Nov 2026: an approval phone forgets after 5 minutes)
     private var waitingRead = 0L // when its seconds were read (SystemClock.elapsedRealtime)
     private var result: Pair<String, Boolean>? = null // what the last answer did
     private var status: Pair<String, Boolean?> = "" to null // the line about the laptop
@@ -162,6 +164,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false) // 26 Nov 2026: no picture of the records in Recents
         window.insetsController?.setSystemBarsAppearance(
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
@@ -259,6 +262,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (Build.VERSION.SDK_INT < 33) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         resumed = true
         when (screen) { // the buzz's battery line, or the list, may have changed meanwhile
             Screen.MORE -> showMore()
@@ -271,7 +275,43 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         resumed = false
+        // No picture of the records in Android's Recents (26 Nov 2026): Android 13+ is told so in onCreate;
+        // before it, the page is marked secure while it leaves the screen, so the picture is blank
+        if (Build.VERSION.SDK_INT < 33) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (saved.isSetUp && !saved.isBackup) forgetRecords() // an approval phone keeps nothing once it leaves the screen
+    }
+
+    private fun hasRecords(): Boolean =
+        list != null || item != null || todayData != null || lookup != null || found != null || shownLoan != null || waiting != null
+
+    /**
+     * 26 Nov 2026: an approval phone keeps nothing. What the pages showed was only ever in memory; this
+     * forgets it (and the pages drawn with it) when Boss OK leaves the screen, or after 5 minutes without
+     * the laptop. Each page asks the laptop again; away from it, it says it needs it.
+     */
+    private fun forgetRecords() {
+        list = null; listFromCopy = false; listProblem = null; listOld = false; knownLines = null; cards.clear()
+        item = null; itemFromCopy = false
+        todayData = null; todayProblem = null; todayFromCopy = false
+        lookup = null; found = null; shownLoan = null; lookupFromCopy = false; loanProblem = null; lookupProblem = null
+        waiting = null; shownRequest = null
+        historyList?.removeAllViews()
+        lastList = 0L
+        lastToday = 0L
+        if (screen !in tabScreens) return
+        shell = null // the pages drawn with them go too
+        pendingMotion = Motion.NONE
+        when (screen) {
+            Screen.APPROVE, Screen.PASSWORD -> showApprove()
+            Screen.LOOKUP, Screen.LOAN -> showLookup()
+            Screen.MORE, Screen.TODAY, Screen.HISTORY, Screen.CHANGE_PASSWORD, Screen.ABOUT -> showMore()
+            else -> showItems()
+        }
     }
 
     override fun onDestroy() {
@@ -1877,6 +1917,7 @@ class MainActivity : ComponentActivity() {
         override fun run() {
             main.removeCallbacks(this)
             if (!resumed || !saved.isSetUp || screen !in tabScreens) return
+            if (hasRecords() && Kinds.forgetDue(saved.isBackup, heardAt, SystemClock.elapsedRealtime())) forgetRecords()
             fetch()
             if (screen == Screen.ITEMS) fetchList()
             if (screen == Screen.TODAY) fetchToday()
@@ -1926,6 +1967,7 @@ class MainActivity : ComponentActivity() {
         if (screen == Screen.APPROVE) refreshed()
         val before = Triple(waiting?.id, status, result)
         outcome.onSuccess { found ->
+            heardAt = SystemClock.elapsedRealtime()
             // The laptop is back: the background connection asks at once (not after its pause), so the copy catches up
             if (before.second.second != true) Buzz.nudge(this)
             status = getString(R.string.status_connected, saved.computer) to true

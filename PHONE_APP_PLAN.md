@@ -54,7 +54,8 @@
   warning before restoring older records than the PC has; **B** (done) two kinds of phone (approval
   phones keep no copy; the shop's backup phone keeps it, the Infinix: Look up and More only, its
   PIN for Restore; spec 6.12), keys never kept only in software, the USB reminder and the backup
-  phone's warning; **C** (done) stage 6, payments taken on paper (version 20). Then 7 (the home
+  phone's warning (26 Nov 2026: an approval phone keeps nothing: its pages' records only in memory,
+  forgotten when Boss OK leaves the screen or after 5 minutes away; no Recents picture); **C** (done) stage 6, payments taken on paper (version 20). Then 7 (the home
   and shop tests, the battery over a full day).
 - **A PC restored from an older USB backup must never wipe newer records from the phones**
   (Thant, 20 Nov 2026; built in stages 3 and 5, each with tests):

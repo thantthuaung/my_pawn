@@ -30,6 +30,14 @@ class KindsTest {
     }
 
     @Test
+    fun anApprovalPhoneForgetsWhatItShowedAfter5MinutesAwayTheBackupPhoneHasItsCopy() {
+        val heard = 1_000_000L
+        assertFalse(Kinds.forgetDue(backup = false, heardAtMs = heard, nowMs = heard + 4 * 60_000L + 59_999L))
+        assertTrue(Kinds.forgetDue(backup = false, heardAtMs = heard, nowMs = heard + 5 * 60_000L))
+        assertFalse(Kinds.forgetDue(backup = true, heardAtMs = heard, nowMs = heard + 60 * 60_000L))
+    }
+
+    @Test
     fun aKeyOnlyInSoftwareIsNeverUsed() {
         assertTrue(SecureKeys.hardware(SecureKeys.STRONGBOX))
         assertTrue(SecureKeys.hardware(SecureKeys.TEE)) // the Infinix: no StrongBox, its secure area is enough

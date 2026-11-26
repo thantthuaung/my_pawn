@@ -314,6 +314,8 @@ class BuzzService : Service() {
         var findEvery = FIND_FIRST_MS
         var copyLatest: Long? = null // the PC's newest change number, as its last answer said
         var copyPauseUntil = 0L // after a copy that failed: not again before this (no fast loop)
+        var heardAt = SystemClock.elapsedRealtime() // 26 Nov 2026: the laptop last answered
+        var forgotten = false // the item and request notifications gone after 5 minutes away (an approval phone)
         while (running) {
             if (!saved.isSetUp) return stopSelf()
             if (!Kinds.listens(saved)) return stopSelf() // an approval phone listens only while the buzz is on
@@ -347,6 +349,8 @@ class BuzzService : Service() {
                     continue
                 }
                 val buzzing = saved.buzz && !saved.isBackup // the shop's backup phone never buzzes
+                heardAt = SystemClock.elapsedRealtime()
+                forgotten = false
                 if (saved.isBackup) restoreCode(laptop, body)
                 first = false
                 pause = 0
@@ -402,6 +406,11 @@ class BuzzService : Service() {
                 // Not there (the shop closed, or the phone away from it): where it was, now and
                 // then, and the whole Wi-Fi less and less often (it costs battery). Back on a
                 // Wi-Fi: at once (0.3.0).
+                if (!forgotten && Kinds.forgetDue(saved.isBackup, heardAt, SystemClock.elapsedRealtime())) {
+                    Buzz.clear(this) // an approval phone keeps nothing: away 5 minutes, its item and request notifications go
+                    Buzz.clearItems(this)
+                    forgotten = true
+                }
                 if (error.unreachable && SystemClock.elapsedRealtime() - lastFind > findEvery) {
                     lastFind = SystemClock.elapsedRealtime()
                     try { laptop.find(); continue } catch (ignored: LaptopError) { }
