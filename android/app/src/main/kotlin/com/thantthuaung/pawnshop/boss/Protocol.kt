@@ -3,6 +3,8 @@
 package com.thantthuaung.pawnshop.boss
 
 import org.json.JSONObject
+import java.time.LocalDateTime
+import org.json.JSONArray
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -221,12 +223,27 @@ data class Found(val matches: String, val loans: List<FoundLoan>, val problem: S
  * `warning` only if something is not done ("3 items to fetch not marked Done · 1 count still
  * open"); `time`: when it was made, as the PC writes it.
  */
-data class Summary(val id: Long, val line: String, val warning: String, val time: String, val notes: List<Note> = emptyList()) {
+data class Summary(val id: Long, val line: String, val warning: String, val time: String, val notes: List<Note> = emptyList(),
+                   val expires: String = "") { // 27 Nov 2026: the next opening time ("2026-11-27 09:00:00")
+    /** Until the next opening time: then its notification and the summary kept for Today go. */
+    fun keptAt(now: LocalDateTime): Boolean = until() != null && now < until()!!
+
+    fun until(): LocalDateTime? = runCatching { LocalDateTime.parse(expires, CopySync.STAMP) }.getOrNull()
+
+    /** The summary as kept on the phone (its totals and lines: no customer's name), and back. */
+    fun toJson(): String = JSONObject().put("id", id).put("line", line).put("warning", warning).put("time", time)
+        .put("expires", expires).put("notes", JSONArray().apply {
+            notes.forEach { put(JSONObject().put("text", it.text).put("warn", it.warn)) }
+        }).toString()
+
     companion object {
-        fun parse(body: JSONObject): Summary? {
-            val r = body.optJSONObject("summary") ?: return null
-            return Summary(r.getLong("id"), r.optString("line"), r.optString("warning"), r.optString("time"), Note.list(r))
-        }
+        fun parse(body: JSONObject): Summary? = body.optJSONObject("summary")?.let { from(it) }
+
+        private fun from(r: JSONObject): Summary =
+            Summary(r.getLong("id"), r.optString("line"), r.optString("warning"), r.optString("time"), Note.list(r),
+                    r.optString("expires"))
+
+        fun fromJson(text: String): Summary? = if (text.isEmpty()) null else runCatching { from(JSONObject(text)) }.getOrNull()
     }
 }
 

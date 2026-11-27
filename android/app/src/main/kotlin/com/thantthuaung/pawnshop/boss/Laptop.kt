@@ -48,6 +48,20 @@ class Saved(context: Context) : CopyMarks {
     /** The newest closing summary this phone has buzzed with (0.2.4): the laptop sends only a newer one. */
     var summarySeen: Long get() = prefs.getLong("summary", 0L); set(v) = prefs.edit().putLong("summary", v).apply()
 
+    /**
+     * 27 Nov 2026: the closing summary last sent to this approval phone (its totals and lines, no customer's
+     * name), until the next opening time: Today shows it while the laptop isn't connected.
+     */
+    var keptSummary: String get() = prefs.getString("kept_summary", "") ?: ""; set(v) = prefs.edit().putString("kept_summary", v).apply()
+
+    /** The kept summary, if it is still before the next opening time (one after it is deleted). */
+    fun summaryKept(now: java.time.LocalDateTime = java.time.LocalDateTime.now()): Summary? {
+        val kept = Summary.fromJson(keptSummary) ?: return null
+        if (kept.keptAt(now)) return kept
+        keptSummary = ""
+        return null
+    }
+
     // 0.3.0: the copy of the records (CopySync): when the laptop last answered, the last full check, …
     private fun text(key: String) = prefs.getString(key, "") ?: ""
     override var contactAt: String get() = text("copy_contact"); set(v) = prefs.edit().putString("copy_contact", v).apply()

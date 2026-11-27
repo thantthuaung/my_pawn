@@ -15,7 +15,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from pawnshop import calc, closing, live_copy, security
@@ -351,8 +351,13 @@ class RepoStorage:
             summary = self.repo.latest_closing_summary(self._today())
         if summary is None:
             return None
+        made = datetime.fromisoformat(summary.made_at)
+        opening, _ = self.shop_hours()
+        ends = datetime.combine(made.date(), opening)  # 27 Nov 2026: the next opening time after it was made
+        if ends <= made:
+            ends += timedelta(days=1)
         return {"id": summary.id, "line": s.closing_line(summary.figures), "warning": s.closing_warning(summary.figures),
-                "time": s.clock_time(datetime.fromisoformat(summary.made_at))}
+                "time": s.clock_time(made), "expires": ends.isoformat(sep=" ", timespec="seconds")}
 
     def summary_got(self, summary_id: int, phone_id: str, phone: str, at: str | None = None) -> bool:
         """A phone has today's summary `summary_id` (it said so; or, as the app closes, it was

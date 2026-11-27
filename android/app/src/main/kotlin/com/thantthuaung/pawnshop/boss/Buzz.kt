@@ -8,6 +8,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import java.time.LocalDateTime
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -157,6 +158,7 @@ object Buzz {
      * lock-screen setting is ("show sensitive content" or not). A newer summary buzzes again.
      */
     fun summary(context: Context, summary: Summary) {
+        if (!summary.keptAt(LocalDateTime.now()) && summary.expires.isNotEmpty()) return // past the next opening time
         summaryShown = summary
         manager(context).cancel(SUMMARY_ID) // a new one buzzes, even if the last is still showing
         showSummary(context, full = !locked(context), alert = true)
@@ -164,7 +166,8 @@ object Buzz {
 
     /** The summary, as it is showing, with its figures (unlocked) or without (locked): no buzz again. */
     fun summaryFor(context: Context, full: Boolean) {
-        if (manager(context).activeNotifications.none { it.id == SUMMARY_ID }) return // seen, or swiped away
+        if (manager(context).activeNotifications.none { it.id == SUMMARY_ID }) return // swiped away, or its time is over
+        if (summaryShown == null) summaryShown = Saved(context).summaryKept() // Android restarted the app meanwhile
         showSummary(context, full = full && summaryShown != null, alert = false)
     }
 
@@ -179,9 +182,14 @@ object Buzz {
             .setPublicVersion(hidden)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setOnlyAlertOnce(!alert)
-            .setAutoCancel(true)
+            .setAutoCancel(false) // 27 Nov 2026: it stays until he swipes it away himself ...
             .setContentIntent(open(context, PAGE_TODAY))
         val shown = summaryShown
+        shown?.until()?.let { until -> // ... and goes at the next opening time at the latest
+            val left = java.time.Duration.between(LocalDateTime.now(), until).toMillis()
+            if (left <= 0) return manager(context).cancel(SUMMARY_ID)
+            builder.setTimeoutAfter(left)
+        }
         if (full && shown != null) {
             // 24 Nov 2026: and its notes (the last USB backup, the shop's backup phone)
             val text = (listOf(shown.line, shown.warning) + shown.notes.map { it.text }).filter { it.isNotEmpty() }.joinToString("\n")
@@ -194,7 +202,7 @@ object Buzz {
         manager(context).notify(SUMMARY_ID, builder.build())
     }
 
-    /** The Today page is open: the summary's notification has done its job. */
+    /** The summary's time is over (the next opening time), or the phone was removed. */
     fun clearSummary(context: Context) {
         manager(context).cancel(SUMMARY_ID)
     }
@@ -361,9 +369,11 @@ class BuzzService : Service() {
                 }
                 // 0.2.4: today's closing summary, once (the laptop sends only one newer than the phone's)
                 Summary.parse(body)?.takeIf { it.id > saved.summarySeen }?.let { summary ->
+                    if (!saved.isBackup) saved.keptSummary = summary.toJson() // until the next opening time
                     if (buzzing) Buzz.summary(this, summary)
                     saved.summarySeen = summary.id
                 }
+                if (saved.keptSummary.isNotEmpty() && saved.summaryKept() == null) Buzz.clearSummary(this) // opening time
                 val request = Waiting.list(body).firstOrNull()
                 when {
                     request == null -> Buzz.clear(this)

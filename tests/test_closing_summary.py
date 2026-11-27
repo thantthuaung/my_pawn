@@ -140,6 +140,21 @@ def test_a_day_with_no_payments_says_nothing_collected_yet(shop):
     assert page["summary"] == "Closing summary sent at 6:00 PM." and page["changed"] == ""
 
 
+def test_the_summary_tells_the_phone_it_ends_at_the_next_opening_time(shop):
+    """27 Nov 2026: the boss keeps the summary (its notification, and Today away from the laptop) until
+    the next opening time, then it goes."""
+    app = add_app(shop)
+    at(shop, 18, 0)
+    shop.store.check_closing()
+    assert wait(app)["summary"]["expires"] == f"{TODAY + timedelta(days=1)} 09:00:00"  # tomorrow, at opening time
+    shop.repo.set_opening_time(time(8, 30), "Opens earlier")
+    early = TODAY + timedelta(days=1)
+    at(shop, 1, 0, early)  # the app closed at 1 AM, before opening time: that same morning's opening time
+    made = closing.make_if_due(shop.repo, shop.repo.now(), early, app_closing=True)
+    assert made is not None
+    assert shop.phones.storage.latest_summary()["expires"] == f"{early} 08:30:00"
+
+
 def test_the_line_and_the_warning_only_when_there_is_something(shop):
     figures = ClosingFigures(4_250_000, 12, 2, 3, 1)
     assert s.closing_line(figures) == "Today: collected 4,250,000 Ks · 12 items out · 2 receipts still with you"
@@ -299,7 +314,8 @@ def test_the_phone_waiting_gets_it_at_once(shop):
     told = answer["reply"]["summary"]
     assert answer["at"] - started < 2.5
     assert told["line"] == "Today: collected 482,500 Ks · 1 item out · no receipts with you"
-    assert told["time"] == "6:00 PM" and set(told) == {"id", "line", "warning", "time", "notes"}
+    assert told["time"] == "6:00 PM" and set(told) == {"id", "line", "warning", "time", "notes", "expires"}
+    assert told["expires"] == f"{TODAY + timedelta(days=1)} 09:00:00"  # 27 Nov 2026: kept until the next opening time
     # 24 Nov 2026: the last USB backup (none here: a warning), and no shop backup phone added: no line for it
     assert told["notes"] == [{"text": "No USB backup yet: take one tonight", "warn": True}]
     started = clock.monotonic()

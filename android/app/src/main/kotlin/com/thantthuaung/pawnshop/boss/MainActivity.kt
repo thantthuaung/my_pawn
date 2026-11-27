@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
     private var todayData: Today? = null
     private var todayProblem: String? = null
     private var todayOld = false // the PC's app has no Today page yet
+    private var todayAway = false // 27 Nov 2026: the laptop can't be reached (Today then shows the summary kept)
     private var todayFetching = false
     private var lastToday = 0L
 
@@ -2094,7 +2095,7 @@ class MainActivity : ComponentActivity() {
     private fun showToday(again: Boolean = false) {
         if (!saved.isSetUp) return showSetup(null)
         if (saved.isBackup) return showMore() // 24 Nov 2026: no money of the day on the backup phone
-        if (!again) Buzz.clearSummary(this)
+        // 27 Nov 2026: the summary's notification stays until he swipes it away (or the next opening time)
         show(Screen.TODAY, tabPage(Screen.MORE, getString(R.string.today_title), todayParts()) { pulled(Screen.TODAY) })
         if (!again) {
             startPolling()
@@ -2105,6 +2106,12 @@ class MainActivity : ComponentActivity() {
     private fun todayParts(): List<View> {
         val parts = mutableListOf<View>()
         val data = todayData
+        val kept = if (data == null && todayAway && !saved.isBackup) saved.summaryKept() else null
+        if (kept != null) { // 27 Nov 2026: away from the laptop, the closing summary he was sent, until opening time
+            parts += keptSummary(kept)
+            parts += back { showMore() }
+            return parts
+        }
         if (data == null) {
             parts += when {
                 todayOld -> ui.note(getString(R.string.today_old_pc), null)
@@ -2138,6 +2145,20 @@ class MainActivity : ComponentActivity() {
         return parts
     }
 
+    /** The closing summary this phone was sent, as it was (no customer's name), while the laptop isn't connected. */
+    private fun keptSummary(kept: Summary): List<View> {
+        val parts = mutableListOf<View>(ui.card(
+            ui.text(getString(R.string.today_kept_title, kept.time), 20f, bold = true),
+            ui.text(kept.line, 18f),
+            gap = 10,
+        ))
+        if (kept.warning.isNotEmpty()) parts += ui.notice(getString(R.string.today_not_done), kept.warning)
+        kept.notes.forEach { parts += if (it.warn) ui.notice(it.text, "") else ui.text(it.text, 16f, R.color.secondary) }
+        val until = kept.until()?.let { copyTime(it) } ?: "–"
+        parts += small(getString(R.string.today_kept_hint, until))
+        return parts
+    }
+
     /** The figures from the laptop; drawn again only if they changed. `now`: not waiting for the next poll. */
     private fun fetchToday(now: Boolean = false) {
         val at = SystemClock.elapsedRealtime()
@@ -2160,7 +2181,9 @@ class MainActivity : ComponentActivity() {
                     totalsBlocked = got.second
                     todayProblem = null
                     todayOld = false
+                    todayAway = false
                 }.onFailure { error ->
+                    todayAway = error is LaptopError && error.unreachable
                     if (error is LaptopError && error.notAPhone) return@post removed()
                     if (error is LaptopError && error.message == "Not here") todayOld = true // an older PC app
                     else todayProblem = error.message ?: getString(R.string.error_unreachable)

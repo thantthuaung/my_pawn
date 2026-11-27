@@ -5,7 +5,7 @@ plugins {
 
 // The version. scripts/build_boss_app.py can build another one to test an update
 // (--version-code, --version-name); a phone only takes a higher code.
-val bossVersionCode = (findProperty("bossVersionCode") as String?)?.toInt() ?: 12
+val bossVersionCode = (findProperty("bossVersionCode") as String?)?.toInt() ?: 13
 val bossVersionName = (findProperty("bossVersionName") as String?) ?: "0.3.0"
 
 android {

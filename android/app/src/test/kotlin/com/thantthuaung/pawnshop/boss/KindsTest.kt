@@ -38,6 +38,21 @@ class KindsTest {
     }
 
     @Test
+    fun theClosingSummaryIsKeptUntilTheNextOpeningTime() {
+        val told = Summary.parse(JSONObject("""{"requests": [], "summary": {"id": 9, "line": "Today: collected 4,250,000 Ks",
+            "warning": "1 count still open", "time": "6:00 PM", "expires": "2026-11-27 09:00:00",
+            "notes": [{"text": "Last USB backup: today 6:05 PM", "warn": false}]}}"""))!!
+        assert(told.expires == "2026-11-27 09:00:00")
+        val kept = Summary.fromJson(told.toJson())
+        assertEquals(told, kept) // as sent: its totals and lines, no customer's name
+        assertTrue(told.keptAt(java.time.LocalDateTime.of(2026, 11, 26, 18, 30)))
+        assertTrue(told.keptAt(java.time.LocalDateTime.of(2026, 11, 27, 8, 59)))
+        assertFalse(told.keptAt(java.time.LocalDateTime.of(2026, 11, 27, 9, 0))) // the next opening time: it goes
+        assertFalse(Summary.parse(JSONObject("""{"summary": {"id": 1, "line": "x"}}"""))!!.keptAt(java.time.LocalDateTime.now()))
+        assertEquals(null, Summary.fromJson(""))
+    }
+
+    @Test
     fun aKeyOnlyInSoftwareIsNeverUsed() {
         assertTrue(SecureKeys.hardware(SecureKeys.STRONGBOX))
         assertTrue(SecureKeys.hardware(SecureKeys.TEE)) // the Infinix: no StrongBox, its secure area is enough

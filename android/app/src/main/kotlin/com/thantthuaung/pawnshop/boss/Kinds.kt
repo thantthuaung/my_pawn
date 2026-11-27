@@ -36,6 +36,8 @@ object Kinds {
         if (kind == APPROVAL) { // an approval phone keeps no copy, and no restore code
             runCatching { Copies.forget(context) }
             RestoreCodes.forget(context)
+        } else {
+            saved.keptSummary = "" // the shop's backup phone gets no closing summary
         }
         return changed
     }

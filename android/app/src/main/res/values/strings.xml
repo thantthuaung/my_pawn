@@ -307,6 +307,9 @@
     <string name="today_with_you">Receipts still with you</string>
     <string name="today_not_done">Not done yet</string>
     <string name="today_read_only">Read-only. It updates by itself; pull down to refresh.</string>
+    <!-- 27 Nov 2026: away from the laptop, the closing summary this phone was sent, until the next opening time -->
+    <string name="today_kept_title">Closing summary · sent at %1$s</string>
+    <string name="today_kept_hint">The laptop isn\'t connected: this is the closing summary sent to this phone. It goes at the next opening time, %1$s.</string>
     <string name="today_old_pc">The PC\'s app is older: it has no Today page yet.</string>
 
     <!-- What went wrong -->
