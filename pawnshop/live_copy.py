@@ -325,25 +325,23 @@ class Restorable:
     loans: int
 
 
-def _lines(source: Path) -> Iterator[bytes]:
-    with gzip.open(source, "rb") as packed:
-        yield from packed
-
-
 def build_restore(source: Path, target: Path) -> Restorable:
     """A phone's copy (gzip JSON lines, as a fresh full copy is written: the header, every row, the
     end line) built into a new database at `target`, with this PC app's own tables at the copy's
     version, and checked before anything is replaced: every row there and none twice (its
     fingerprint and count), each fits the PC's tables, no secret came with it, SQLite's
     integrity and links checks. Its generation and change number go with it, so phones with
-    newer records are told apart after the restore. Raises CopyError: then `target` doesn't exist."""
+    newer records are told apart after the restore. Raises CopyError: then `target` doesn't exist.
+    `source` is closed by then, whatever happened (a refused copy is deleted next: Windows can't
+    delete an open file, 28 Nov 2026)."""
     part = target.with_name(target.name + ".part")
     part.unlink(missing_ok=True)
     target.unlink(missing_ok=True)
     conn = sqlite3.connect(part, isolation_level=None)
     try:
         try:
-            info = _build(conn, _lines(source))
+            with gzip.open(source, "rb") as packed:
+                info = _build(conn, iter(packed))
         except (OSError, EOFError, ValueError, KeyError, TypeError, IndexError) as error:  # gzip, JSON, missing parts
             raise CopyError(f"the copy can't be read: {error}") from error
         except sqlite3.Error as error:

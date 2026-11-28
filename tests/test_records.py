@@ -592,6 +592,20 @@ def test_a_long_burmese_address_is_cut_after_a_whole_syllable(shop):
         assert address.startswith(head) and any(address[:end].rstrip() == head for end in cut_points(address))
 
 
+def test_excel_has_burmese_in_a_unicode_font_the_shop_laptop_has(repo, tmp_path):
+    """An Excel file can't bring a font with it: each cell with Burmese names one (28 Nov 2026)."""
+    path = tmp_path / "loans.xlsx"
+    export.write_records(path, LOANS, repo.add_loans(BURMESE), filters="Every date", sample=False,
+                         now=datetime(2026, 10, 21, 21, 0))
+    cells = [cell for row in load_workbook(path).active.iter_rows() for cell in row if isinstance(cell.value, str)]
+    burmese = [cell for cell in cells if any("က" <= letter <= "႟" for letter in cell.value)]
+    assert len(burmese) == 4  # two names, two addresses
+    assert {cell.font.name for cell in burmese} == {export.EXCEL_BURMESE_FONT}
+    assert export.EXCEL_BURMESE_FONT not in {cell.font.name for cell in cells if cell not in burmese}
+    heading = export.font_for("ဦး", export.BOLD)
+    assert (heading.name, heading.b) == (export.EXCEL_BURMESE_FONT, True)  # bold stays bold
+
+
 def proved_case(repo):
     [loan] = repo.add_loans([NewLoan(date(2026, 9, 10), "B-19", "U Mya", "Pyay Road", 455_000, "Gold ring")])
     case = repo.open_lost_case(NewLostCase("U Mya", "Pyay Road", None, Told(), TODAY + timedelta(days=7), loan.id),

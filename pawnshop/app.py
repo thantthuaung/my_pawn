@@ -18,7 +18,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QKeyEvent
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QKeyEvent, QTextLayout
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from pawnshop import db, night_draft, paths
@@ -37,26 +37,40 @@ from pawnshop.ui.store import Store
 # PyInstaller build (pawnshop.spec copies them there).
 UI_DIR = Path(ui_package.__file__).parent
 THEME = UI_DIR / "theme.qss"
-FONT_DIR = UI_DIR / "fonts"  # Inter, with its licence (SIL Open Font License)
+FONT_DIR = UI_DIR / "fonts"  # Inter and Noto Sans Myanmar, each with its licence (SIL Open Font License 1.1)
 
-# Inter (bundled) for everything; Inter has no Burmese letters, so Burmese names
-# fall back to Myanmar Text on Windows (and on a Mac that has it), or else Myanmar
-# Sangam MN on the Mac. Myanmar Text is Microsoft's and can't be bundled. Segoe UI
-# and Helvetica Neue are only used if Inter could not be loaded.
-FONT_FAMILIES = [
-    "Inter", "Segoe UI", "Helvetica Neue", "Myanmar Text", "Myanmar Sangam MN", "Noto Sans Myanmar",
-]
+# Both bundled: Inter for everything, and for Burmese (Inter has no Burmese letters) Noto Sans
+# Myanmar, a Unicode font (the same files as Boss OK's), never a font of the PC's own. The shop
+# laptop (28 Nov 2026) has Zawgyi-One and many older Burmese fonts, and the app's Burmese came
+# out much wider there than in any Unicode font here (names cut short in History's Table): with
+# Segoe UI and Myanmar Text in this list, Windows had a say in which font drew it. With only
+# these two, Burmese goes to the second, whatever the PC has.
+BURMESE_FONT = "Noto Sans Myanmar"
+FONT_FAMILIES = ["Inter", BURMESE_FONT]
+BURMESE_SAMPLE = "ဦးကြို့"  # marks above and below
 
 log = logging.getLogger("pawnshop")
+_loaded: list[str] = []  # the bundled font files added to the app
 
 
 def load_fonts() -> None:
-    """Add the bundled Inter font files to the app (once)."""
-    if "Inter" in QFontDatabase.families():
+    """Add the bundled font files to the app (once)."""
+    if _loaded:
         return
     for path in sorted(FONT_DIR.glob("*.ttf")):
         if QFontDatabase.addApplicationFont(str(path)) < 0:
             log.warning("Could not load the font %s", path)
+        else:
+            _loaded.append(path.name)
+
+
+def burmese_families(font: QFont, text: str = BURMESE_SAMPLE) -> set[str]:
+    """The fonts that draw Burmese `text` in `font`: only the bundled Noto Sans Myanmar, if all is well."""
+    layout = QTextLayout(text, font)
+    layout.beginLayout()
+    layout.createLine()
+    layout.endLayout()
+    return {run.rawFont().familyName() for run in layout.glyphRuns()}
 
 
 def apply_style(app: QApplication) -> None:
@@ -64,9 +78,8 @@ def apply_style(app: QApplication) -> None:
     # so pop-ups and message boxes that the theme does not cover never turn dark.
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     load_fonts()
-    installed = set(QFontDatabase.families())
     font = QFont()
-    font.setFamilies([family for family in FONT_FAMILIES if family in installed] or FONT_FAMILIES)
+    font.setFamilies(FONT_FAMILIES)
     font.setPixelSize(16)
     app.setFont(font)
     app.setStyleSheet(THEME.read_text(encoding="utf-8") + font_rule(font.families()))
@@ -212,7 +225,11 @@ class Startup(QObject):
         window.reopen_customer_screen()
         window.activateWindow()  # the keyboard stays on the Counter, not the other screens
         self.intro.start()
-        log.info("Started with %s, font %s", self.db_path, QFontInfo(QApplication.instance().font()).family())
+        font = QApplication.instance().font()
+        burmese = ", ".join(sorted(burmese_families(font))) or "nothing"
+        log.info("Started with %s, font %s, Burmese in %s", self.db_path, QFontInfo(font).family(), burmese)
+        if burmese != BURMESE_FONT:
+            log.warning("Burmese is not drawn with the app's own %s", BURMESE_FONT)
 
     def _fail(self, error: BaseException) -> None:
         self.failed = True

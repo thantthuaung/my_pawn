@@ -300,7 +300,8 @@ replacing the app never touches them.
 These can only be checked on Windows, so try them once after the first build:
 
 - The start-up intro moves smoothly, and a click skips it.
-- Burmese names show correctly (they use the Myanmar Text font).
+- Burmese names show correctly, in the app's own Noto Sans Myanmar (whatever
+  Burmese fonts the PC has: Zawgyi-One and older ones too).
 - The Boss screen opens full screen on the second monitor, and F11 works.
 - The window opens maximized and fits the screen, with the taskbar showing.
   On the Counter, the search, the customer cards and **Collect** are all in
@@ -977,14 +978,19 @@ app already on the phone, so the key is kept carefully and never in the project:
 
 ## Fonts
 
-The app uses the Inter font, bundled in `pawnshop/ui/fonts/` with its licence
-(SIL Open Font License 1.1, which allows it to be shipped with the app). The boss's
-phone app, Boss OK, brings Noto Sans Myanmar v2.107 (the same licence, its text in
-`android/app/src/main/assets/fonts/`), so Burmese names show right even on a phone
-with a Zawgyi system font.
-`pawnshop.spec` copies the fonts into the Windows build. Inter has no Burmese
-letters, so Burmese names use Myanmar Text on Windows and Myanmar Sangam MN on
-the Mac.
+The app brings its own fonts, in `pawnshop/ui/fonts/` with their licences (SIL Open
+Font License 1.1, which allows them to be shipped with the app): Inter for
+everything, and Noto Sans Myanmar v2.107 (Regular and Bold, the same files as the
+boss's phone app, Boss OK) for Burmese, as Inter has no Burmese letters. Every
+widget names only these two (`FONT_FAMILIES` in `pawnshop/app.py`), so Burmese is
+never drawn with a font of the PC's own: the shop laptop has Zawgyi-One and many
+older Burmese fonts, and before 28 Nov 2026 its Burmese came out much wider than
+here. The log says which font draws Burmese each time the app starts ("Burmese in
+Noto Sans Myanmar"), and `tests/test_ui.py` checks every screen with it.
+`pawnshop.spec` copies the fonts into the Windows build.
+
+An Excel file can't bring a font with it: the export names Pyidaungsu, a Unicode
+Burmese font installed on the shop laptop, for each cell with Burmese (`export.py`).
 
 ## Troubleshooting
 

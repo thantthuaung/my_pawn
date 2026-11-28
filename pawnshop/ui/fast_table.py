@@ -16,6 +16,8 @@ chosen and Delete pressed; Enter never presses it.
 """
 from __future__ import annotations
 
+import math
+import re
 import sys
 import unicodedata
 from bisect import bisect_right
@@ -37,6 +39,7 @@ from PySide6.QtGui import (
     QResizeEvent,
     QPen,
     QTextDocument,
+    QTextLayout,
 )
 from PySide6.QtWidgets import QScrollArea, QScrollBar, QSizePolicy, QToolTip, QWidget
 
@@ -79,6 +82,9 @@ ELLIPSIS = "…"
 MYANMAR_CONSONANTS = range(0x1000, 0x1022)  # က to အ
 STACKER = "္"  # ္ : the next consonant is drawn under this one
 ASAT = "်"  # ် : this consonant ends the syllable before it
+BURMESE_LETTERS = re.compile("[\u1000-\u109f\ua9e0-\ua9ff\uaa60-\uaa7f]")
+BURMESE_SAMPLE = "ဦးကြို့"  # marks above and below
+_burmese_lines: dict[str, int] = {}  # a font's line of Burmese (by QFont.key)
 DOT_BELOW = "့"  # ့ : may come between a consonant and its ်
 JOINERS = "‌‍"
 
@@ -94,6 +100,23 @@ def role_font(base: QFont, role: str, tabular: bool = False) -> QFont:
     if tabular:
         font.setFeature(QFont.Tag("tnum"), 1)
     return font
+
+
+def line_height(text: str, font: QFont) -> int:
+    """One line of `text` in `font`: the font's own height; with Burmese letters, the line as Qt
+    lays it out with the Burmese font (Noto Sans Myanmar: 33 px for 15 px letters, as its marks reach
+    far above and below Latin letters), so none is cut off at the top or the bottom (28 Nov 2026)."""
+    height = QFontMetrics(font).height()
+    if not BURMESE_LETTERS.search(text):
+        return height
+    key = font.key()
+    if key not in _burmese_lines:
+        layout = QTextLayout(BURMESE_SAMPLE, font)
+        layout.beginLayout()
+        line = layout.createLine()
+        layout.endLayout()
+        _burmese_lines[key] = math.ceil(line.height())
+    return max(height, _burmese_lines[key])
 
 
 def cut_points(text: str) -> list[int]:
@@ -359,9 +382,10 @@ class FastTable(QWidget):
         return self._text_height(line, width, wraps)
 
     def _text_height(self, text: Text, width: int, wraps: bool, tabular: bool = False) -> int:
-        metrics = QFontMetrics(self.font_for(text.role, tabular))
+        font = self.font_for(text.role, tabular)
+        metrics = QFontMetrics(font)
         if not wraps or ("\n" not in text.text and metrics.horizontalAdvance(text.text) <= width):
-            return metrics.height()  # one line
+            return line_height(text.text, font)  # one line
         return metrics.boundingRect(QRect(0, 0, max(width, 1), 1_000_000), Qt.TextFlag.TextWordWrap, text.text).height()
 
     def _doc(self, row: Row, column: int, cell: Rich) -> QTextDocument:

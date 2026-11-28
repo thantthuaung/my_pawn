@@ -192,9 +192,9 @@ def row_height(font: QFont) -> int:
 
 class CellDelegate(QStyledItemDelegate):
     """Draws each cell as the Diary's table draws its cells (fast_table), so Burmese looks
-    the same in both: the same fonts, made from the app's (Inter, then Myanmar Text on
-    Windows or Myanmar Sangam MN on the Mac), never the font the system gives tables
-    (on the Mac and Windows, Burmese then falls back to another font); names and codes in
+    the same in both: the same fonts, made from the app's (Inter, then the bundled Noto Sans
+    Myanmar for Burmese), never the font the system gives tables (on the Mac and Windows,
+    Burmese then falls back to another font); names and codes in
     bold; the Status and Type cells as the Diary's chips; and text too long for its column
     cut with "…" between whole letters (fast_table.elided). The style draws the row's
     background (hover, the chosen row) and its line."""

@@ -16,10 +16,12 @@ ID card number is ever written. No Qt here.
 from __future__ import annotations
 
 import os
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cache
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -56,6 +58,12 @@ LATE_FONT = InlineFont(b=True, color="7A3A05")
 MIDDLE = Alignment(vertical="center")
 TWO_LINES = Alignment(vertical="center", wrap_text=True)
 TWO_LINE_HEIGHT = 30  # points
+# Burmese (28 Nov 2026): an Excel file can't bring a font with it, and for Burmese letters in a
+# cell of Excel's own font (Calibri, which has none) Excel picks a font of the PC's; the shop
+# laptop has Zawgyi-One and many older Burmese fonts. A cell with Burmese names Pyidaungsu, the
+# Unicode font installed there (on a PC without it, Excel picks its own Burmese font, as before).
+EXCEL_BURMESE_FONT = "Pyidaungsu"
+BURMESE_LETTERS = re.compile("[\u1000-\u109f\ua9e0-\ua9ff\uaa60-\uaa7f]")
 
 
 def write_report(path: Path, report: DayReport, loans: Sequence[Loan], *, sample: bool, now: datetime) -> None:
@@ -130,8 +138,9 @@ class _Sheet:
         row = self.next_row
         for column, value in enumerate(values, 1):
             cell = self.sheet.cell(row=row, column=column, value=value)
-            if font:
-                cell.font = font
+            cell_font = font_for(value, font)
+            if cell_font:
+                cell.font = cell_font
             if fill:
                 cell.fill = fill
             if border:
@@ -155,6 +164,19 @@ class _Sheet:
     def finish(self) -> None:
         for column, width in self.widths.items():
             self.sheet.column_dimensions[get_column_letter(column)].width = width
+
+
+def font_for(value: object, font: Font | None) -> Font | None:
+    """A cell's font: `font`, or for text with Burmese letters the same in EXCEL_BURMESE_FONT."""
+    if isinstance(value, (str, CellRichText)) and BURMESE_LETTERS.search(str(value)):
+        return _in_burmese_font(font or Font())
+    return font
+
+
+@cache
+def _in_burmese_font(font: Font) -> Font:
+    return Font(name=EXCEL_BURMESE_FONT, sz=font.sz, b=font.b, i=font.i, strike=font.strike, color=font.color,
+                u=font.u)
 
 
 def _default_format(value: object) -> str | None:
@@ -523,8 +545,9 @@ def write_records(
             number_format = (formats or {}).get(column) or _default_format(value)
             if number_format:
                 cell.number_format = number_format
-            if font:
-                cell.font = font
+            cell_font = font_for(value, font)
+            if cell_font:
+                cell.font = cell_font
             if fill:
                 cell.fill = fill
             cells.append(cell)

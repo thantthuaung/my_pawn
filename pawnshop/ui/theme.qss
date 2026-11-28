@@ -5,7 +5,8 @@
    Background #F3F4F6 · cards #FFFFFF with border #DDE2E8 · accent #16233F
    text #141821 · secondary text #566070 · accent tint (7% accent on white) #EFF0F2
 
-   Font: Inter, bundled in fonts/ (app.py loads it). The mockups' weight 800
+   Font: Inter, bundled in fonts/ (app.py loads it), and for Burmese the bundled
+   Noto Sans Myanmar (app.py names both for every widget). The mockups' weight 800
    (ExtraBold) is written as 900 here: on the Mac, Qt reports Inter ExtraBold as
    900 and would pick Bold for 800. Nothing heavier is bundled, so 900 picks
    ExtraBold on Windows too. */

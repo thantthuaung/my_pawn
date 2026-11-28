@@ -95,9 +95,12 @@ venv\Scripts\python scripts\time_lists.py
   laptop the right side and the bottom are cut off again; that is expected).
   Then choose **Fit to screen** again, and close and open the app once more.
 - [ ] **Burmese names:** the name ဒေါ်နီနီဝင်း shows as Burmese letters, not
-  boxes or `?`. In History (password `1234`), **Table**: the Burmese names look the
-  same as in the **Diary** (the same letters, nothing cut off at the top or the
-  bottom), and a long Burmese address ends with … after a whole syllable.
+  boxes or `?`, in the app's own font (Noto Sans Myanmar), whatever Burmese fonts
+  the laptop has: `D:\PawnShop\Data\pawnshop_sample.log` says `Burmese in Noto Sans Myanmar`
+  on its newest "Started with" line. In History (password `1234`), **Table**: the
+  Burmese names look the same as in the **Diary** (the same letters, the same width,
+  nothing cut off at the top or the bottom), and a long Burmese address ends with …
+  after a whole syllable. The same font on the Boss screen and the Customer screen.
 - [ ] **History → Table → Back:** choose Payments, click a heading to sort, scroll
   down, then double-click a row: the loan's history opens. **Back to the table**
   returns to Payments, sorted and scrolled as before, with the row still chosen.
@@ -115,8 +118,8 @@ venv\Scripts\python scripts\time_lists.py
   hides it again.
 - [ ] **Excel export:** Reports → **Export to Excel** (password `1234`) → **Open it**. It opens in
   Excel with the sheets Counter report, Entry report, Forfeits and All loans, and
-  W-6's renewal is there with its Burmese name. Do the same in History,
-  and in History → **Table** → Payments.
+  W-6's renewal is there with its Burmese name: click its cell, and Excel's font box
+  says **Pyidaungsu**. Do the same in History, and in History → **Table** → Payments.
 - [ ] **About:** the ⓘ button shows the crystal A and "Licensed to: Sample Pawn Shop". Right-click
   `D:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
   version 1.0, Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.

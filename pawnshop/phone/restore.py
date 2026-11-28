@@ -13,10 +13,16 @@ until the PC's own Yes, restore; then the phone is added to this PC, and its ans
 The states, as the phone and Admin see them: waiting (for the phone) → checking → ready (Admin
 asks) → restored; or failed (the copy didn't pass, nothing changed), or cancelled (on the PC or
 the phone).
+
+The copy's two files (as it came, and the database built from it) are open while it arrives and
+is checked, and Windows can't delete an open file (WinError 32, the shop laptop, 28 Nov 2026):
+a cancel then only marks it cancelled, and the check deletes its own files when it ends. A file
+that still can't be deleted (or one left by an app closed during a check) goes with the next QR code.
 """
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import threading
 import time
@@ -35,11 +41,30 @@ CODE_SECONDS = 10 * 60  # how long the QR code waits for the phone
 LARGEST_COPY = 1024 * 1024 * 1024  # bytes: a copy larger than this is refused (a shop's is a few MB)
 WAITING, CHECKING, READY, RESTORED, FAILED, CANCELLED = "waiting", "checking", "ready", "restored", "failed", "cancelled"
 KINDS = ("newest", "before-refresh", "nightly")  # which of the phone's copies it sent
+# A copy's files in the backups folder: as it came, the database built from it, and that while it is built
+FILES = re.compile(r"from_phone_\d{4}-\d\d-\d\d_\d{6}\.(?:copy\.gz|db|db\.part)")
 
 
 def restore_message(code: str, fingerprint: str) -> bytes:
     """What the phone's key signs to send its copy: this PC's one-time code and the copy's fingerprint."""
     return f"boss-ok:restore:{code}:{fingerprint}".encode()
+
+
+def _problem(text: str) -> str:
+    return text.strip().rstrip(".")  # the PC and the phone each end it with their own words
+
+
+def _remove(*paths: Path | None) -> None:
+    """These files go (and a database's .part), as far as they can: one still open elsewhere
+    (Windows won't delete it) stays, and goes with the next QR code (PhoneRestore.start)."""
+    for path in paths:
+        if path is None:
+            continue
+        for name in (path, path.with_name(path.name + ".part")):
+            try:
+                name.unlink(missing_ok=True)
+            except OSError as error:
+                log.warning("Restore from a phone: %s can't be deleted yet (%s)", name.name, error)
 
 
 @dataclass(frozen=True)
@@ -52,6 +77,7 @@ class Session:
     kind: str = ""  # newest, before-refresh or nightly
     made: str = ""  # the copy's time, by the phone ("2026-11-20 14:14:00")
     info: Restorable | None = None  # the copy, built and checked
+    received: Path | None = None  # the copy as it came
     built: Path | None = None  # where it was built
     problem: str = ""  # why it failed
     by_phone: bool = False  # cancelled on the phone
@@ -70,13 +96,16 @@ class PhoneRestore:
         self.lock = threading.Lock()
         self._session: Session | None = None
         self._ticket = ""  # the phone's own secret for its answer (its token comes only to it)
-        self._received: Path | None = None
 
     # ------------------------------------------------------------ the PC (Admin)
 
     def start(self) -> str:
-        """A new one-time code for the QR code; any restore before it ends."""
+        """A new one-time code for the QR code; any restore before it ends, and the files any
+        restore before could not delete go now."""
         self.cancel()
+        folder = self.folder()
+        if folder.is_dir():
+            _remove(*(path for path in folder.iterdir() if FILES.fullmatch(path.name)))
         code = secrets.token_urlsafe(16)
         with self.lock:
             self._session = Session(code, self.clock())
@@ -93,28 +122,34 @@ class PhoneRestore:
             return s
 
     def cancel(self, code: str | None = None, by_phone: bool = False) -> None:
-        """On the PC (Admin left, Cancel) or on the phone: nothing is restored, the files go."""
+        """On the PC (Admin left, Cancel) or on the phone: nothing is restored, the files go. While
+        the copy arrives or is checked its files are open: the check deletes them when it ends."""
         with self.lock:
             s = self._session
             if s is None or (code is not None and code != s.code):
                 return
             if s.state not in (RESTORED, FAILED, CANCELLED):
                 self._session = replace(s, state=CANCELLED, by_phone=by_phone)
-        self._clean()
+        if s.state == READY:  # checked: closed (restored, failed, cancelled: gone already, or going)
+            _remove(s.received, s.built)
 
     def restored(self, token: str, computer: str) -> None:
         """The records were replaced and the phone added: its next answer gives it its token."""
         with self.lock:
-            if self._session is not None:
-                self._session = replace(self._session, state=RESTORED, token=token, computer=computer)
-        self._clean()
+            s = self._session
+            if s is not None:
+                self._session = replace(s, state=RESTORED, token=token, computer=computer)
+        if s is not None and s.state != CHECKING:  # (Admin restores only a checked copy)
+            _remove(s.received, s.built)
 
     def failed(self, problem: str) -> None:
-        problem = problem.strip().rstrip(".")  # the PC and the phone each end it with their own words
+        """Admin: the checked copy could not replace the records."""
         with self.lock:
-            if self._session is not None:
-                self._session = replace(self._session, state=FAILED, problem=problem)
-        self._clean()
+            s = self._session
+            if s is not None:
+                self._session = replace(s, state=FAILED, problem=_problem(problem))
+        if s is not None and s.state != CHECKING:
+            _remove(s.received, s.built)
 
     def end(self) -> None:
         """Admin is done with it (left the page): forgotten, unless restored: then the phone may
@@ -123,16 +158,6 @@ class PhoneRestore:
         with self.lock:
             if self._session is not None and self._session.state != RESTORED:
                 self._session = None
-
-    def _clean(self) -> None:
-        """The received copy and the database built from it go (once restored, the records are in use)."""
-        with self.lock:
-            files = [self._received, self._session.built if self._session else None]
-            self._received = None
-        for path in files:
-            if path is not None:
-                for extra in ("", ".part"):
-                    path.with_name(path.name + extra).unlink(missing_ok=True)
 
     # ------------------------------------------------------------ the phone (the phone link)
 
@@ -155,12 +180,10 @@ class PhoneRestore:
                 raise SigninError("This code has run out or was used. Show a new QR code on the PC.")
             stamp = self.now().strftime("%Y-%m-%d_%H%M%S")
             folder = self.folder()
-            self._received = folder / f"from_phone_{stamp}.copy.gz"
-            built = folder / f"from_phone_{stamp}.db"
+            received, built = folder / f"from_phone_{stamp}.copy.gz", folder / f"from_phone_{stamp}.db"
             self._session = replace(s, state=CHECKING, phone=phone.strip()[:40] or "Boss's phone", key=key,
-                                    kind=kind, made=made, built=built)
+                                    kind=kind, made=made, received=received, built=built)
             self._ticket = ticket
-            received = self._received
         try:
             folder.mkdir(parents=True, exist_ok=True)
             with open(received, "wb") as out:
@@ -172,36 +195,40 @@ class PhoneRestore:
                     out.write(chunk)
                     left -= len(chunk)
         except OSError as error:
-            self.failed(f"the copy didn't arrive whole ({error})")
+            self._checked(code, received, built, problem=f"the copy didn't arrive whole ({error})")
             raise SigninError("The copy didn't arrive whole. Try again.") from error
-        threading.Thread(target=self._build, args=(code, proof, received, built), name="restore-check",
+        threading.Thread(target=self._build, args=(code, key, proof, received, built), name="restore-check",
                          daemon=True).start()
 
-    def _build(self, code: str, proof: str, received: Path, built: Path) -> None:
+    def _build(self, code: str, key: str, proof: str, received: Path, built: Path) -> None:
         try:
             info = self.check(received, built)
         except CopyError as error:
             log.warning("Restore from a phone: the copy was refused: %s", error)
-            self.failed(str(error))
+            self._checked(code, received, built, problem=str(error))
             return
         except Exception as error:  # noqa: BLE001 - anything else: refused too, and in the log
             log.error("Restore from a phone: the copy could not be checked", exc_info=True)
-            self.failed(f"it could not be checked ({error})")
+            self._checked(code, received, built, problem=f"it could not be checked ({error})")
             return
-        with self.lock:
-            s = self._session
-            if s is None or s.code != code or s.state != CHECKING:
-                return  # cancelled meanwhile
-            key = s.key
         if not signed_by(key, proof, restore_message(code, info.fingerprint)):
-            self.failed("the phone's key did not sign this copy")
+            self._checked(code, received, built, problem="the phone's key did not sign this copy")
             return
+        self._checked(code, received, built, info=info)
+
+    def _checked(self, code: str, received: Path, built: Path, info: Restorable | None = None,
+                 problem: str = "") -> None:
+        """The copy arrived and was checked (`info`), or it failed (`problem`); its files are closed
+        now. Ready for Admin's Yes, restore; or failed, and its files go. Cancelled meanwhile (or a
+        new QR code shown): it stays so, and its files go."""
         with self.lock:
             s = self._session
-            if s is not None and s.code == code and s.state == CHECKING:
-                self._session = replace(s, state=READY, info=info)
-                return
-        self._clean()  # cancelled while it was being checked
+            current = s is not None and s.code == code and s.state == CHECKING
+            if current:
+                self._session = (replace(s, state=READY, info=info) if info is not None
+                                 else replace(s, state=FAILED, problem=_problem(problem)))
+        if not current or info is None:
+            _remove(received, built)
 
     def answer(self, code: str, ticket: str) -> dict:
         """What the phone sees while it waits; once restored, its token (only to the phone that sent the copy)."""

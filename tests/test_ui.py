@@ -20,6 +20,7 @@ from helpers import TODAY, fully_visible, texts, visible_texts
 from pawnshop import app as app_module
 from pawnshop.repo import NewLoan, NewLostCase, Status, Told
 from pawnshop.ui.date_picker import parse_date
+from pawnshop.ui.fast_table import ROLES, role_font
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.widgets import Chip, MoneyInput
 
@@ -215,6 +216,31 @@ def test_every_widget_has_the_apps_fonts_whatever_the_system_gives_each_kind(sys
         if widget.font().families() != families:
             odd.add(f"{type(widget).__name__} {widget.objectName()} {widget.font().families()}")
     assert odd == set()  # ... but every widget has the app's
+
+
+def test_burmese_is_drawn_with_the_apps_own_font_on_every_screen(system_fonts, shop):
+    """The shop laptop has Zawgyi-One and many older Burmese fonts (28 Nov 2026), and the app's
+    Burmese came out much wider there than in any Unicode font here: Windows had a say in which
+    font drew it. Now every screen (the Counter and the other tabs, the Boss screen, the Customer
+    screen), History's Table and the Diary draw Burmese with the bundled Noto Sans Myanmar,
+    whatever the system gives each kind of widget. Run on the shop laptop, this checks it there."""
+    shop.repo.add_loans([NewLoan(date(2026, 9, 10), "W-1", "ဒေါ်ညှို့ညှို့ကြည်", "ကျောက်တံတား", 300_000, "Gold ring")])
+    for tab in range(6):
+        shop.open_tab(tab)
+    shop.window.customer_screen.show()
+    windows = [shop.window, shop.boss, shop.window.customer_screen]
+    fonts = {}
+    for widget in windows + [child for window in windows for child in window.findChildren(QWidget)]:
+        widget.ensurePolished()
+        fonts[widget.font().key()] = widget.font()
+    for role in ROLES:  # the Diary's and History's Table's cells (and their rich text)
+        for tabular in (False, True):
+            font = role_font(QApplication.font(), role, tabular)
+            fonts[font.key()] = font
+    odd = {font.key(): used for font in fonts.values()
+           if (used := app_module.burmese_families(font, "ဒေါ်ညှို့ညှို့ကြည်")) != {"Noto Sans Myanmar"}}
+    assert odd == {}
+    shop.window.customer_screen.close()
 
 
 # ================================================================ finding
@@ -742,13 +768,21 @@ def test_the_header_fits_at_the_minimum_width(shop, sample, receipts):
     window.close()
 
 
-def test_inter_is_bundled_and_used(qapp):
+def test_inter_and_noto_sans_myanmar_are_bundled_and_used(qapp):
     assert QFontInfo(qapp.font()).family() == "Inter"
+    assert qapp.font().families() == ["Inter", "Noto Sans Myanmar"]  # never a font of the PC's own
     names = sorted(path.name for path in app_module.FONT_DIR.iterdir())
     assert names == [
-        "Inter-Bold.ttf", "Inter-ExtraBold.ttf", "Inter-Medium.ttf",
-        "Inter-Regular.ttf", "Inter-SemiBold.ttf", "LICENSE.txt",
+        "Inter-Bold.ttf", "Inter-ExtraBold.ttf", "Inter-Medium.ttf", "Inter-OFL.txt",
+        "Inter-Regular.ttf", "Inter-SemiBold.ttf",
+        "NotoSansMyanmar-Bold.ttf", "NotoSansMyanmar-OFL.txt", "NotoSansMyanmar-Regular.ttf",
     ]
+    for name in ("Inter-OFL.txt", "NotoSansMyanmar-OFL.txt"):  # SIL Open Font License 1.1: its text goes with the font
+        assert "SIL Open Font License, Version 1.1" in (app_module.FONT_DIR / name).read_text(encoding="utf-8")
+    boss_ok = Path(__file__).parent.parent / "android" / "app" / "src" / "main" / "res" / "font"
+    for weight in ("Regular", "Bold"):  # the same files as Boss OK's
+        assert (app_module.FONT_DIR / f"NotoSansMyanmar-{weight}.ttf").read_bytes() == \
+            (boss_ok / f"noto_sans_myanmar_{weight.lower()}.ttf").read_bytes()
     spec = (Path(__file__).parent.parent / "pawnshop.spec").read_text(encoding="utf-8")
     assert '(str(UI / "fonts"), "pawnshop/ui/fonts")' in spec  # PyInstaller copies them
     assert '(str(UI / "theme.qss"), "pawnshop/ui")' in spec

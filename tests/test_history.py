@@ -291,6 +291,9 @@ def test_excel_has_the_whole_day(repo, clock, tmp_path):
     night = dict(zip(s.XL_HISTORY_COLUMNS, body[8]))
     assert (night["Customer"], night["Lent"]) == ("2 loans", 420_000)
     assert [row[2] for row in body[9:]] == ["Ma Phyu Phyu", "ဦးအောင်ကျော်"]
+    cells = list(sheet.iter_rows())[heading + 1 + 9:heading + 1 + 11]
+    english, burmese = (row[2].font.name for row in cells)
+    assert english != burmese == export.EXCEL_BURMESE_FONT  # Burmese in a Unicode font the shop laptop has
     edit = dict(zip(s.XL_HISTORY_COLUMNS, body[6]))
     assert edit["Details"] == (
         "Address: No. 12, 34th Street → No. 14, 34th Street; "

@@ -566,6 +566,9 @@ def test_excel_entry_report(shop, tmp_path):
     loans = rows[heading + 1:heading + 4]
     assert [row[0] for row in loans] == ["C-08 · Normal", "B-15 · Normal", "A-31 · Small box"]  # by number
     assert loans[0][1] == "ဒေါ်နီနီဝင်း"  # Burmese, as typed
+    # in a Unicode Burmese font the shop laptop has, not the one Excel would pick there (28 Nov 2026)
+    assert find_row(sheet, "C-08 · Normal")[1].font.name == export.EXCEL_BURMESE_FONT == "Pyidaungsu"
+    assert find_row(sheet, "B-15 · Normal")[1].font.name != export.EXCEL_BURMESE_FONT  # a name in English
     assert [row[3] for row in loans] == [2_400_000, 800_000, 150_000]
     assert [row[5] for row in loans] == [None, "Yes", None]  # the special rate
     special = find_row(sheet, "B-15 · Normal")

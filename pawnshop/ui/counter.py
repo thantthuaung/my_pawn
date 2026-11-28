@@ -393,11 +393,14 @@ class JobCard(QFrame):
         top.addWidget(number)
         name = s.NAME_AND_BOX.format(name=self.job.customer_name, code=s.item_label(self.job))
         top.addWidget(label(name, "jobName", wrap=True), 1)
+        # OK where the other cards have Given back: no taller than they are, so the strip fits short
+        # windows even with Burmese names, whose lines are taller (28 Nov 2026)
+        self.ok_button = button(s.CANCELLED_ADD_OK, "primary")
+        top.addWidget(self.ok_button, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(top)
         self.result_text = label(text, "jobResult", wrap=True)
         layout.addWidget(self.result_text)
-        self.ok_button = button(s.CANCELLED_ADD_OK, "primary")
-        layout.addWidget(self.ok_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addStretch()
         self.given_back_button = self.cancel_button = None
 
     def tab_widgets(self) -> list[QWidget]:

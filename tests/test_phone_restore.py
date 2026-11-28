@@ -11,6 +11,7 @@ Also: before a backup file is restored, a phone with newer records is offered in
 import gzip
 import json
 import sqlite3
+import threading
 import time
 from datetime import date
 from pathlib import Path
@@ -132,6 +133,13 @@ def honest_end(rows):
     return {"end": True, "rows": count, "fingerprint": digest.hexdigest()}
 
 
+def a_value_changed(header, rows, end):
+    """For rewrite(): a loan's value changed on the way."""
+    row = next(r for r in rows if r[0] == "loans")
+    row[3] = row[3] + "x" if isinstance(row[3], str) else "changed"
+    return header, rows, end
+
+
 def test_a_copy_changed_cut_short_or_not_for_this_pc_is_refused_and_nothing_is_left(shop, tmp_path):
     app, mirror = phone_with_copy(shop)
     body = mirror.export()
@@ -143,11 +151,6 @@ def test_a_copy_changed_cut_short_or_not_for_this_pc_is_refused_and_nothing_is_l
         with pytest.raises(CopyError, match=words):
             live_copy.build_restore(source, target)
         assert not target.exists() and not target.with_name("built.db.part").exists()
-
-    def a_value_changed(header, rows, end):
-        row = next(r for r in rows if r[0] == "loans")
-        row[3] = row[3] + "x" if isinstance(row[3], str) else "changed"
-        return header, rows, end
 
     refused(rewrite(body, a_value_changed), "fingerprint")
     refused(body[: len(body) // 2], "can't be read")  # cut short on the way
@@ -269,9 +272,93 @@ def test_the_code_works_once_only_with_the_phones_own_key_and_runs_out(shop, new
     assert send(app, code, body)[0] == 200
     assert app.call("POST", "/app/restore/cancel", {"code": code}, token=None)[0] == 200
     assert service.restore.session().state == phone_restore.CANCELLED and service.restore.session().by_phone
-    time.sleep(0.3)
-    assert not list(backup.auto_folder(new_pc.db_path).glob("from_phone_*"))
+    assert wait_for(lambda: not list(backup.auto_folder(new_pc.db_path).glob("from_phone_*")))
+    assert service.restore.session().state == phone_restore.CANCELLED  # not "ready" or "failed" once checked
     assert new_pc.repo.conn.execute("SELECT COUNT(*) FROM loans").fetchone()[0] == 0
+
+
+@pytest.fixture
+def like_windows(monkeypatch):
+    """As Windows does: a file that is open can't be deleted (WinError 32). The set: the files
+    held open now."""
+    open_now: set[Path] = set()
+    unlink = Path.unlink
+
+    def windows_unlink(path, missing_ok=False):
+        if path in open_now:
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process",
+                                  str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", windows_unlink)
+    return open_now
+
+
+def test_cancelled_while_the_copy_is_checked_nothing_is_left_on_windows_either(shop, new_pc, like_windows):
+    """The shop laptop (28 Nov 2026): Cancel while the PC checked the copy deleted it while the check
+    still had it open: Windows refused (WinError 32), the phone's request got no answer, and the copy
+    and the database built from it stayed in the backups folder. Now the check deletes them itself
+    when it ends."""
+    app, mirror = phone_with_copy(shop)
+    service, folder = new_pc.phones, backup.auto_folder(new_pc.db_path)
+    real_check, held, release = service.restore.check, threading.Event(), threading.Event()
+
+    def check(received, built):  # as build_restore, with the copy open until the test lets go
+        like_windows.update({received, built.with_name(built.name + ".part")})
+        held.set()
+        release.wait(10)
+        try:
+            return real_check(received, built)
+        finally:
+            like_windows.clear()
+
+    service.restore.check = check
+    for cancel in ("on the phone", "on the PC"):
+        release.clear(), held.clear()
+        code = app.scan_restore(service.start_restore())
+        assert send(app, code, mirror.export())[0] == 200
+        assert held.wait(10)
+        if cancel == "on the phone":
+            assert app.call("POST", "/app/restore/cancel", {"code": code}, token=None) == (200, {"state": "cancelled"})
+            assert service.restore.session().state == phone_restore.CANCELLED
+        else:
+            service.stop_restore()  # Admin's Cancel, or Admin left the page
+            assert service.restore.session() is None
+        assert [p.suffix for p in folder.glob("from_phone_*")] == [".gz"]  # still open: kept for now
+        release.set()
+        assert wait_for(lambda: not list(folder.glob("from_phone_*"))), cancel  # gone once checked
+    assert new_pc.repo.conn.execute("SELECT COUNT(*) FROM loans").fetchone()[0] == 0
+
+
+def test_files_that_could_not_be_deleted_go_with_the_next_qr_code(shop, new_pc, like_windows):
+    """Left by an app closed while it checked a copy, or still open somewhere: gone with the next QR
+    code. Nothing else in the backups folder."""
+    folder = backup.auto_folder(new_pc.db_path)
+    folder.mkdir(parents=True, exist_ok=True)
+    left = [folder / name for name in ("from_phone_2026-11-20_141400.copy.gz", "from_phone_2026-11-20_141400.db",
+                                       "from_phone_2026-11-20_141400.db.part")]
+    others = [folder / name for name in ("pawnshop_auto_2026-11-20_141400.db", "from_phone_notes.txt")]
+    for path in left + others:
+        path.write_bytes(b"x")
+    like_windows.add(left[0])  # still open: stays, and nothing breaks
+    new_pc.phones.start_restore()
+    assert sorted(folder.iterdir()) == sorted([left[0], *others])
+    like_windows.clear()
+    new_pc.phones.start_restore()
+    assert sorted(folder.iterdir()) == sorted(others)
+
+
+def test_a_refused_copy_is_closed_before_it_is_deleted(shop, tmp_path, monkeypatch):
+    """Windows can't delete an open file: when build_restore refuses a copy, the copy is closed
+    already (its error used to keep it open until the error was gone)."""
+    app, mirror = phone_with_copy(shop)
+    source = _write(tmp_path / "copy.gz", rewrite(mirror.export(), a_value_changed))
+    opened, real_open = [], gzip.open
+    monkeypatch.setattr(live_copy.gzip, "open", lambda *args, **kwargs: opened.append(real_open(*args, **kwargs)) or opened[-1])
+    with pytest.raises(CopyError, match="fingerprint") as refused:
+        live_copy.build_restore(source, tmp_path / "built.db")
+    assert opened and all(packed.closed for packed in opened)  # while the error is still kept (`refused`)
+    assert refused.value.__traceback__ is not None
 
 
 def test_a_sample_copy_never_replaces_the_shops_records(shop, new_pc):

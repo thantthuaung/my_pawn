@@ -21,7 +21,7 @@ a = Analysis(
     # pawnshop.ui package, so they keep the same folders inside the build.
     datas=[
         (str(UI / "theme.qss"), "pawnshop/ui"),
-        (str(UI / "fonts"), "pawnshop/ui/fonts"),  # Inter and its licence
+        (str(UI / "fonts"), "pawnshop/ui/fonts"),  # Inter and Noto Sans Myanmar, with their licences
     ],
     # Not used by the app: leaving them out makes the build smaller.
     excludes=["tkinter", "pytest", "_pytest", "pip", "setuptools"],
