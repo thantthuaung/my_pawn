@@ -12,11 +12,20 @@ second monitor plugged in. The PC needs internet for steps 1 and 3.
   (3.12.10 is the last 3.12 with a Windows installer. Not 3.13 or newer.)
 - [ ] Run it. Tick **Add python.exe to PATH**, then **Install Now**.
 
-## 2. Unzip
+## 2. Unzip, and the records on D:
 
-- [ ] Make the folder `C:\PawnShop`. Copy the zip into it, right-click →
-  **Extract All…** → `C:\PawnShop`. Do not use Desktop or Documents (OneDrive).
-- [ ] Open `C:\PawnShop\shwe-tha-min`, click the address bar, type `cmd`, Enter.
+Everything goes on **D:** (28 Nov 2026, the boss's choice): the app in `D:\PawnShop`, and
+the shop's records in `D:\PawnShop\Data`, so they survive if Windows is reinstalled.
+
+- [ ] Make the folder `D:\PawnShop`. Copy the zip into it, right-click →
+  **Extract All…** → `D:\PawnShop`. Do not use Desktop or Documents (OneDrive).
+- [ ] Make the folder `D:\PawnShop\Data`.
+- [ ] **Tell the app where the records are** (once for this Windows user): open
+  Command Prompt (Start → type `cmd` → Enter) and type
+  `setx PAWNSHOP_DATA_DIR "D:\PawnShop\Data"`. It says `SUCCESS`. Then **sign out of
+  Windows and sign in again** (so the Desktop shortcut sees it).
+- [ ] Open `D:\PawnShop\shwe-tha-min`, click the address bar, type `cmd`, Enter. Type
+  `echo %PAWNSHOP_DATA_DIR%`: it must say `D:\PawnShop\Data`.
 
 ## 3. Type these commands, one at a time
 
@@ -26,18 +35,20 @@ py -3.12 -m venv venv
 venv\Scripts\python -m pip install -r requirements-build.txt
 venv\Scripts\python -m pytest
 venv\Scripts\python -m PyInstaller pawnshop.spec --noconfirm
-xcopy /E /I /Y dist\PawnShop C:\PawnShop\App
+xcopy /E /I /Y dist\PawnShop D:\PawnShop\App
 venv\Scripts\python scripts\seed_sample_data.py
 ```
 
 - `--version` says `Python 3.12.10`.
 - `pip install` brings the app's packages (a shorter list since 18 Nov 2026: the
-  phone web page's packages are gone). If `C:\PawnShop\shwe-tha-min` already had a
+  phone web page's packages are gone). If `D:\PawnShop\shwe-tha-min` already had a
   `venv` folder from an older zip, delete that folder first, then type the lines again.
 - `pytest` ends with `passed` and no `failed`. **If anything fails, stop** and
   take a photo of the screen.
 - PyInstaller ends with `Build complete!`.
-- The last line makes the **sample data** (password `1234`), for step 4.
+- The last line makes the **sample data** (password `1234`), for step 4, in
+  `D:\PawnShop\Data` (it says where: if it says `AppData`, the variable isn't set:
+  step 2).
 
 **Optional: how fast the lists are on this PC** (about a minute; it never stops the build):
 
@@ -54,7 +65,7 @@ venv\Scripts\python scripts\time_lists.py
 
 - [ ] **Display:** leave the laptop as the owner uses it (Settings → System →
   Display: **1920 × 1080**, Scale **150%**). The app fits by itself.
-- [ ] Open the sample: type `C:\PawnShop\App\PawnShop.exe --sample` and press
+- [ ] Open the sample: type `D:\PawnShop\App\PawnShop.exe --sample` and press
   Enter. The app fills the screen and the taskbar shows. Nothing is cut off on
   the right or at the bottom: the ⓘ button is at the top right.
 - [ ] **App size:** Admin (password `1234`) → **Screens** → App size: **Fit to
@@ -101,7 +112,7 @@ venv\Scripts\python scripts\time_lists.py
   W-6's renewal is there with its Burmese name. Do the same in History,
   and in History → **Table** → Payments.
 - [ ] **About:** the ⓘ button shows the crystal A and "Licensed to: Sample Pawn Shop". Right-click
-  `C:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
+  `D:\PawnShop\App\PawnShop.exe` → Properties → **Details**: Pawn Shop Counter,
   version 1.0, Thant Thu Aung (Teddy), © 2026 Thant Thu Aung.
 - [ ] **Item numbers:** Night entry (password `1234`) shows the next number, greyed,
   and it can't be typed over. Add a line with **Small box** chosen: the green box
@@ -142,14 +153,17 @@ venv\Scripts\python scripts\time_lists.py
 - [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A
   new `.db` file is on the drive.
 - [ ] Close the app with its **X** (not by closing Command Prompt). A new file
-  is in `%LOCALAPPDATA%\PawnShop\backups\`.
+  is in `D:\PawnShop\Data\backups\`.
 
 ## 5. The shop's own database
 
-- [ ] Desktop shortcut: right-click `C:\PawnShop\App\PawnShop.exe` → (Windows 11:
+- [ ] Desktop shortcut: right-click `D:\PawnShop\App\PawnShop.exe` → (Windows 11:
   **Show more options**) → **Send to** → **Desktop (create shortcut)**. Rename it
   "Pawn Shop".
 - [ ] Open it. If you see "Windows protected your PC": **More info** → **Run anyway**.
+- [ ] **The records are on D:** Admin → Backup → "Database file" must say
+  `D:\PawnShop\Data\pawnshop.db`. If it says `AppData`, close the app, sign out and in
+  again (step 2), and check again before entering anything.
   There is no SAMPLE DATA at the top.
 - [ ] The owner sets the password, then Admin → **Shop name** (About shows it).
 - [ ] **Go-live date**, on the first day the shop uses the app (not before):
@@ -408,6 +422,14 @@ menu isn't there, **search Settings** for the words in bold, and photograph what
 
 - `'py' is not recognized`: run the Python installer again → **Modify**, and
   make sure Python is added to PATH.
-- The antivirus removed `PawnShop.exe`: add `C:\PawnShop` to its exceptions,
+- The antivirus removed `PawnShop.exe`: add `D:\PawnShop` to its exceptions,
   then type the PyInstaller and `xcopy` lines again.
-- The app does not open: look in `%LOCALAPPDATA%\PawnShop\pawnshop.log`.
+- The app does not open: look in `D:\PawnShop\Data\pawnshop.log`.
+- **The app asks to choose a password, though the shop has one:** stop, enter
+  nothing. It can't see `D:\PawnShop\Data` (a new Windows user, or Windows was
+  reinstalled), so it opened a new, empty set of records on C:. Close it, do step 2's
+  `setx` line again, sign out and in, and check Admin → Backup's "Database file".
+- **Windows reinstalled:** the app and the records are still on D:. Install Python
+  (step 1), do step 2's `setx` line, sign out and in, then step 3 from
+  `D:\PawnShop\shwe-tha-min` (a new `venv`: delete the old `venv` folder first). The
+  firewall asks again the first time a phone connects (step 6).
