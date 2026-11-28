@@ -43,8 +43,14 @@ venv\Scripts\python scripts\seed_sample_data.py
 - `pip install` brings the app's packages (a shorter list since 18 Nov 2026: the
   phone web page's packages are gone). If `D:\PawnShop\shwe-tha-min` already had a
   `venv` folder from an older zip, delete that folder first, then type the lines again.
-- `pytest` ends with `passed` and no `failed`. **If anything fails, stop** and
-  take a photo of the screen.
+- `pytest` runs all the tests in one go and ends with `passed` and no `failed`.
+  **If anything fails, stop** and take a photo of the screen. The tests never
+  touch `D:\PawnShop\Data`: they work in a temporary folder, and a test that
+  tries to change anything in `D:\PawnShop\Data` fails at once.
+- If `pytest` stops part way with `Windows fatal exception: access violation`, the
+  zip was made before the evening of 28 Nov 2026: its tests kept every test's
+  windows in memory until the PC ran out (the app itself never does this). Bring
+  a new zip and set it up as above (a new `venv` too).
 - PyInstaller ends with `Build complete!`.
 - The last line makes the **sample data** (password `1234`), for step 4, in
   `D:\PawnShop\Data` (it says where: if it says `AppData`, the variable isn't set:

@@ -761,7 +761,10 @@ anything would write, create, move or delete a file in the real data folder, or
 open a database there. It sees every way Python does this (plain files, Excel
 files, the log, copies, backups, temporary files, database links such as
 `file:///C:/Users/...` on Windows), on Windows and the Mac.
-`tests/test_paths.py` tries each way.
+`tests/test_paths.py` tries each way. The real data folder is the app's own
+folder and also the folder `PAWNSHOP_DATA_DIR` named before the tests started
+(the shop laptop's `D:\PawnShop\Data`), in the test run and in the processes the
+tests start.
 
 To try something by hand without touching any real data:
 

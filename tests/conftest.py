@@ -6,20 +6,26 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import guard
+
 # Draw the screens off screen, so the UI tests need no monitor.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 # The tests never touch the shop's data folder: anything that asks pawnshop.paths
 # for it gets this temporary folder instead. The guard (guard.py) catches the rest:
 # from here on, writing anything there or opening a database there fails the test.
+# That is the app's own folder, and the folder PAWNSHOP_DATA_DIR named before the
+# tests changed it (the shop laptop's D:\PawnShop\Data, 28 Nov 2026): passed on in
+# guard.ALSO_VARIABLE, so the processes the tests start guard it too.
+guard.also_guard(os.environ.get("PAWNSHOP_DATA_DIR", ""))
 TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="pawnshop-tests-"))
 os.environ["PAWNSHOP_DATA_DIR"] = str(TEST_DATA_DIR)
 atexit.register(shutil.rmtree, TEST_DATA_DIR, ignore_errors=True)
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-import guard  # noqa: E402
 from pawnshop import paths  # noqa: E402
 
 guard.install(paths.real_data_folder())
@@ -71,6 +77,22 @@ def quick_passwords(monkeypatch):
     from pawnshop import security
 
     monkeypatch.setattr(security, "ROUNDS", 1_000)
+
+
+@pytest.fixture(autouse=True)
+def windows_freed():
+    """Every window a test leaves is destroyed when it ends (after `shop` has closed its own).
+    Closing only hides a window, and Python alone can't free a main window (its shortcuts'
+    lambdas are held on Qt's side): they stayed in memory, hundreds by the end of a run, and
+    the shop laptop's full run crashed at about 55% (28 Nov 2026). The app makes its windows
+    once, so it never piles them up."""
+    yield
+    app = QApplication.instance()
+    if app is None:
+        return
+    for window in app.topLevelWidgets():
+        window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture

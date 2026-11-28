@@ -1,6 +1,7 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""A test run never leaves new files in the project folder (conftest.py checks after each test)."""
+"""A test run never leaves new files in the project folder (conftest.py checks after each test),
+and never keeps a test's windows (conftest.py frees them after each test)."""
 import os
 import shutil
 import subprocess
@@ -40,14 +41,15 @@ def test_it_leaves_out_the_phone_apps_build():
     assert str(PROJECT / "android" / "app" / "build.gradle.kts") in watched  # its own files are watched
 
 
-def run_tests_in_a_copy(tmp_path, test_source):
-    """A small project of its own with the real conftest.py: its folder is what is watched."""
+def run_tests_in_a_copy(tmp_path, test_source, **env):
+    """A small project of its own with the real conftest.py: its folder is what is watched.
+    `env`: more environment variables for it (e.g. PAWNSHOP_DATA_DIR)."""
     project = tmp_path / "project"
     (project / "tests").mkdir(parents=True)
-    for name in ("conftest.py", "guard.py"):  # conftest turns the guard on
+    for name in ("conftest.py", "guard.py", "helpers.py"):  # conftest turns the guard on; `shop` uses helpers
         shutil.copy(PROJECT / "tests" / name, project / "tests" / name)
     (project / "tests" / "test_it.py").write_text(test_source, encoding="utf-8")
-    env = dict(os.environ, PYTHONPATH=str(PROJECT), PYTHONDONTWRITEBYTECODE="1", QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ, PYTHONPATH=str(PROJECT), PYTHONDONTWRITEBYTECODE="1", QT_QPA_PLATFORM="offscreen", **env)
     return subprocess.run(
         [sys.executable, "-m", "pytest", "tests/test_it.py", "-q", "-p", "no:cacheprovider"],
         cwd=project, env=env, capture_output=True, text=True, timeout=120,
@@ -76,3 +78,20 @@ def test_a_test_that_uses_tmp_path_passes(tmp_path):
         "    (tmp_path / 'exported.xlsx').write_text('x')\n"
     ))
     assert done.returncode == 0, done.stdout
+
+
+def test_a_tests_windows_are_freed_when_it_ends(tmp_path):
+    """Closing only hides them: without conftest's windows_freed, each test's main window, Boss
+    screen and the rest stayed in memory until the run ended (the shop laptop's crash, 28 Nov 2026)."""
+    done = run_tests_in_a_copy(tmp_path, (
+        "from PySide6.QtWidgets import QApplication\n\n"
+        "def test_a_shop(shop):\n"
+        "    assert shop.window.isVisible() and shop.boss.isVisible()\n\n"
+        "def test_a_shop_again(shop):\n"
+        "    names = [type(window).__name__ for window in QApplication.topLevelWidgets()]\n"
+        "    assert names.count('MainWindow') == 1 and names.count('BossScreen') == 1, names\n\n"
+        "def test_none_left(qapp):\n"
+        "    assert QApplication.topLevelWidgets() == []\n"
+    ))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "3 passed" in done.stdout

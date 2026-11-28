@@ -144,3 +144,48 @@ def test_pawnshop_data_dir_moves_everything(monkeypatch, tmp_path):
 
 def test_the_real_data_folder_is_the_apps_own_folder():
     assert paths.real_data_folder().name == "PawnShop"
+
+
+# The shop laptop keeps its records in D:\PawnShop\Data (PAWNSHOP_DATA_DIR, 28 Nov 2026), not
+# in the app's own folder: the tests point the variable elsewhere, and the guard keeps them
+# away from the folder it named, in the test run and in the processes the tests start.
+SHOP_FOLDER_RUN = """
+import os, sqlite3, subprocess, sys
+from pathlib import Path
+import pytest
+from pawnshop import paths
+
+def test_the_tests_use_another_folder():
+    assert paths.data_folder() != SHOP.resolve()
+
+def test_writing_there_fails():
+    with pytest.raises(AssertionError, match="real data folder"):
+        (SHOP / "pawnshop-guard-check.txt").write_text("x")
+
+def test_opening_a_database_there_fails():
+    with pytest.raises(AssertionError, match="real data folder"):
+        sqlite3.connect(SHOP / "pawnshop.db")
+
+def test_a_process_the_tests_start_guards_it_too():
+    code = (
+        "import sys\\nimport guard\\nfrom pawnshop import paths\\n"
+        "guard.install(paths.real_data_folder())  # as the tests' child processes do\\n"
+        "try:\\n    open(sys.argv[1], 'w')\\nexcept AssertionError:\\n    sys.exit(7)\\n"
+    )
+    path = os.pathsep.join([str(Path(__file__).parent), os.environ["PYTHONPATH"]])
+    done = subprocess.run([sys.executable, "-c", code, str(SHOP / "pawnshop-guard-check.txt")],
+                          env=dict(os.environ, PYTHONPATH=path), timeout=60)
+    assert done.returncode == 7
+"""
+
+
+def test_the_folder_pawnshop_data_dir_names_is_guarded_too(tmp_path):
+    from test_project_folder import run_tests_in_a_copy
+
+    shop_folder = tmp_path / "Data"
+    shop_folder.mkdir()
+    done = run_tests_in_a_copy(tmp_path, f"SHOP = __import__('pathlib').Path({str(shop_folder)!r})\n" + SHOP_FOLDER_RUN,
+                               PAWNSHOP_DATA_DIR=str(shop_folder))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "4 passed" in done.stdout
+    assert list(shop_folder.iterdir()) == []  # nothing was made there

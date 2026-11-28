@@ -13,6 +13,10 @@ nothing.
 conftest.py turns it on for the whole test run; a child process the tests start turns it
 on with install() too. Paths are compared the way the computer does: on Windows and
 the Mac without minding capitals, and after following shortcuts (symlinks).
+
+The real data folder is the app's own folder, and also the folder PAWNSHOP_DATA_DIR
+named before the tests pointed it at a temporary one (the shop laptop keeps its records
+in D:\\PawnShop\\Data, 28 Nov 2026): conftest passes that on with also_guard().
 """
 from __future__ import annotations
 
@@ -126,9 +130,26 @@ def _hook(event: str, args: tuple) -> None:
         _busy.on = False
 
 
+ALSO_VARIABLE = "PAWNSHOP_TESTS_GUARD_ALSO"  # more folders install() guards (os.pathsep between them)
+
+
+def also_folders() -> list[str]:
+    """The folders named in ALSO_VARIABLE (inherited by the processes the tests start)."""
+    return [os.path.expanduser(name.strip()) for name in os.environ.get(ALSO_VARIABLE, "").split(os.pathsep)
+            if name.strip()]
+
+
+def also_guard(folder: str) -> None:
+    """install() guards `folder` too, in this process and in the ones started after this.
+    Nothing for "" (PAWNSHOP_DATA_DIR not set)."""
+    folder = folder.strip()
+    if folder and folder not in also_folders():
+        os.environ[ALSO_VARIABLE] = os.pathsep.join([*also_folders(), folder])
+
+
 def install(real_folder: object) -> None:
-    """Guard `real_folder` from now on, in this process. Audit hooks can't be removed."""
-    _real[:] = [_compared(os.fsdecode(real_folder))]
+    """Guard `real_folder`, and also_folders(), from now on, in this process. Audit hooks can't be removed."""
+    _real[:] = [_compared(os.fsdecode(folder)) for folder in (real_folder, *also_folders())]
     if not _installed:
         sys.addaudithook(_hook)
         _installed.append(True)
