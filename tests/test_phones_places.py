@@ -204,8 +204,8 @@ def test_the_counters_special_rate_asks_the_phone_each_time(shop, phone):
     c.special_switch.click()
     panel = c.special_ok.panel
     assert c.special_ask.isVisible() and not c.special_row.isVisible()
-    # the screen names the loan by its first line: no item number before the money is in (24 Nov 2026)
-    assert panel.what.text() == "Turn on the special rate · 10 Sep 2026 · 455,000 · U Kyaw Min"
+    # the screen says what the phone says, its item number too (11 Dec 2026; from 24 Nov its first line)
+    assert panel.what.text() == "Turn on the special rate · B-14 · U Kyaw Min"
     assert shop.phones.signin.asking().action == "Turn on the special rate · B-14 · U Kyaw Min"  # the boss's phone
     request = panel.request
     boss_approves(shop, phone, panel)
@@ -214,7 +214,7 @@ def test_the_counters_special_rate_asks_the_phone_each_time(shop, phone):
     entry = next(e for e in shop.repo.audit_entries() if e.what == "phone")
     assert entry.loan_id == loan.id and entry.old_value == "approved"  # in that loan's History too
     c.special_switch.click()
-    assert panel.what.text() == "Turn off the special rate · 10 Sep 2026 · 455,000 · U Kyaw Min" and panel.request is not request
+    assert panel.what.text() == "Turn off the special rate · B-14 · U Kyaw Min" and panel.request is not request
 
 
 def test_the_change_log_names_the_loan_of_a_request_about_it(shop, phone):
@@ -246,7 +246,7 @@ def test_a_payment_past_the_1_year_date_is_allowed_on_the_phone(shop, phone):
     c.past_year.allow_button.click()
     panel = c.past_year.boss_ok.panel
     assert panel.isVisible() and not c.past_year.ask.isVisible() and not c.past_year.allow_button.isVisible()
-    assert panel.what.text() == "Allow a payment past the 1-year date · 10 Sep 2025 · 455,000 · U Mya"  # no item number
+    assert panel.what.text() == "Allow a payment past the 1-year date · K-07 · U Mya"  # as on the phone (11 Dec 2026)
     assert shop.phones.signin.asking().action == "Allow a payment past the 1-year date · K-07 · U Mya"
     boss_approves(shop, phone, panel)
     assert c.allowed_past_loan == loan.id and not panel.isVisible()

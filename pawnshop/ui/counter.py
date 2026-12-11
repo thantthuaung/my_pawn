@@ -134,12 +134,6 @@ def bold(text: str) -> str:
     return f"<b style='color:{TEXT}'>{escape(text)}</b>"
 
 
-def _screen_label(loan) -> str:
-    """The loan as the Counter's screen names it before the money is in: its first line and the
-    customer, never its item number (that shows only once the money is collected)."""
-    return s.loan_label(calc.paper_line(loan.pawn_date, loan.original_amount), loan.customer_name)
-
-
 class PastYearBox(QWidget):
     """At the top of a loan past its 1-year date (spec 6.2): a red warning, and the boss's
     password in place, which allows this one payment. Allowed, it turns orange. Once the
@@ -210,8 +204,8 @@ class PastYearBox(QWidget):
         self.password.clear()
         self.error.hide()
         loan = self.loan
-        how = self.boss_ok.check(s.ACTION_PAST_YEAR.format(loan=s.loan_label(loan.item_code, loan.customer_name)),
-                                 loan.id, s.ACTION_PAST_YEAR.format(loan=_screen_label(loan)))
+        # The PC says what the phone says, the item number too (11 Dec 2026)
+        how = self.boss_ok.check(s.ACTION_PAST_YEAR.format(loan=s.loan_label(loan.item_code, loan.customer_name)), loan.id)
         if how == OK:
             self.allowed.emit()
         elif how == PASSWORD:
@@ -785,8 +779,9 @@ class CountCard(QFrame):
         if result is None:
             details = QHBoxLayout()
             details.setSpacing(12)
-            # No item number on the PC before Counted ✓ (Thant, 24 Nov 2026): staff don't fetch items, the
-            # boss does, from his phone (which has it from Send to count)
+            # The item number from Send to count (11 Dec 2026; from 24 Nov only after Counted ✓)
+            self.code = label(s.item_label(job), "countCode")
+            details.addWidget(self.code)
             self.amount = tabular(label(s.COUNT_AMOUNT.format(total=ks(job.total)), "countAmount"))
             details.addWidget(self.amount)
             details.addStretch()
@@ -1472,7 +1467,7 @@ class CounterScreen(QWidget):
         self.special_error.hide()
         template = s.ACTION_SPECIAL_ON if on else s.ACTION_SPECIAL_OFF
         action = template.format(loan=s.loan_label(loan.item_code, loan.customer_name))
-        how = self.special_ok.check(action, loan.id, template.format(loan=_screen_label(loan)))
+        how = self.special_ok.check(action, loan.id)  # the PC says what the phone says (11 Dec 2026)
         if how == OK:  # approved on the boss's phone
             self._set_special()
             return
@@ -1509,9 +1504,9 @@ class CounterScreen(QWidget):
         loan = self.loan
         self._close_special_ask()
         self.item_code.setText(s.item_label(loan))
-        # 24 Nov 2026 (Thant): the item number shows only once the money is collected: a closed loan's,
-        # and the result's "Fetch the item" (it used to show as soon as a loan was chosen)
-        self.item_band.setVisible(loan.status is not Status.ACTIVE)
+        # The item number shows as soon as the loan is picked, in every action (11 Dec 2026; from
+        # 24 Nov it showed only once the money was collected). "Fetch the item" after a redeem stays.
+        self.item_band.show()
         self.special_switch.set_on(loan.special_rate)
         self.special_switch.setVisible(loan.status is Status.ACTIVE)
         self.special_switch.setEnabled(loan.count_number is None)  # the figures being counted can't change

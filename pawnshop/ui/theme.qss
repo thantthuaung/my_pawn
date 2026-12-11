@@ -331,6 +331,12 @@ QLabel[role="countAmount"] {
     font-weight: 700;
 }
 
+QLabel[role="countCode"] {  /* the item number, from Send to count (11 Dec 2026) */
+    font-size: 15px;
+    font-weight: 700;
+    color: #3B4453;
+}
+
 QLabel[role="countResult"] {
     font-size: 15px;
     font-weight: 600;

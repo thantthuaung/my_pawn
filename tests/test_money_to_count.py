@@ -361,10 +361,10 @@ def send_on_screen(shop, loan, mode="redeem"):
     return c
 
 
-def test_the_item_number_never_shows_before_the_money_is_collected(shop):
-    """24 Nov 2026 (Thant): the item number shows on the Counter only once the money is collected
-    (it used to show as soon as a loan was chosen). Not in any action, not in the boss's OK asked
-    on the screen (his phone is told it: he fetches the item), then big once it is collected."""
+def test_the_item_number_shows_as_soon_as_the_loan_is_picked(shop):
+    """11 Dec 2026 (Thant): the item number shows on the Counter as soon as the customer's loan is
+    picked, in every action, and in the boss's OK asked on the screen, as his phone has it (from
+    24 Nov to 11 Dec it showed only once the money was collected). Then "Fetch the item", big."""
     from helpers import add_app
 
     app = add_app(shop)
@@ -374,29 +374,27 @@ def test_the_item_number_never_shows_before_the_money_is_collected(shop):
     [old] = shop.repo.add_loans(  # past its 1-year date: the boss's OK is asked first
         [NewLoan(date(2025, 9, 1), "W-2", "Daw Mya", "Pyay Road", 300_000, "Ring", ItemType.NORMAL)]
     )
-
-    def no_number(c, code):
-        shop.settle()
-        shown = [text for text in visible_texts(shop.window) if code in text]
-        assert not shown, shown
-
     c = shop.find(loan)
-    assert not c.item_band.isVisible()
     for mode in ("redeem", "renew", "partial", "add_money"):
         c.mode_control.buttons[mode].click()
-        no_number(c, "W-1")
+        shop.settle()
+        assert c.item_band.isVisible() and fully_visible(shop.window, c.item_code), mode
+        assert (c.item_caption.text(), c.item_code.text()) == ("Item", "W-1 · ဘူး"), mode
     c.mode_control.buttons["redeem"].click()
     c.special_switch.click()  # the special rate: the boss's OK
-    no_number(c, "W-1")
-    assert "W-1" in shop.phones.signin.asking().action  # his phone has it: he can fetch the item
+    shop.settle()
+    assert "W-1" in shop.phones.signin.asking().action  # his phone has it, as before
+    assert any("W-1" in text and "U Kyaw Min" in text for text in visible_texts(c.special_ok.panel))  # the PC too
     shop.phones.signin.cancel_all()
     c = shop.find(old)
+    assert c.item_band.isVisible() and c.item_code.text() == "W-2 · ပုံမှန်"
     c.past_year.allow_button.click()
-    no_number(c, "W-2")
+    shop.settle()
     assert "W-2" in shop.phones.signin.asking().action
+    assert any("W-2" in text for text in visible_texts(c.past_year.boss_ok.panel))
     shop.phones.signin.cancel_all()
     c = shop.find(loan)
-    shop.collect()  # the money is collected: now the item, big, to fetch
+    shop.collect()  # the money is collected: "Fetch the item", big, as before
     assert c.result_big.text() == "W-1 · ဘူး" and fully_visible(shop.window, c.result_big)
     c.next_customer()
     c = shop.find(loan)  # done: the closed loan shows its item
@@ -404,9 +402,9 @@ def test_the_item_number_never_shows_before_the_money_is_collected(shop):
     assert app
 
 
-def test_money_to_count_shows_no_item_number_until_counted(shop):
-    """24 Nov 2026 (Thant): the Money to count card has no item number until Counted ✓ (the money
-    confirmed); the boss's approval phone has it from Send to count, as before."""
+def test_money_to_count_shows_the_item_number_from_send_to_count(shop):
+    """11 Dec 2026 (Thant): the Money to count card shows the item number from Send to count (from
+    24 Nov to 11 Dec only after Counted ✓); the boss's approval phone has it then too, as before."""
     from helpers import add_app
 
     app = add_app(shop)
@@ -418,9 +416,7 @@ def test_money_to_count_shows_no_item_number_until_counted(shop):
     c.send_button.click()
     shop.settle()
     [card] = c.count_strip.cards
-    assert card.code is None and card.isVisible()
-    shown = [text for text in visible_texts(shop.window) if "W-1" in text]
-    assert not shown, shown
+    assert card.code is not None and card.code.text() == "W-1 · ဘူး" and fully_visible(shop.window, card.code)
     status, items = app.call("GET", "/app/items")
     assert [line["code"] for line in items["items"]] == ["W-1"]  # his phone: at once, to fetch while counting
     card.counted_button.click()
@@ -444,7 +440,7 @@ def test_send_to_count_sits_next_to_collect_and_clears_for_the_next_customer(sho
     [card] = c.count_strip.cards
     shown = visible_texts(card)
     assert "Count 1" in shown and "U Kyaw Min" in shown and "ရွေး" in shown
-    assert "482,500 Ks" in shown and not [text for text in shown if "B-14" in text]  # no item number until Counted ✓
+    assert "482,500 Ks" in shown and "B-14 · ပုံမှန်" in shown  # the item number from Send to count (11 Dec 2026)
 
 
 def test_send_needs_an_amount_for_a_partial_payment_and_a_receipt_back(shop):
@@ -511,7 +507,7 @@ def test_search_says_it_is_waiting_and_collect_is_gone(shop):
     assert c.waiting_notice.title.text() == chip
     assert not c.total_box.isVisible() and not c.collect_card.isVisible()
     assert not c.main_button.isVisible() and not c.send_button.isVisible()
-    assert not c.item_band.isVisible()  # the item number only once the money is collected (24 Nov 2026)
+    assert c.item_band.isVisible()  # the item number as soon as the loan is picked (11 Dec 2026; hidden 24 Nov to 11 Dec)
     assert not c.special_switch.isEnabled()
 
 

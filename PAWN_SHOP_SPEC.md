@@ -546,7 +546,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 
 **Strip under it: "Money to count (n)"** (3.12)
 - One row of cards, oldest first, at every window size; more than fit scroll sideways, with "+n more". It shows only while there is something in it, so it costs no height the rest of the time.
-- Each card: "Count 3", the customer, the action, the amount, and **Counted ✓** and **Cancel**. Jobs from earlier days show their date. **No item number** until Counted ✓ (Thant, 24 Nov 2026): staff don't fetch items, the boss does, from his phone, which has it from Send to count; on the PC no item number shows before the money is confirmed.
+- Each card: "Count 3", the customer, the action, the amount, and **Counted ✓** and **Cancel**. Jobs from earlier days show their date. **The item number** (`W-12 · Small box`) shows from Send to count (11 Dec 2026; from 24 Nov to 11 Dec only after Counted ✓). The boss's phone has it from Send to count, as before.
 - The Tab key reaches the two buttons, but a mouse click on them does not take the cursor away from what the other staff member is typing.
 - After either button, the card stays in its place for a few seconds saying what happened ("Saved. Put the receipt in the boss's tray: No. 4", "Saved. Loan marked Done.", "Cancelled. Nothing was saved."), so the other cards don't move under the mouse, and a double-click can't press the next card's button.
 
@@ -563,7 +563,7 @@ One main window with tabs: **Counter** | **Night entry** 🔒 | **Reports** | **
 
 **Right column**, once a loan is picked
 - **Loan summary:**
-  - the item code and type, big (`W-1234 · Small box`), **only once the money is collected** (Thant, 24 Nov 2026; from 7 Nov it showed as soon as a loan was chosen): never on the loan's page before that, in any action, nor in the boss's OK asked on the screen (his phone is told it, so he can fetch the item). After a Redeem the result shows "Fetch the item" big; a closed loan shows it as "Item". The Money to count strip's card doesn't show it either until Counted ✓ (3.12).
+  - the item code and type, big (`W-1234 · Small box`), **as soon as the customer's loan is picked**, in every action (Redeem, Renew, Partial payment, Add money), and in the boss's OK asked on the screen, as his phone says it (Thant, 11 Dec 2026; from 7 Nov it showed as soon as a loan was chosen, and from 24 Nov to 11 Dec only once the money was collected). After a Redeem the result shows "Fetch the item" big; a closed loan shows it as "Item". The Money to count strip's card shows it from Send to count (3.12). The Customer screen and Boss OK don't change.
   - name, address, description
   - status chip and forfeit date
   - four tiles: Original (date · amount), Current amount, Rate (with its band, or "Special rate"), Counting from.

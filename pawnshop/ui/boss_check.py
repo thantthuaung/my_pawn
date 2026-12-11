@@ -153,7 +153,7 @@ class BossCheck(QFrame):
 
     def ask(self, action: str, loan_id: int | None = None, shown: str | None = None) -> None:
         """Asks the boss's phone for `action` (what the phone shows), and shows the panel. `shown`:
-        what the PC's screen says instead (the Counter: no item number before the money is in)."""
+        what the PC's screen says instead (paper payments: the amounts only on the phone)."""
         self.action, self.loan_id, self.shown = action, loan_id, shown
         service = self.phones
         service.start()

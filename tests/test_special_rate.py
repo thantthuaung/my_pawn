@@ -212,7 +212,7 @@ def test_the_page_stays_where_it_was_after_the_switch(shop):
     c = shop.find(shop.add_loan(START, 455_000))
     press_switch(shop)
     assert c.loan_scroll.verticalScrollBar().value() == 0
-    assert fully_visible(shop.window, c.sum_name)  # the top of the page (no item number before the money is in)
+    assert fully_visible(shop.window, c.sum_name)  # the top of the page
 
 
 def test_the_figures_follow_at_once_and_the_chip_shows(shop):
