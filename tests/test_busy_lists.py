@@ -97,6 +97,9 @@ def test_reports_with_300_payments_and_300_loans_past_their_1_year_date(busy):
     old_loans(busy.repo, busy.clock, N, day=date(2025, 8, 1), prefix="F")
     reports = busy.open_tab(2)
     assert len(reports.table.rows) == N + 1  # and the totals
+    assert reports.past_batches.widgets == []  # hidden until the boss shows them (11 Dec 2026): not even made
+    reports.show_figures()
+    busy.settle()
     assert len(reports.past_batches.widgets) == Batches.BATCH and reports.past_batches.left() == N - Batches.BATCH
 
 
