@@ -357,6 +357,7 @@ def test_a_loan_due_today_can_be_forfeited_tomorrow(shop):
     reports = open_reports(shop)
     assert [loan.item_code for loan in reports.report.forfeit_soon] == ["D-01"]
     assert reports.report.past_forfeit == []
+    show_figures(shop, reports, reports.soon_card.eye)  # the lists show after the boss's OK (11 Dec 2026)
     soon = visible_texts(reports.soon_card)
     assert "Tomorrow" in soon
     assert "300,000 Ks · 1-year date 21 Oct 2026 · can be forfeited from 22 Oct 2026" in soon
@@ -643,8 +644,12 @@ def test_reports_hides_some_figures_until_the_boss_shows_them(shop):
     # The numbers are nowhere on screen.
     assert not any(figure in text for text in shown for figure in ("60,500", "1,005,000", "27,500", "−130", "+200"))
     assert reports.entry_filters.buttons[ItemType.NORMAL].text() == "ပုံမှန် (2)"  # its type buttons stay
-    # The forfeit lists stay as they are.
-    assert "Daw Khin Mar · A-05 · ပုံမှန်" in visible_texts(reports.soon_card)
+    # The forfeit lists too (11 Dec 2026): their titles stay, an eye each, no names or amounts.
+    for card in (reports.soon_card, reports.past_card):
+        assert visible_texts(card)[0] in (s.FORFEIT_SOON_TITLE, s.PAST_FORFEIT_TITLE)
+        assert card.eye.isVisible() and s.FORFEITS_HIDDEN in visible_texts(card)
+    assert not [text for text in visible_texts(reports) if any(name in text for name in ("Daw Khin Mar", "Ko Min Thu", "U Soe Win", "Daw Aye Aye"))]
+    assert not [text for text in visible_texts(reports) if "250,000 Ks" in text or "days past" in text]
 
 
 def test_an_eye_asks_for_the_password_then_every_hidden_figure_shows(shop):
@@ -770,3 +775,28 @@ def test_everyone_sees_each_payment_without_its_interest(shop):
     show_figures(shop, reports, eye=reports.payments_eye)  # the same as the tiles' eyes: everything shows
     assert table_rows(reports)[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "0", "637,000"]
     assert reports.interest_tile.value.text().startswith("60,500")
+
+
+def test_the_forfeit_lists_show_only_after_the_boss_s_ok_and_hide_again_with_the_rest(shop):
+    """11 Dec 2026: staff shouldn't see which items now belong to the shop. The lists are hidden
+    like Reports' other hidden parts: the eye asks for the boss's OK, then they show with the rest
+    until Reports is left, Lock is pressed or 5 minutes pass."""
+    mockup_day(shop)
+    reports = open_reports(shop)
+    assert reports.soon_list.count() == 0 and reports.past_list.count() == 0  # not even made
+    show_figures(shop, reports, reports.past_card.eye)
+    assert "Daw Khin Mar · A-05 · ပုံမှန်" in visible_texts(reports.soon_card)
+    assert any("Ko Min Thu" in text for text in visible_texts(reports.past_card))
+    assert reports.interest_tile.value.text().startswith("60,500")  # with the rest
+    assert not reports.soon_card.hidden_row.isVisible() and not reports.soon_card.eye.isVisible()
+    shop.window.lock_button.click()  # Lock
+    shop.settle()
+    assert reports.soon_list.count() == 0 and reports.soon_card.hidden_row.isVisible()
+    show_figures(shop, reports, reports.soon_card.eye)
+    shop.open_tab(0)  # Reports is left
+    reports = open_reports(shop)
+    assert reports.past_list.count() == 0
+    show_figures(shop, reports, reports.soon_card.eye)
+    reports.hide_timer.timeout.emit()  # the 5 minutes are up
+    shop.settle()
+    assert reports.soon_list.count() == 0 and reports.past_card.hidden_row.isVisible()

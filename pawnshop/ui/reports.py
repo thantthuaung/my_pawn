@@ -452,7 +452,17 @@ class ReportsScreen(QWidget):
 
     @staticmethod
     def _list_card(title: str, hint: str) -> tuple[Card, QVBoxLayout]:
+        """A forfeit list: its title stays; its loans are hidden until the boss shows them, with an
+        eye (11 Dec 2026: staff shouldn't see which items now belong to the shop)."""
         card = Card(title, hint)
+        card.hidden_row = QWidget()
+        row = QHBoxLayout(card.hidden_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        row.addWidget(label(s.FORFEITS_HIDDEN, "secondary", wrap=True), 1)
+        card.eye = eye_button()
+        row.addWidget(card.eye, 0, Qt.AlignmentFlag.AlignVCenter)
+        card.body.addWidget(card.hidden_row)
         items = QVBoxLayout()
         items.setSpacing(10)
         card.body.addLayout(items)
@@ -506,8 +516,6 @@ class ReportsScreen(QWidget):
 
         self.forfeit_note.setText(s.FORFEIT_FROM_TODAY.format(today=calc.format_date(today)))
         self.forfeit_note.setVisible(self.day != today)
-        self._show_loans(self.soon_list, self.soon_batches, report.forfeit_soon, s.NO_FORFEIT_SOON)
-        self._show_loans(self.past_list, self.past_batches, report.past_forfeit, s.NO_PAST_FORFEIT)
         self._show_hidden()
 
     # -------------------------------------------------- hidden until the boss shows them
@@ -516,7 +524,7 @@ class ReportsScreen(QWidget):
         return [self.interest_tile, self.loan_tile, self.entry_count_tile, self.types_tile, self.special_tile]
 
     def eyes(self) -> list[QPushButton]:
-        return [tile.eye for tile in self.hideable()] + [self.payments_eye]
+        return [tile.eye for tile in self.hideable()] + [self.payments_eye, self.soon_card.eye, self.past_card.eye]
 
     def _show_hidden(self) -> None:
         """Dots and eyes, or every figure while the boss has shown them."""
@@ -525,7 +533,18 @@ class ReportsScreen(QWidget):
             tile.set_hidden(hidden)
         self.payments_eye.setVisible(hidden)
         self._show_payments()
+        self._show_forfeits(hidden)
         self.shown_note.setVisible(not hidden)
+
+    def _show_forfeits(self, hidden: bool) -> None:
+        """The two forfeit lists: only while the boss shows the hidden figures; else not even made."""
+        report = self.report
+        for card, items, batches, loans, empty in (
+            (self.soon_card, self.soon_list, self.soon_batches, report.forfeit_soon, s.NO_FORFEIT_SOON),
+            (self.past_card, self.past_list, self.past_batches, report.past_forfeit, s.NO_PAST_FORFEIT),
+        ):
+            card.hidden_row.setVisible(hidden)
+            self._show_loans(items, batches, [] if hidden else loans, "" if hidden else empty)
 
     def ask_password(self, purpose: str) -> None:
         """An eye (SHOWING) or Export to Excel (EXPORTING): the boss's password, at the top of
@@ -690,7 +709,7 @@ class ReportsScreen(QWidget):
     def _show_loans(items: QVBoxLayout, batches: Batches, loans: list[Loan], empty: str) -> None:
         clear_layout(items)
         batches.reset(loans)  # a batch now, more as the page is scrolled
-        if not loans:
+        if not loans and empty:
             nothing = label(empty, "listEmpty", wrap=True)
             nothing.setAlignment(Qt.AlignmentFlag.AlignCenter)
             items.addWidget(nothing)

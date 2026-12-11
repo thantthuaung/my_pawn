@@ -571,6 +571,7 @@ ENTRY_COLUMNS = ("Item number", "Customer", "Amount", "Rate", "Description")
 NO_ENTRIES = "No loans with this pawn date."
 NO_ENTRIES_OF_TYPE = "No {type} loans with this pawn date."
 PAYMENTS_TODAY = "Payments today"
+FORFEITS_HIDDEN = "Hidden until the boss shows them: the eye asks for his OK."  # the forfeit lists (11 Dec 2026)
 PAYMENTS_ON = "Payments on {date}"
 FILTER_LABELS = {
     None: "All", TxType.REDEEM: "Redeem", TxType.RENEW: "Renew", TxType.PARTIAL: "Partial", TxType.ADD_MONEY: "Add money",
