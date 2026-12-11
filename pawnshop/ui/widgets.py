@@ -170,6 +170,27 @@ class Label(QLabel):
         painter.drawText(QPointF(x, baseline), text)
 
 
+class OneLine(Label):
+    """One line of text, cut with "…" after a whole letter (a whole Burmese syllable) to fit its
+    width, the whole of it on hover: a payment's note on a receipt card (11 Dec 2026)."""
+
+    def __init__(self, text: str, role: str | None = None):
+        super().__init__(text)
+        self.full = text
+        if role:
+            self.setProperty("role", role)
+        self.setToolTip(text)
+        policy = self.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)  # as wide as it is given: never wider
+        self.setSizePolicy(policy)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        from pawnshop.ui.fast_table import elided  # (fast_table is made from these widgets)
+
+        self.setText(elided(self.full, self.fontMetrics(), max(0, self.contentsRect().width())))
+
+
 def label(text: str = "", role: str | None = None, wrap: bool = False) -> QLabel:
     widget = Label(text)
     if role:

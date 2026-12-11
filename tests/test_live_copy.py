@@ -276,7 +276,7 @@ def test_an_upgrade_or_a_restore_starts_a_new_generation(shop, tmp_path):
     conn.close()
     conn = db.connect(path)
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 20 and live_copy.generation(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 21 and live_copy.generation(conn)
         conn.execute("UPDATE settings SET value = 'x' WHERE key = 'shop_name'")
         conn.execute("INSERT INTO settings (key, value) VALUES ('shop_name', 'Shwe Tha Min')")
         assert live_copy.latest_change(conn) == 1

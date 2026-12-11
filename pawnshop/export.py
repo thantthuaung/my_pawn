@@ -340,7 +340,7 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
         [
             s.ENGLISH.TYPE_NAMES[t.type], payment.customer_name, s.item_label_en(payment), t.interest_exact,
             t.interest_collected, rounding, t.principal_paid, t.money_given, t.total_paid, months, rate,
-            t.new_amount, t.new_start_date,
+            t.new_amount, t.new_start_date, t.note,
         ],
         formats={5: _signed_format(rounding), 9: months_format, 10: rate_format},
         font=STRUCK if t.cancelled else None,
@@ -414,6 +414,8 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
         details = s.HISTORY_NO_RECEIPT.format(number=event.case.number)
     else:
         details = event.reason
+    if money and t.note:  # staff's note on the payment (11 Dec 2026)
+        details = " · ".join(filter(None, [details, s.NOTE_LINE.format(note=t.note)]))
     if snapshot is None and event.kind is EventKind.LOST:  # no loan linked yet: who reported it
         name, address = event.case.customer_name, event.case.address
     else:
@@ -492,7 +494,7 @@ def _payment_values(t: Transaction) -> tuple[list[object], dict[int, str]]:
         t.total_paid, lent(t),
         t.new_amount if t.type in (TxType.PARTIAL, TxType.ADD_MONEY) else None,
         t.new_start_date if t.type in (TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY) else None,
-        s.cancelled_line(t.cancelled_at, t.cancel_reason) if t.cancelled else t.note,  # spec 3.15
+        " · ".join(filter(None, [s.cancelled_line(t.cancelled_at, t.cancel_reason) if t.cancelled else None, t.note])) or None,
     ]
     formats = {1: DATE_TIME, 8: months_format, 9: rate_format, 12: _signed_format(rounding or Decimal(0))}
     return values, formats

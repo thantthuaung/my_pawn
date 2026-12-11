@@ -696,7 +696,7 @@ def test_migration_16_keeps_the_items_so_far_as_paid(tmp_path):
 
     conn = db.connect(path)  # upgraded as it opens
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 20
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 21
         repo = Repo(conn, now=lambda: datetime(2026, 10, 21, 10, 0))
         kept = repo.fetch_items(TODAY)
         assert [(i.id, i.item_code, i.state, i.paid_at, i.done, i.done_by) for i in kept] == [

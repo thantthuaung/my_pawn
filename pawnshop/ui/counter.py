@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
 from pawnshop import calc
 from pawnshop.calc import Interest, MonthsReason, NewStartReason, RateBand
 from pawnshop.repo import (
+    NOTE_LONGEST,
     ActionResult,
     CancelledAddMoney,
     CountJob,
@@ -73,6 +75,7 @@ from pawnshop.ui.widgets import (
     FitScrollArea,
     MoneyInput,
     Notice,
+    OneLine,
     Row,
     SuffixField,
     Switch,
@@ -321,6 +324,10 @@ class JobCard(QFrame):
         if job.job_date != store.today():
             first_row.addWidget(label(s.JOB_FROM_DAY.format(date=fd(job.job_date)), "small"))
         layout.addWidget(self.first_line)
+        note = store.repo.get_transaction(job.transaction_id).note  # staff's note (11 Dec 2026)
+        self.note = OneLine(s.NOTE_LINE.format(note=note), "jobNote") if note else None
+        if self.note is not None:
+            layout.addWidget(self.note)
 
         self.write_box = box = QFrame()
         box.setObjectName("writeBox")
@@ -1205,6 +1212,7 @@ class CounterScreen(QWidget):
         self._month_keys = None
         self.receipt_expanded = False
         self.payoff_input.setText("")
+        self.note_input.clear()  # a new customer's payment: a note of its own
         self._reset_add_money()
         self._fill_loan()
         self.stack.setCurrentWidget(self.loan_page)
@@ -1676,6 +1684,13 @@ class CounterScreen(QWidget):
         self.pay_when.set_options([(NOW, s.PAY_NOW), (LATER, s.PAY_LATER)], None)  # staff choose, every time
         self.r_pay_when = Row(s.ROW_PAY_WHEN, self.pay_when)
         self.r_new_line = Row(s.ROW_NEW_LINE, emphasis="strong")
+        # Staff's short note, saved with the payment, in every action (11 Dec 2026)
+        self.note_input = QLineEdit()
+        self.note_input.setObjectName("paymentNote")
+        self.note_input.setPlaceholderText(s.PAYMENT_NOTE_PLACEHOLDER)
+        self.note_input.setMaxLength(NOTE_LONGEST)
+        self.note_input.setProperty("scrollsText", True)  # a long note scrolls along in its box
+        self.r_note = Row(s.PAYMENT_NOTE_FIELD, self.note_input)
         self.rate_warning = message("", "warning")
         self.boss_note = Notice("warning", icon="tray", size="small")
         self.boss_note.set(s.BOSS_WRITES_NOTE, "warning", s.BOSS_WRITES_NOTE_MORE)
@@ -1686,7 +1701,7 @@ class CounterScreen(QWidget):
         for widget in (
             self.r_from, self.r_today, self.r_passed, self.r_owed, self.r_months, self.r_added, self.r_pay_when,
             self.r_exact, self.r_interest, self.r_loan, self.r_new_date, self.r_payoff, self.r_new_amount,
-            self.r_partial_date, self.r_new_line,
+            self.r_partial_date, self.r_new_line, self.r_note,
         ):
             rows.addWidget(widget)
         # The two notes sit in holders that add the gap above them; show and hide the holders.
@@ -1703,6 +1718,7 @@ class CounterScreen(QWidget):
         self.added_input.value_changed.connect(self._refresh_collect)
         self.added_input.returnPressed.connect(self._ask_confirm)
         self.pay_when.changed.connect(lambda _: self._refresh_collect())
+        self.note_input.returnPressed.connect(self._ask_confirm)
         return card
 
     def _reset_add_money(self) -> None:
@@ -2142,7 +2158,7 @@ class CounterScreen(QWidget):
                 self.loan.id, TxType(kind), expected_total=self._quote_total,
                 months_paid=value if kind == RENEW else None,
                 principal_paid=value if kind == PARTIAL else None,
-                past_year_ok=self._boss_ok(),
+                past_year_ok=self._boss_ok(), note=self.note_input.text(),
             )
         except QuoteChanged:
             self._reload_loan()
@@ -2166,19 +2182,21 @@ class CounterScreen(QWidget):
 
     def _collect(self) -> None:
         loan, total, (kind, value) = self.loan, self._quote_total, self._action
+        note = self.note_input.text()
         try:
             if kind == REDEEM:
-                result = self.store.redeem(loan.id, expected_total=total, past_year_ok=self._boss_ok())
+                result = self.store.redeem(loan.id, expected_total=total, past_year_ok=self._boss_ok(), note=note)
             elif kind == RENEW:
-                result = self.store.renew(loan.id, months_paid=value, expected_total=total, past_year_ok=self._boss_ok())
+                result = self.store.renew(loan.id, months_paid=value, expected_total=total, past_year_ok=self._boss_ok(),
+                                          note=note)
             elif kind == ADD:
                 added, now = value
                 result = self.store.add_money(
-                    loan.id, added=added, pay_now=now, expected_total=total, past_year_ok=self._boss_ok()
+                    loan.id, added=added, pay_now=now, expected_total=total, past_year_ok=self._boss_ok(), note=note
                 )
             else:
                 result = self.store.partial_payment(
-                    loan.id, principal_paid=value, expected_total=total, past_year_ok=self._boss_ok()
+                    loan.id, principal_paid=value, expected_total=total, past_year_ok=self._boss_ok(), note=note
                 )
         except QuoteChanged:
             self._reload_loan()
@@ -2305,6 +2323,7 @@ class CounterScreen(QWidget):
         self.pick_prompt.show()
         self.find_message.hide()
         self.amount_input.setText("")
+        self.note_input.clear()
         self.date_input.clear()
         self.stack.setCurrentWidget(self.start_page)
         self.date_input.start_typing()

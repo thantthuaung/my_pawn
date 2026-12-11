@@ -23,7 +23,7 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAPER_DAY, PAPER_MISMATCH, PAPER_PAYMENT, PAPER_RETRY, PHONE_LOG,
+    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAYMENT_NOTE, PAPER_DAY, PAPER_MISMATCH, PAPER_PAYMENT, PAPER_RETRY, PHONE_LOG,
     SUMMARY_LOG, WORDS_BURMESE, WORDS_ENGLISH, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase,
     LostStep, Snapshot, Status, Told, Transaction, TxType,
 )
@@ -232,6 +232,9 @@ ROW_PAY_WHEN = "Interest"
 PAY_NOW = "Pay interest now"
 PAY_LATER = "Pay later"
 ROW_NEW_LINE = "New line on the receipt"
+PAYMENT_NOTE_FIELD = "Note (optional)"  # the Counter's note, saved with the payment (11 Dec 2026); Burmese on the list
+PAYMENT_NOTE_PLACEHOLDER = "A short note, kept with the payment"
+NOTE_LINE = "Note: {note}"  # wherever the payment shows: History, Reports, the receipts for the boss
 ADD_HOW_MUCH_HINT = "Type how much more the customer takes."
 PAY_WHEN_HINT = "Ask the customer: pay the interest owed now, or later."
 ADD_LINE_TODAY = "Today's date: the interest is paid up to today."
@@ -706,7 +709,7 @@ XL_LOANS_TOTAL = "Total · {loans}"
 XL_PAYMENTS = "Payments"
 XL_PAYMENT_COLUMNS = (
     "Type", "Customer", "Item code", "Exact interest", "Interest", "Rounding", "Loan paid", "Given out", "Total",
-    "Months paid", "Rate", "New amount", "New date on the receipt",
+    "Months paid", "Rate", "New amount", "New date on the receipt", "Note",
 )
 XL_TOTAL = "Total"
 XL_FORFEIT_SOON_COLUMNS = (
@@ -804,6 +807,20 @@ NOTHING_CHANGED = "Nothing has changed yet."
 TYPE_REASON = "Type the reason for this change."
 EDIT_SAVED = "Saved. The change is in the change log."
 EDIT_SAVED_MANY = "Saved {n} changes. They are in the change log."
+EDIT_NOTES_TITLE = "Payments' notes"
+EDIT_NOTES_HINT = "Staff can't change a payment's note once it is saved. Correct one here, with the reason: it goes in the change log."
+EDIT_NO_PAYMENTS = "No payments yet."
+CHANGE_NOTE = "Change note"
+SAVE_NOTE = "Save note"
+
+
+def payment_note_row(t: Transaction) -> str:
+    """Admin's list: 21 Oct 2026 · Renew · 27,500 Ks · Note: comes back tomorrow"""
+    note = NOTE_LINE.format(note=t.note) if t.note else NO_NOTE
+    return f"{calc.format_date(t.business_date)} · {TYPE_NAMES[t.type]} · {calc.format_ks(t.total_paid or 0)} Ks · {note}"
+
+
+NO_NOTE = "No note"
 FIELD_NEEDED = "{field} can't be empty."
 AMOUNT_NEEDED = "{field} must be more than 0."
 RATE_NEEDED = "Type the rate as a number, e.g. 3 or 2.5."
@@ -1449,6 +1466,7 @@ LOG_WHAT = {
     "past_forfeit_payment": "Payment past the 1-year date",
     "add_money_cancelled": "Add money cancelled",
     "payment_cancelled": "Payment cancelled (wrong loan)",
+    PAYMENT_NOTE: "Payment note",
     PAPER_DAY: "Payments taken on paper",
     PAPER_PAYMENT: "Entered later from paper",
     PAPER_MISMATCH: "Paper payment didn't match",
@@ -1893,7 +1911,7 @@ CLEAR_DATES = "Clear dates"
 LOAN_TABLE_COLUMNS = (
     "Pawn date", "Item code", "Customer", "Address", "Item", "Original", "Now", "Status", "Closed",
 )
-PAYMENT_TABLE_COLUMNS = ("Date", "Type", "Customer", "Item code", "Interest", "Loan paid", "Collected", "Lent")
+PAYMENT_TABLE_COLUMNS = ("Date", "Type", "Customer", "Item code", "Interest", "Loan paid", "Collected", "Lent", "Note")
 CHOICE_ALL = "All"
 STATUS_NAMES = {Status.ACTIVE: CHIP_ACTIVE, Status.DONE: CHIP_DONE, Status.FORFEITED: CHIP_FORFEITED}
 RECORDS_SORTED = "{rows} · sorted by {column}, {direction}"
@@ -2682,6 +2700,7 @@ BURMESE: dict[str | tuple[str, Enum | None], str] = {
     "SAVE_VISIT": "သိမ်းမည်။",
     "REDEEM_NO_RECEIPT": "ရွေးမည်(စာရွက်ပျောက်)",
     "REDEEM_NOTE": "မှတ်ချက်(optional)",
+    "PAYMENT_NOTE_FIELD": "မှတ်ချက်(optional)",  # the Counter's note: the same words as on the list
 }
 
 # The English of every text above that has Burmese (a dict's in full), kept as it is: Excel,

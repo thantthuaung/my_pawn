@@ -482,7 +482,7 @@ def test_migration_17_adds_the_summaries_to_an_older_database(tmp_path):
     conn.close()
     conn = db.connect(path)
     try:
-        assert db.schema_version(conn) == db.SCHEMA_VERSION == 20
+        assert db.schema_version(conn) == db.SCHEMA_VERSION == 21
         assert conn.execute("SELECT COUNT(*) FROM closing_summaries").fetchone()[0] == 0
     finally:
         conn.close()

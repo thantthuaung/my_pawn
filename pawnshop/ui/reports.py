@@ -114,7 +114,8 @@ def _cancelled_cells(payment: Payment, hidden: bool) -> list:
     ]
     return [
         Lines((ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type]), ChipCell(s.CANCELLED_CHIP, "danger"))),
-        Lines((Text(payment.customer_name, struck), Text(s.cancelled_line(t.cancelled_at, t.cancel_reason), "small"))),
+        Lines((Text(payment.customer_name, struck), Text(s.cancelled_line(t.cancelled_at, t.cancel_reason), "small"),
+               *([Text(s.NOTE_LINE.format(note=t.note), "small")] if t.note else []))),
         Text(s.item_label(payment), struck),
         *([_dots()] * len(figures) if hidden else figures),
         Text("–", "cellNone"),
@@ -692,10 +693,13 @@ class ReportsScreen(QWidget):
             Text(calc.format_ks(t.principal_paid) if t.principal_paid else "–"),
         ]
         kind = ChipCell(s.TYPE_NAMES[t.type], TYPE_CHIPS[t.type])
-        name = Text(payment.customer_name, "cellName")
+        names = [Text(payment.customer_name, "cellName")]
         if t.on_paper:  # stage 6: taken on paper, entered later
             kind = Lines((kind, ChipCell(s.PAPER_CHIP, "warning")))
-            name = Lines((name, Text(s.paper_line(t), "small")))
+            names.append(Text(s.paper_line(t), "small"))
+        if t.note:  # staff's note (11 Dec 2026)
+            names.append(Text(s.NOTE_LINE.format(note=t.note), "small"))
+        name = names[0] if len(names) == 1 else Lines(tuple(names))
         return [
             kind,
             name,

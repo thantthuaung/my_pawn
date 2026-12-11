@@ -30,6 +30,7 @@ SHOP_NAME = "shop_name"  # who this copy is licensed to (About)
 SPECIAL_RATE = "special_rate"  # the change log's name for the boss's switch (spec 3.13)
 LATE_ENTRY = "late_entry"  # the change log's name for a late receipt typed in at Night entry (spec 6.4)
 PAST_FORFEIT_PAYMENT = "past_forfeit_payment"  # the boss allowed a payment past the 1-year date (spec 6.2)
+PAYMENT_NOTE = "payment_note"  # Admin corrected a payment's note (11 Dec 2026): old and new note
 ADD_MONEY_CANCELLED = "add_money_cancelled"  # the boss cancelled an Add money before writing its line (spec 3.14)
 # A redeem, renewal or partial payment taken today on the wrong loan, cancelled with the boss's OK (spec 3.15):
 # old_value the payment's type, new_value JSON (the payment, the money given back, its receipt line).
@@ -540,6 +541,7 @@ class CountJob:
     closed_at: str | None
     transaction_id: int | None  # the payment, once counted
     past_year_ok: int | None = None  # the boss's OK it was sent with (past the 1-year date)
+    note: str | None = None  # staff's note, for the payment (11 Dec 2026)
 
 
 @dataclass(frozen=True)
@@ -784,6 +786,20 @@ def _item_type(field: str, value: object) -> str:
         return ItemType(value).value
     except ValueError:
         raise InvalidInput(f"{field} must be one of {', '.join(ItemType)}") from None
+
+
+NOTE_LONGEST = 120  # a payment's note (11 Dec 2026): one short line
+
+
+def _note(value: object) -> str | None:
+    """Staff's note on a payment (the Counter's Note box): one line, NOTE_LONGEST at most, or None."""
+    text = _optional_text("note", value)
+    if text is None:
+        return None
+    text = " ".join(text.split())
+    if len(text) > NOTE_LONGEST:
+        raise InvalidInput(f"a note is {NOTE_LONGEST} letters at most")
+    return text or None
 
 
 def _optional_text(field: str, value: object) -> str | None:
@@ -1055,6 +1071,7 @@ def _count_job(row: sqlite3.Row) -> CountJob:
         closed_at=row["closed_at"],
         transaction_id=row["transaction_id"],
         past_year_ok=row["past_year_ok"],
+        note=row["note"],
     )
 
 
@@ -2008,7 +2025,8 @@ class Repo:
             raise ReceiptWithBoss(open_jobs[0])
 
     def redeem(
-        self, loan_id: int, *, today: date, expected_total: int, past_year_ok: int | None = None
+        self, loan_id: int, *, today: date, expected_total: int, past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> ActionResult:
         """Collect everything. The loan becomes Done. No write job.
 
@@ -2017,11 +2035,18 @@ class Repo:
         Not for a receipt reported lost: that goes through its case.
         Past the 1-year date, only with the boss's OK (`past_year_ok`, spec 6.2).
         """
+        note = _note(note)
         with transaction(self.conn):
             loan = self._payable_loan(loan_id)
             ok = self._check_past_year(loan, today, past_year_ok)
             tx_id, closed_ids = self._redeem(loan, today, expected_total, ok)
+            self._set_note(tx_id, note)
         return self._redeem_result(tx_id, closed_ids)
+
+    def _set_note(self, tx_id: int, note: str | None) -> None:
+        """Inside a transaction: staff's note on the payment just saved (11 Dec 2026)."""
+        if note:
+            self.conn.execute("UPDATE transactions SET note = ? WHERE id = ?", (note, tx_id))
 
     def _payable_loan(self, loan_id: int) -> Loan:
         """An active loan the Counter can take money for."""
@@ -2097,13 +2122,15 @@ class Repo:
 
     def renew(
         self, loan_id: int, *, today: date, months_paid: Decimal | int, expected_total: int,
-        past_year_ok: int | None = None,
+        past_year_ok: int | None = None, note: str | None = None,
     ) -> ActionResult:
         """Interest only. New start date, and a write job for the boss."""
+        note = _note(note)
         with transaction(self.conn):
             loan = self._payable_loan(loan_id)
             ok = self._check_past_year(loan, today, past_year_ok)
             tx_id, job_id = self._renew(loan, today, months_paid, expected_total, ok)
+            self._set_note(tx_id, note)
         return ActionResult(self.get_transaction(tx_id), self.get_write_job(job_id))
 
     def _renew(
@@ -2143,13 +2170,16 @@ class Repo:
         return tx_id, self._insert_write_job(loan.id, tx_id, today, quote.new_start, loan.current_amount)
 
     def partial_payment(
-        self, loan_id: int, *, today: date, principal_paid: int, expected_total: int, past_year_ok: int | None = None
+        self, loan_id: int, *, today: date, principal_paid: int, expected_total: int, past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> ActionResult:
         """All interest owed plus part of the loan. New amount and rate, and a write job."""
+        note = _note(note)
         with transaction(self.conn):
             loan = self._payable_loan(loan_id)
             ok = self._check_past_year(loan, today, past_year_ok)
             tx_id, job_id = self._partial(loan, today, principal_paid, expected_total, past_year_ok=ok)
+            self._set_note(tx_id, note)
         return ActionResult(self.get_transaction(tx_id), self.get_write_job(job_id))
 
     def _partial(
@@ -2191,12 +2221,13 @@ class Repo:
 
     def add_money(
         self, loan_id: int, *, today: date, added: int, pay_now: bool, expected_total: int,
-        past_year_ok: int | None = None,
+        past_year_ok: int | None = None, note: str | None = None,
     ) -> ActionResult:
         """More money on the same item (spec 3.14): the interest now (`pay_now`) or later,
         a new amount and rate, and a write job: the boss writes the new line and gives
         the money. Checked like a renewal: not while the receipt is with the boss, and
         past the 1-year date only with the boss's OK; never while paid ahead."""
+        note = _note(note)
         with transaction(self.conn):
             loan = self._payable_loan(loan_id)
             ok = self._check_past_year(loan, today, past_year_ok)
@@ -2229,7 +2260,22 @@ class Repo:
                 changes["forfeit_from_date"] = quote.new_start
             self._write_loan(loan.id, _convert(changes))
             job_id = self._insert_write_job(loan.id, tx_id, today, quote.new_start, quote.new_amount)
+            self._set_note(tx_id, note)
         return ActionResult(self.get_transaction(tx_id), self.get_write_job(job_id))
+
+    def set_payment_note(self, transaction_id: int, note: str | None, reason: str) -> bool:
+        """Admin: a payment's note corrected (staff can't change it once saved). In the change log,
+        before and after, with why. Not a forfeit's (its note is its reason). True if it changed."""
+        reason, note = _text("reason", reason), _note(note)
+        with transaction(self.conn):
+            t = self.get_transaction(transaction_id)
+            if t.type not in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY):
+                raise InvalidInput("only a payment's note can be changed")
+            if (t.note or None) == note:
+                return False
+            self.conn.execute("UPDATE transactions SET note = ? WHERE id = ?", (note, t.id))
+            self._audit(t.loan_id, PAYMENT_NOTE, t.note, note, reason)
+        return True
 
     def cancel_add_money(self, job_id: int, reason: str) -> CancelledAddMoney:
         """The boss cancels an Add money before writing its line (the screen asks for the
@@ -2443,6 +2489,7 @@ class Repo:
     def paper_payment(
         self, loan_id: int, tx_type: TxType, *, day: date, today: date, written_total: int, ok: int | None,
         months_paid: Decimal | int | None = None, principal_paid: int | None = None, past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> ActionResult:
         """A payment taken on paper on `day` while the PC was off, entered later (stage 6): worked
         out with that day's rules and checked against the amount written on the sheet; saved on that
@@ -2455,6 +2502,7 @@ class Repo:
         needs the boss's OK (allow_paper_retry)."""
         if written_total <= 0:
             raise InvalidInput("type the amount written on the sheet")
+        note = _note(note)
         mismatch = None
         with transaction(self.conn):
             if day > today:
@@ -2487,6 +2535,7 @@ class Repo:
                     "UPDATE transactions SET paper_entered_at = ?, paper_ok = ?, paper_ok_by = ? WHERE id = ?",
                     (self._stamp(), ok, by, tx_id),
                 )
+                self._set_note(tx_id, note)
                 self._audit(loan.id, PAPER_PAYMENT, tx_type.value,
                             json.dumps({"day": day.isoformat(), "total": total, "transaction": tx_id, "ok": ok}), None)
         if mismatch is not None:
@@ -2521,10 +2570,12 @@ class Repo:
         months_paid: Decimal | int | None = None,
         principal_paid: int | None = None,
         past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> CountJob:
         """Saves no payment: a job with its number and the exact amount, for someone to
         count. Checked as Collect would be, so what is sent can be saved when counted;
-        the boss's OK past the 1-year date goes with it, and counting uses it."""
+        the boss's OK past the 1-year date goes with it, and counting uses it; staff's note too."""
+        note = _note(note)
         with transaction(self.conn):
             loan = self._payable_loan(loan_id)
             ok = self._check_past_year(loan, today, past_year_ok)
@@ -2548,8 +2599,8 @@ class Repo:
             job_id = self.conn.execute(
                 """
                 INSERT INTO count_jobs (loan_id, job_date, job_number, type, months_paid, principal_paid,
-                    new_rate, total, customer_name, item_code, item_type, created_at, past_year_ok)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    new_rate, total, customer_name, item_code, item_type, created_at, past_year_ok, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     loan.id,
@@ -2565,6 +2616,7 @@ class Repo:
                     loan.item_type.value,
                     self._stamp(),
                     ok,
+                    note,
                 ),
             ).lastrowid
             # Boss OK 0.2.3: a Redeem's item to fetch shows at once, "counting"
@@ -2617,6 +2669,7 @@ class Repo:
                 tx_id, write_job_id = self._partial(
                     loan, job.job_date, job.principal_paid, job.total, job.new_rate, past_year_ok=ok
                 )
+            self._set_note(tx_id, job.note)
             self.conn.execute(
                 "UPDATE count_jobs SET status = 'counted', closed_at = ?, transaction_id = ? WHERE id = ?",
                 (self._stamp(), tx_id, job.id),

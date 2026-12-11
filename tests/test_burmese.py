@@ -105,7 +105,7 @@ def test_every_burmese_word_is_the_shops_own_and_each_one_is_in_the_app():
         found.add(pair)
     assert found == on_the_list  # every Burmese word on the list is in the app
     assert s.BURMESE["FIND_TITLE"] == "1 · ရှာပါ။"
-    assert len(s.BURMESE) == 46
+    assert len(s.BURMESE) == 47
 
 
 def test_a_line_without_burmese_stays_in_english():
@@ -267,7 +267,7 @@ PLACES = [
     ("LOAN_FORFEITED_NO_DATE", "Counter, forfeited in Admin"),
     *[(name, "Counter, a loan") for name in ("MODE_REDEEM", "MODE_RENEW", "MODE_PARTIAL", "MODE_ADD_MONEY",
                                              "ROW_ADD_HOW_MUCH", "PAY_NOW", "PAY_LATER", "ROW_PAYING_OFF",
-                                             "YES_COLLECTED")],
+                                             "YES_COLLECTED", "PAYMENT_NOTE_FIELD")],
     *[(name, "Counter, paper payments") for name in ("MODE_REDEEM", "MODE_RENEW", "MODE_PARTIAL")],
     (("TYPE_NAMES", TxType.RENEW), "Counter, receipts for the boss"),  # the strip and the Boss screen
     (("TYPE_NAMES", TxType.PARTIAL), "Counter, receipts for the boss"),

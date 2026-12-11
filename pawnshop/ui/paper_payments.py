@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, 
 
 from pawnshop import calc
 from pawnshop.repo import (
+    NOTE_LONGEST,
     PAPER_TRIES,
     NotAsWritten,
     PaperNeedsOk,
@@ -167,6 +168,11 @@ class PaperPage(QWidget):
         inside.setContentsMargins(0, 0, 0, 0)
         inside.addLayout(field(s.PAPER_WRITTEN_CAPTION, SuffixField(self.written_input, s.KS)))
         self.form.body.addWidget(written)
+        self.note_input = QLineEdit()  # staff's note, as at the Counter (11 Dec 2026)
+        self.note_input.setMaxLength(NOTE_LONGEST)
+        self.note_input.setProperty("scrollsText", True)
+        self.note_input.setPlaceholderText(s.PAYMENT_NOTE_PLACEHOLDER)
+        self.form.body.addLayout(field(s.PAYMENT_NOTE_FIELD, self.note_input))
         self.year_note = message("", "warning")  # past its 1-year date that day: the boss's OK
         self.year_note.hide()
         self.form.body.addWidget(self.year_note)
@@ -342,6 +348,7 @@ class PaperPage(QWidget):
             box.clear()
         self.paid_off_input.clear()
         self.written_input.clear()
+        self.note_input.clear()
         self.kind.set_options(kinds(), None)
         self.months_row.hide()
         self.paid_off_row.hide()
@@ -429,7 +436,7 @@ class PaperPage(QWidget):
                 loan.id, kind, day=self.day, written_total=written, ok=self.ok_id,
                 months_paid=self._months() if kind == TxType.RENEW else None,
                 principal_paid=self.paid_off_input.value() if kind == TxType.PARTIAL else None,
-                past_year_ok=self.year_ok,
+                past_year_ok=self.year_ok, note=self.note_input.text(),
             )
         except NotAsWritten as error:  # never the right total
             text = s.PAPER_NOT_AS_WRITTEN.format(code=error.item_code, date=short_day(error.day))

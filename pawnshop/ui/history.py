@@ -61,9 +61,20 @@ MONEY_KINDS = {EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL, EventKind.A
 log = logging.getLogger("pawnshop")
 
 
+NOTED = (EventKind.REDEEM, EventKind.RENEW, EventKind.PARTIAL, EventKind.ADD_MONEY)  # payments: a note of staff's
+
+
 def event_lines(event: Event, day: date | None) -> list[str]:
-    """What happened, in a few short lines (plain text). `day`: the day shown, for
-    "Receipt No. 2 from 20 Oct" (None: every day; then the event's own day)."""
+    """What happened, in a few short lines (plain text), with staff's note on a payment last
+    (11 Dec 2026). `day`: the day shown, for "Receipt No. 2 from 20 Oct" (None: every day)."""
+    lines = _what_happened(event, day)
+    t = event.transaction
+    if event.kind in NOTED and t is not None and t.note:
+        lines = [*lines, s.NOTE_LINE.format(note=t.note)]
+    return lines
+
+
+def _what_happened(event: Event, day: date | None) -> list[str]:
     t = event.transaction
     kind = event.kind
     if kind is EventKind.REDEEM:

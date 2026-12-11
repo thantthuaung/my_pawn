@@ -331,9 +331,13 @@ QLabel[role="countAmount"] {
     font-weight: 700;
 }
 
-QLabel[role="countCode"] {  /* the item number, from Send to count (11 Dec 2026) */
-    font-size: 15px;
-    font-weight: 700;
+QLabel[role="jobNote"] {  /* staff's note on a receipt for the boss (11 Dec 2026) */
+    font-size: 14px;
+    color: #3B4453;
+}
+
+QLabel[role="bossNote"] {  /* and on the Boss screen, the whole of it */
+    font-size: 22px;
     color: #3B4453;
 }
 

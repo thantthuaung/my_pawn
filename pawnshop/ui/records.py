@@ -61,7 +61,7 @@ TYPE_CHIPS = {
 # Column widths (None: shares the spare room), the amount columns, and the bold ones.
 WIDTHS = {
     RecordList.LOANS: (132, 172, None, None, None, 112, 112, 112, 132),
-    RecordList.PAYMENTS: (132, 156, None, 172, 112, 112, 124, 112),
+    RecordList.PAYMENTS: (132, 156, None, 172, 112, 112, 124, 112, 200),  # the last: staff's note (11 Dec 2026)
 }
 AMOUNTS = {RecordList.LOANS: {5, 6}, RecordList.PAYMENTS: {4, 5, 6, 7}}
 BOLD = {RecordList.LOANS: {1, 2}, RecordList.PAYMENTS: {2, 3, 6}}
@@ -91,6 +91,7 @@ def payment_cells(t: Transaction) -> tuple[str, ...]:
     return (
         calc.format_date(t.business_date), kind, t.snapshot.customer_name, s.item_label(t.snapshot),
         _ks(t.interest_collected), _ks(t.principal_paid or None), _ks(t.total_paid), _ks(lent),
+        (t.note or "") if t.type is not TxType.FORFEIT else "",  # a forfeit's note is its reason
     )
 
 
@@ -535,6 +536,8 @@ class RecordsView(QWidget):
 
     def sort_by(self, column: int) -> None:
         """A click on a heading: sort by it; a second click turns the order round."""
+        if column >= len(r.COLUMNS[self.which]):
+            return  # the note: shown, not sorted by (a million rows' sort needs an index of its own)
         if column == self.sort.column:
             self.sort = Sort(column, not self.sort.descending)
         else:

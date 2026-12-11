@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLineEdit,
+    QPushButton,
     QPlainTextEdit,
     QScrollArea,
     QVBoxLayout,
@@ -39,6 +40,7 @@ from pawnshop.repo import (
     COPY_LOG,
     FETCH_LOG,
     LATE_ENTRY,
+    NOTE_LONGEST,
     PAPER_DAY,
     PAPER_MISMATCH,
     PAPER_PAYMENT,
@@ -57,6 +59,8 @@ from pawnshop.repo import (
     NextNumberUsed,
     RepoError,
     Status,
+    Transaction,
+    TxType,
     item_code,
     series_number,
 )
@@ -349,7 +353,93 @@ class EditSection(QWidget):
         self.form = self._build_form()
         self.form.hide()
         layout.addWidget(self.form)
+        self.notes = self._build_notes()  # a payment's note, corrected (11 Dec 2026)
+        self.notes.hide()
+        layout.addWidget(self.notes)
         self.search.chosen.connect(self.show_loan)
+        self.note_payment: Transaction | None = None
+
+    def _build_notes(self) -> Card:
+        """The loan's payments, each with its note and Change note: staff can't change a note
+        once saved; the boss corrects it here, with why, in the change log."""
+        card = Card(s.EDIT_NOTES_TITLE, s.EDIT_NOTES_HINT)
+        self.note_rows = QVBoxLayout()
+        self.note_rows.setSpacing(6)
+        card.body.addLayout(self.note_rows)
+        self.note_editor = QFrame()
+        editor = QVBoxLayout(self.note_editor)
+        editor.setContentsMargins(0, 8, 0, 0)
+        editor.setSpacing(10)
+        self.note_for = label("", "secondaryStrong", wrap=True)
+        editor.addWidget(self.note_for)
+        self.note_input = QLineEdit()
+        self.note_input.setMaxLength(NOTE_LONGEST)
+        self.note_input.setProperty("scrollsText", True)
+        self.note_input.setPlaceholderText(s.PAYMENT_NOTE_PLACEHOLDER)
+        editor.addLayout(field(s.PAYMENT_NOTE_FIELD, self.note_input))
+        self.note_reason = _note_box(s.REASON_PLACEHOLDER, 2)
+        editor.addLayout(field(s.REASON_LABEL, self.note_reason))
+        self.note_error = message("", "danger")
+        editor.addWidget(self.note_error)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        self.note_cancel = button(s.CANCEL)
+        self.note_save = button(s.SAVE_NOTE, "primary")
+        buttons.addWidget(self.note_cancel)
+        buttons.addWidget(self.note_save)
+        editor.addLayout(buttons)
+        card.body.addWidget(self.note_editor)
+        self.note_saved = message("", "success")
+        card.body.addWidget(self.note_saved)
+        self.note_cancel.clicked.connect(self._close_note)
+        self.note_save.clicked.connect(self._save_note)
+        return card
+
+    def _show_notes(self) -> None:
+        clear_layout(self.note_rows)
+        self.note_buttons: dict[int, QPushButton] = {}
+        payments = [t for t in self.store.repo.transactions_for_loan(self.loan.id)
+                    if t.type in (TxType.REDEEM, TxType.RENEW, TxType.PARTIAL, TxType.ADD_MONEY)]
+        for t in payments:
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            row.addWidget(label(s.payment_note_row(t), "itemDetail", wrap=True), 1)
+            change = button(s.CHANGE_NOTE, "link")
+            change.clicked.connect(lambda _=False, t=t: self._open_note(t))
+            row.addWidget(change, 0, Qt.AlignmentFlag.AlignVCenter)
+            self.note_buttons[t.id] = change
+            self.note_rows.addLayout(row)
+        if not payments:
+            self.note_rows.addWidget(label(s.EDIT_NO_PAYMENTS, "secondary", wrap=True))
+        self.note_editor.hide()
+        self.notes.show()
+
+    def _open_note(self, t: Transaction) -> None:
+        self.note_payment = t
+        self.note_for.setText(s.payment_note_row(t))
+        self.note_input.setText(t.note or "")
+        self.note_reason.clear()
+        _messages(self.note_error, self.note_saved)
+        self.note_editor.show()
+        self.note_input.setFocus()
+
+    def _close_note(self) -> None:
+        self.note_payment = None
+        self.note_editor.hide()
+
+    def _save_note(self) -> None:
+        reason = self.note_reason.toPlainText().strip()
+        if not reason:
+            set_message(self.note_error, s.TYPE_REASON, "danger")
+            self.note_reason.setFocus()
+            return
+        try:
+            changed = self.store.set_payment_note(self.note_payment.id, self.note_input.text(), reason)
+        except RepoError as error:
+            set_message(self.note_error, s.SAVE_FAILED.format(reason=error), "danger")
+            return
+        self._show_notes()
+        set_message(self.note_saved, s.EDIT_SAVED if changed else s.NOTHING_CHANGED, "success" if changed else "info")
 
     def _build_form(self) -> Card:
         card = Card()
@@ -482,8 +572,9 @@ class EditSection(QWidget):
     def show_loan(self, loan: Loan) -> None:
         self.loan = loan
         self.undo()
-        _messages(self.saved)
+        _messages(self.saved, self.note_saved)
         self.form.show()
+        self._show_notes()
 
     def undo(self) -> None:
         """Put back what is saved."""

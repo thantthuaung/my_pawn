@@ -60,7 +60,8 @@ class BossAsk(QFrame):
 
 
 class BossCard(QFrame):
-    def __init__(self, job: WriteJob, today: date, newest: bool):
+    def __init__(self, job: WriteJob, today: date, newest: bool, note: str | None = None):
+        """`note`: staff's note on the payment (11 Dec 2026), the whole of it."""
         super().__init__()
         self.setObjectName("bossCard")
         self.setProperty("newest", newest)
@@ -99,6 +100,8 @@ class BossCard(QFrame):
         first_line = calc.paper_line(job.first_line_date, job.first_line_amount)
         first.addWidget(tabular(label(first_line, "bossFirst", wrap=True)))
         layout.addLayout(first)
+        if note:
+            layout.addWidget(label(s.NOTE_LINE.format(note=note), "bossNote", wrap=True))
 
         box = QFrame()
         box.setObjectName("bossWriteBox")
@@ -222,7 +225,7 @@ class BossScreen(QWidget):
         self._stretch_below()
 
     def _card(self, job: WriteJob) -> BossCard:
-        card = BossCard(job, self.store.today(), job.id == self._newest)
+        card = BossCard(job, self.store.today(), job.id == self._newest, self.store.repo.get_transaction(job.transaction_id).note)
         self.cards.append(card)
         return card
 

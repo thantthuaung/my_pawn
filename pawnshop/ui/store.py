@@ -132,9 +132,10 @@ class Store(QObject):
         self.loans_changed.emit()
         return loans
 
-    def redeem(self, loan_id: int, *, expected_total: int, past_year_ok: int | None = None) -> ActionResult:
+    def redeem(self, loan_id: int, *, expected_total: int, past_year_ok: int | None = None,
+               note: str | None = None) -> ActionResult:
         result = self.repo.redeem(
-            loan_id, today=self.today(), expected_total=expected_total, past_year_ok=past_year_ok
+            loan_id, today=self.today(), expected_total=expected_total, past_year_ok=past_year_ok, note=note
         )
         self.loans_changed.emit()
         if result.closed_jobs:
@@ -142,22 +143,24 @@ class Store(QObject):
         return result
 
     def renew(
-        self, loan_id: int, *, months_paid: Decimal, expected_total: int, past_year_ok: int | None = None
+        self, loan_id: int, *, months_paid: Decimal, expected_total: int, past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> ActionResult:
         result = self.repo.renew(
             loan_id, today=self.today(), months_paid=months_paid, expected_total=expected_total,
-            past_year_ok=past_year_ok,
+            past_year_ok=past_year_ok, note=note,
         )
         self.loans_changed.emit()
         self.jobs_changed.emit()
         return result
 
     def partial_payment(
-        self, loan_id: int, *, principal_paid: int, expected_total: int, past_year_ok: int | None = None
+        self, loan_id: int, *, principal_paid: int, expected_total: int, past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> ActionResult:
         result = self.repo.partial_payment(
             loan_id, today=self.today(), principal_paid=principal_paid, expected_total=expected_total,
-            past_year_ok=past_year_ok,
+            past_year_ok=past_year_ok, note=note,
         )
         self.loans_changed.emit()
         self.jobs_changed.emit()
@@ -172,11 +175,12 @@ class Store(QObject):
     # ------------------------------------------------- money to count (spec 3.12)
 
     def add_money(
-        self, loan_id: int, *, added: int, pay_now: bool, expected_total: int, past_year_ok: int | None = None
+        self, loan_id: int, *, added: int, pay_now: bool, expected_total: int, past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> ActionResult:
         result = self.repo.add_money(
             loan_id, today=self.today(), added=added, pay_now=pay_now, expected_total=expected_total,
-            past_year_ok=past_year_ok,
+            past_year_ok=past_year_ok, note=note,
         )
         self.loans_changed.emit()
         self.jobs_changed.emit()
@@ -204,14 +208,22 @@ class Store(QObject):
         months_paid: Decimal | None = None,
         principal_paid: int | None = None,
         past_year_ok: int | None = None,
+        note: str | None = None,
     ) -> CountJob:
         job = self.repo.send_to_count(
             loan_id, action, today=self.today(), expected_total=expected_total,
-            months_paid=months_paid, principal_paid=principal_paid, past_year_ok=past_year_ok,
+            months_paid=months_paid, principal_paid=principal_paid, past_year_ok=past_year_ok, note=note,
         )
         self.counts_changed.emit()
         self.loans_changed.emit()  # its chip
         return job
+
+    def set_payment_note(self, transaction_id: int, note: str | None, reason: str) -> bool:
+        """Admin: a payment's note corrected, in the change log (11 Dec 2026)."""
+        changed = self.repo.set_payment_note(transaction_id, note, reason)
+        self.loans_changed.emit()
+        self.jobs_changed.emit()  # a receipt for the boss shows the note
+        return changed
 
     def count_job_counted(self, job_id: int) -> ActionResult:
         result = self.repo.count_job_counted(job_id)

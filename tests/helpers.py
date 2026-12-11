@@ -372,6 +372,8 @@ def _text_cut(widget):
     if isinstance(widget, QAbstractButton) and widget.text():
         need = widget.sizeHint().width()
         return f"needs {need} wide, has {widget.width()}" if need > widget.width() + 1 else None
+    if isinstance(widget, QLineEdit) and widget.property("scrollsText") and widget.text():
+        return None  # a note box: a long note scrolls along in it as it is typed (11 Dec 2026)
     if isinstance(widget, QLineEdit) and (widget.text() or widget.placeholderText()):
         # Where QLineEdit draws its text: inside the style's padding and its text margins, less 2px a side.
         option = QStyleOptionFrame()

@@ -742,6 +742,14 @@ def _v20_paper_payments(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE transactions ADD COLUMN paper_ok_by TEXT")
 
 
+def _v21_payment_notes(conn: sqlite3.Connection) -> None:
+    # 11 Dec 2026: staff's short note on a payment, typed at the Counter (or with a paper payment).
+    # A payment keeps it in transactions.note (there from version 1: a forfeit's reason); a payment
+    # sent to be counted keeps it here until Counted ✓ saves the payment.
+    if "note" not in {row[1] for row in conn.execute("PRAGMA table_info(count_jobs)")}:  # (a test's hand-made old copy)
+        conn.execute("ALTER TABLE count_jobs ADD COLUMN note TEXT")
+
+
 # MIGRATIONS[n] upgrades a database from version n to version n + 1.
 # Only ever add new steps at the end; never change a step that has shipped.
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
@@ -765,6 +773,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v18_live_copy,
     _v19_cancelled_payments,
     _v20_paper_payments,
+    _v21_payment_notes,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
