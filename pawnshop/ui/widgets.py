@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pawnshop.ui import icons
+from pawnshop.ui import drawing, icons
 
 # Colours that are drawn in code (icons); everything else is in theme.qss.
 ACCENT = "#16233F"
@@ -398,6 +398,7 @@ class Chip(QLabel):
         set_prop(self, "chip", kind)
         self.setVisible(bool(text))
 
+    @drawing.safely()
     def paintEvent(self, event: QPaintEvent) -> None:
         kind = self.property("chip")
         painter = QPainter(self)
@@ -724,6 +725,7 @@ class Switch(QPushButton):
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
 
+    @drawing.safely()
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

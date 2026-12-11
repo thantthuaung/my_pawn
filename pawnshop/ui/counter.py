@@ -94,7 +94,10 @@ REDEEM, RENEW, PARTIAL, ADD = "redeem", "renew", "partial", "add_money"
 NOW, LATER = "now", "later"  # Add money: the interest now, or later (spec 3.14)
 RECEIPT_LINES_SHOWN = 2  # "Check the receipt" shows the last 2 lines until "Show all"
 LONG_TOTAL = 10_000_000  # from here the total's digits are smaller, to fit beside the buttons at 1366 wide
-TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial", TxType.ADD_MONEY: "add"}
+TYPE_CHIPS = {  # every payment type (11 Dec 2026), though receipts for the boss are only these three
+    TxType.PAWN: "info", TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial",
+    TxType.ADD_MONEY: "add", TxType.FORFEIT: "danger",
+}
 
 fd = calc.format_date
 ks = calc.format_ks

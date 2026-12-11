@@ -31,7 +31,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
-from pawnshop.ui import axora
+from pawnshop.ui import axora, drawing
 from pawnshop.ui import strings as s
 from pawnshop.ui.axora import ROOT, SIZE, THEME, blur, css, draw_blurred, new_image, tinted
 
@@ -702,6 +702,7 @@ class IntroView(QWidget):
         self.setAccessibleName(s.INTRO_NAME)
         self.closing = False  # True when the intro closes it (the user can't, while the app loads)
 
+    @drawing.safely()
     def paintEvent(self, event: QPaintEvent) -> None:
         start = time.perf_counter()
         p = QPainter(self)

@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
 from pawnshop.repo import Repo
-from pawnshop.ui import app_size, screens
+from pawnshop.ui import app_size, drawing, screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.intro import Intro
@@ -125,14 +125,18 @@ def setup_error_log(log_path: Path) -> None:
     log.addHandler(handler)
     log.setLevel(logging.INFO)
 
+    def show_message() -> None:
+        QMessageBox.warning(None, s.ERROR_TITLE, s.UNEXPECTED_ERROR.format(log=log_path))
+
     def handle(exc_type, exc, tb):
         if issubclass(exc_type, KeyboardInterrupt):
             sys.__excepthook__(exc_type, exc, tb)
             return
         log.error("Unexpected error", exc_info=(exc_type, exc, tb))
-        QMessageBox.warning(None, s.ERROR_TITLE, s.UNEXPECTED_ERROR.format(log=log_path))
+        show_message()  # every time: collecting money, saving, a button (drawing errors: ui/drawing.py)
 
     sys.excepthook = handle
+    drawing.show_message = show_message  # an error while drawing: this message once, then the log only
 
 
 def show_boss_screen(boss: BossScreen) -> None:

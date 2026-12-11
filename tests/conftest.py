@@ -95,6 +95,22 @@ def windows_freed():
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+@pytest.fixture(autouse=True)
+def nothing_fails_while_drawing():
+    """No error while drawing, in any test. The app leaves a cell or widget that can't be drawn
+    empty and carries on (pawnshop/ui/drawing.py, 11 Dec 2026), so a test would not notice it by
+    itself. A test that breaks drawing on purpose calls drawing.forget() before it ends."""
+    from pawnshop.ui import drawing
+
+    drawing.forget()
+    yield
+    errors = list(drawing.ERRORS)
+    drawing.forget()
+    drawing.show_message = None
+    if errors:
+        pytest.fail(f"{len(errors)} error(s) while drawing (the app leaves that part empty): {errors[0]}")
+
+
 @pytest.fixture
 def shop(tmp_path, qapp):
     from helpers import Shop

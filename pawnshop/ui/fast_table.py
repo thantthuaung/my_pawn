@@ -43,7 +43,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QScrollArea, QScrollBar, QSizePolicy, QToolTip, QWidget
 
-from pawnshop.ui import icons
+from pawnshop.ui import drawing, icons
 from pawnshop.ui.widgets import TEXT_2, TONES, Chip
 
 CELL_GAP = 28  # 14px either side of a cell
@@ -431,6 +431,7 @@ class FastTable(QWidget):
 
     # ------------------------------------------------------------ drawing
 
+    @drawing.safely()
     def paintEvent(self, event: QPaintEvent) -> None:
         self._lay_out(self.width())
         painter = QPainter(self)
@@ -494,7 +495,8 @@ class FastTable(QWidget):
         focus_href = links[self._current_link % len(links)] if links else None
         for column, cell in enumerate(row.cells):
             x, w = self._xs[column]
-            self._paint_cell(painter, row, column, cell, QRect(x, inside.top(), w, inside.height()), focus_href)
+            with drawing.guarded(painter):  # 11 Dec 2026: a cell that fails is left empty, the table goes on
+                self._paint_cell(painter, row, column, cell, QRect(x, inside.top(), w, inside.height()), focus_href)
         if self.end_width and row.end_tip:
             self._paint_end(painter, index, rect)
 
@@ -517,14 +519,13 @@ class FastTable(QWidget):
         elif isinstance(cell, Rich):
             doc = self._doc(row, column, cell)
             top = rect.top() + (rect.height() - doc.size().height()) / 2
-            painter.save()
-            painter.translate(rect.left(), top)
-            context = QAbstractTextDocumentLayout.PaintContext()
-            context.palette.setColor(QPalette.ColorRole.Text, QColor(ROLES[cell.role][2]))
-            doc.documentLayout().draw(painter, context)
-            if focus_href is not None:
-                self._outline_link(painter, doc, focus_href)
-            painter.restore()
+            with drawing.kept(painter):  # given back even if it fails: the next cells draw as before
+                painter.translate(rect.left(), top)
+                context = QAbstractTextDocumentLayout.PaintContext()
+                context.palette.setColor(QPalette.ColorRole.Text, QColor(ROLES[cell.role][2]))
+                doc.documentLayout().draw(painter, context)
+                if focus_href is not None:
+                    self._outline_link(painter, doc, focus_href)
         else:
             paint_chip(painter, rect, cell.text, cell.kind, self.font_for("chip"), right)
 

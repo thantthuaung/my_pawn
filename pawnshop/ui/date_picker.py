@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from pawnshop import calc
-from pawnshop.ui import icons
+from pawnshop.ui import drawing, icons
 from pawnshop.ui import strings as s
 from pawnshop.ui.widgets import TEXT, TEXT_2, SuffixField, label, set_prop, tabular
 
@@ -215,6 +215,7 @@ class CalendarPopup(QFrame):
         self.pages.addWidget(page)
         return page, buttons
 
+    @drawing.safely()
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

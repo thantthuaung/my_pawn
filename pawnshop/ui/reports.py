@@ -65,7 +65,10 @@ HIDDEN_COLUMNS = (3, 4, 5)  # Interest, Rounding and Loan paid: dots until the b
 # The Entry report's table: item number · type, customer, amount, rate, description.
 ENTRY_WIDTHS = [(172, 0), (150, 10), (110, 0), (110, 0), (180, 14)]
 ENTRY_MONEY_COLUMNS = [2]
-TYPE_CHIPS = {TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial", TxType.ADD_MONEY: "add"}
+TYPE_CHIPS = {  # every payment type (11 Dec 2026), though Reports lists no pawn or forfeit as a payment
+    TxType.PAWN: "info", TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial",
+    TxType.ADD_MONEY: "add", TxType.FORFEIT: "danger",
+}
 LINK_STYLE = "color: #1B4AA8; font-weight: 600;"
 SHOWN_FOR_MS = 5 * 60 * 1000  # the hidden figures show for 5 minutes at most
 DOTS_STYLE = "color: #9AA3B2;"

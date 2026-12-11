@@ -36,6 +36,7 @@ from pawnshop import calc, export
 from pawnshop import records as r
 from pawnshop.records import Filters, RecordList, Row, Sort
 from pawnshop.repo import Loan, Status, Transaction, TxType
+from pawnshop.ui import drawing
 from pawnshop.ui import strings as s
 from pawnshop.ui.date_picker import DateInput
 from pawnshop.ui.fast_table import ROLES, elided, paint_chip, role_font
@@ -53,7 +54,7 @@ CHIP_ROLE = Qt.ItemDataRole.UserRole + 1  # a cell drawn as a chip: its kind
 STATUS_CHIPS = {Status.ACTIVE: "active", Status.DONE: "done", Status.FORFEITED: "danger"}
 TYPE_CHIPS = {
     TxType.PAWN: "info", TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial",
-    TxType.FORFEIT: "danger",
+    TxType.ADD_MONEY: "add", TxType.FORFEIT: "danger",  # Add money was missing until 11 Dec 2026
 }
 # Column widths (None: shares the spare room), the amount columns, and the bold ones.
 WIDTHS = {
@@ -142,7 +143,12 @@ class RecordsModel(QAbstractTableModel):
     def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(HEADINGS[self.which])
 
+    @drawing.safely(None)  # 11 Dec 2026: for Qt, an error gives nothing (the delegate draws with cell())
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> object:
+        return self.cell(index, role)
+
+    def cell(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> object:
+        """What a cell shows (Qt's data), but an error is raised: the cell is then left empty."""
         if not index.isValid():
             return None
         text = self.cells[index.row()][index.column()]
@@ -162,6 +168,7 @@ class RecordsModel(QAbstractTableModel):
                 return TYPE_CHIPS[record.type]
         return None
 
+    @drawing.safely(None)
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole) -> object:
         if orientation != Qt.Orientation.Horizontal:
             return None
@@ -224,25 +231,26 @@ class CellDelegate(QStyledItemDelegate):
 
     def text_in(self, index: QModelIndex, width: int) -> str:
         """The cell's text as drawn in `width`: whole, or cut with "…"."""
-        return elided(index.data(), QFontMetrics(self.cell_font(index)), width)
+        return elided(index.model().cell(index), QFontMetrics(self.cell_font(index)), width)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
-        item = QStyleOptionViewItem(option)
-        self.initStyleOption(item, index)
-        item.text = ""
-        self.view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, self.view)
-        rect = option.rect.adjusted(CELL_PAD_X, 0, -CELL_PAD_X, 0)
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        kind = index.data(CHIP_ROLE)
-        if kind is not None:
-            paint_chip(painter, rect, index.data(), kind, self.font_for("chip"))
-        else:
-            brush = index.data(Qt.ItemDataRole.ForegroundRole)  # "–" is grey
-            painter.setFont(self.cell_font(index))
-            painter.setPen(brush.color() if brush is not None else QColor(ROLES[self.role(index)][2]))
-            painter.drawText(rect, index.data(Qt.ItemDataRole.TextAlignmentRole), self.text_in(index, rect.width()))
-        painter.restore()
+        with drawing.guarded(painter):  # 11 Dec 2026: a cell that fails is left empty, the table goes on
+            item = QStyleOptionViewItem(option)
+            self.initStyleOption(item, index)
+            item.text = ""
+            self.view.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, self.view)
+            rect = option.rect.adjusted(CELL_PAD_X, 0, -CELL_PAD_X, 0)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            model = index.model()  # its cell(), not data(): an error stops this cell here, so it stays empty
+            kind = model.cell(index, CHIP_ROLE)
+            if kind is not None:
+                paint_chip(painter, rect, model.cell(index), kind, self.font_for("chip"))
+            else:
+                brush = model.cell(index, Qt.ItemDataRole.ForegroundRole)  # "–" is grey
+                painter.setFont(self.cell_font(index))
+                painter.setPen(brush.color() if brush is not None else QColor(ROLES[self.role(index)][2]))
+                align = model.cell(index, Qt.ItemDataRole.TextAlignmentRole)
+                painter.drawText(rect, align, self.text_in(index, rect.width()))
 
 
 class RecordsTable(QTableView):

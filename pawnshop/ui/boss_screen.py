@@ -25,7 +25,10 @@ from pawnshop.ui import strings as s
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import Batches, Chip, clear_layout, label, scroll_area, set_prop, tabular
 
-TYPE_CHIPS = {TxType.RENEW: "renew", TxType.PARTIAL: "partial", TxType.ADD_MONEY: "add"}
+TYPE_CHIPS = {  # every payment type (11 Dec 2026), though receipts for the boss are only these three
+    TxType.PAWN: "info", TxType.REDEEM: "active", TxType.RENEW: "renew", TxType.PARTIAL: "partial",
+    TxType.ADD_MONEY: "add", TxType.FORFEIT: "danger",
+}
 ASK_POLL_MS = 250
 
 

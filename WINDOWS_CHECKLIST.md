@@ -2,8 +2,13 @@
 
 The long version of each step is in README.md, "Build the Windows app on the shop PC".
 
+**The shop laptop:** Lenovo IdeaPad 1 15AMN7, 15.6", 1920 × 1080, Ryzen 5 7520U,
+8 GB (5.7 GB usable), Windows 11 Home. Its USB-C is data only (no picture), so it
+shows **one** external monitor, on **HDMI**.
+
 **Bring:** `shwe-tha-min.zip` on a USB stick, a USB drive for backups, and the
-second monitor plugged in. The PC needs internet for steps 1 and 3.
+second monitor plugged into the laptop's **HDMI** port. The PC needs internet for
+steps 1 and 3.
 
 ## 1. Install Python 3.12
 
@@ -156,9 +161,10 @@ venv\Scripts\python scripts\time_lists.py
 - [ ] **Customer screen:** press the two people button in the header. It opens and
   shows the shop name. Send a loan to count: its name and amount appear on it at
   once. Press **Counted ✓**: the line disappears. Close the app and open it again:
-  the window opens again. With **three screens**, check it opens on its own screen,
-  then try Admin → **Screens**: picking the Boss screen's screen swaps them. Read it
-  from where a customer stands.
+  the window opens again. The laptop has two screens at most (its own and the HDMI
+  monitor), so it opens as a **normal window**: drag it where a customer can read
+  it. Then try Admin → **Screens**: picking the HDMI monitor for the Customer screen
+  swaps them; pick them back. Read it from where a customer stands.
 - [ ] **USB backup:** Admin → Backup → **Back up now** → pick the USB drive. A
   new `.db` file is on the drive.
 - [ ] Close the app with its **X** (not by closing Command Prompt). A new file

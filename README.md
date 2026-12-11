@@ -75,7 +75,7 @@ The app opens maximized and needs 1366×690 inside its window: a 1366×768
 screen at 100% display scaling, less the taskbar (40 pixels, 48 on Windows 11)
 and the window's title bar.
 
-A screen with less room, such as a 13-inch laptop at 1920×1080 and 150%
+A screen with less room, such as the shop's 15.6-inch laptop at 1920×1080 and 150%
 (1280×720 of room), draws the main window smaller by itself, at the largest
 size that fits (93% on that laptop), so nothing is cut off and Windows can
 stay at 150% for other programs. Text stays sharp: Qt draws it at that size.

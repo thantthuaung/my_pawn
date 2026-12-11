@@ -781,8 +781,9 @@ Added 7 Nov 2026. A separate read-only window for customers to read from a few m
 
 ### 6.11 App size (small screens)
 
-Added 14 Nov 2026. The shop laptop is 13 inch, 1920 × 1080 at 150% scale, so Windows gives programs 1280 × 720 of room, less the taskbar. The main window needs 1366 × 690 inside it (section 7), so its right side and its bottom were cut off: the Yes/No under "Does the paper now end with…", the Collect button's text. The owner keeps 150% for the other programs, so the app fits by itself.
+Added 14 Nov 2026. The shop laptop is a Lenovo IdeaPad 1 15AMN7: 15.6 inch, 1920 × 1080 at 150% scale (corrected 11 Dec 2026: not 13 inch), so Windows gives programs 1280 × 720 of room, less the taskbar. The main window needs 1366 × 690 inside it (section 7), so its right side and its bottom were cut off: the Yes/No under "Does the paper now end with…", the Collect button's text. The owner keeps 150% for the other programs, so the app fits by itself.
 
+- **The shop laptop** (11 Dec 2026): Lenovo IdeaPad 1 15AMN7, 15.6 inch, 1920 × 1080, AMD Ryzen 5 7520U, 8 GB of memory (5.7 GB usable), Windows 11 Home. Its USB-C port carries data only, no picture, so it shows **one external monitor**, on HDMI: two screens in all, the laptop's own and that monitor. With nothing picked in Admin → Screens, the Boss screen has the monitor and the Customer screen opens as a normal window (6.10).
 - **Fit to screen** (the default): on start, the app measures the room on the main window's screen: its size after the taskbar, less a maximized window's title bar. If that is less than 1366 × 690, the main window is drawn smaller, at the largest whole percent at which 1366 × 690 fits. On the shop laptop that is 93%, which gives 1376 × 697 inside the window. With room enough it stays at 100%, never larger.
 - **Drawn smaller, not shrunk like a picture:** Qt's own scaling for that screen does it, so text, lines and icons are drawn sharp at the smaller size. The intro, every tab, pop-ups and message boxes on that screen are smaller in the same way.
 - **The Boss screen and the Customer screen keep their own size** on their own monitors; only the main window's screen changes. (Opened as a normal window on the main screen, they are smaller with it.)
@@ -948,6 +949,8 @@ The interface must feel modern, calm and very easy to use at a busy counter.
   - how to build the Windows `.exe` with PyInstaller on the shop PC
   - how to back up and restore
 - Log errors to a file next to the database. Show staff a friendly message, never a raw traceback.
+  - **An error while drawing** (11 Dec 2026, after the shop laptop's History → Table → Payments opened the message again and again: its chips had no Add money, and each repaint failed again): the cell, chip or widget that can't be drawn is left empty and the rest of the screen is drawn and keeps working. The first time, the message shows once, after the drawing; the same error again (the same kind, in the same place) is only written to the log, until the app starts again. Every other error (collecting money, saving) still shows the message each time.
+  - **Every table of names, chips or colours keyed by one of the app's lists** (payment types, statuses, item types, Diary events, case states, the phones' kinds, Boss OK's words) has every member of that list; a test finds these tables by itself and fails on a missing one, so a new choice can't be missed. A test draws every screen with a record of every kind, and any error while drawing fails the test it happened in.
 
 ## 9. Build phases (stop after each one)
 
