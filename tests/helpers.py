@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from PySide6 import QtGui
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QPainterPath, QTextLayout
+from PySide6.QtGui import QFontMetricsF, QPainterPath, QTextLayout
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -39,7 +39,7 @@ from pawnshop.repo import CaseStep, NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.fast_table import BURMESE_LETTERS, FastTable, line_height
 from pawnshop.ui.lock import new_password_problem
-from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
+from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow, TabBar, weighed
 from pawnshop.ui.phone_service import PhoneService
 from pawnshop.ui.store import Store
 from pawnshop.ui.widgets import Label, letters
@@ -423,6 +423,15 @@ def _burmese_cut(widget):
     if isinstance(widget, QTabBar):
         for index in range(widget.count()):
             text = widget.tabText(index)
+            option = QStyleOptionTab()
+            widget.initStyleOption(option, index)
+            room = widget.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, option, widget).width()
+            # Its name in each weight theme.qss draws it in (a chosen tab's is bolder): it must fit,
+            # or the Mac's style cuts it short with "…" ("ကောင်…", 11 Dec 2026) and others clip it.
+            for weight in TabBar.WEIGHTS:
+                need = QFontMetricsF(weighed(widget.font(), weight)).horizontalAdvance(text)
+                if need > room + 0.5:
+                    return f"tab {text!r}: needs {need:.1f} wide in weight {weight.value}, has {room}"
             if BURMESE_LETTERS.search(text):
                 option = QStyleOptionTab()
                 widget.initStyleOption(option, index)

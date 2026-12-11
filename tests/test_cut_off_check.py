@@ -107,7 +107,10 @@ def test_a_box_with_burmese_needs_a_whole_burmese_line(qapp, window):
 
 
 def test_a_burmese_tab_cut_at_the_top_or_bottom_is_found(qapp, window):
-    tabs = QTabBar(window)
+    from pawnshop.ui.main_window import TabBar
+
+    tabs = TabBar()  # the app's: wide enough for its names (a plain one is found too narrow, below)
+    tabs.setParent(window)
     tabs.addTab("Counter")
     tabs.addTab(WORDS)
     tabs.move(0, 0)
@@ -132,3 +135,38 @@ def test_widgets_drawn_over_one_beside_them_are_found(qapp, window):
     two.move(100, 10)  # 30 px over the first
     found = cut_off(window)
     assert found == ["QPushButton 'Redeem' drawn over QPushButton 'Renew'"]
+
+
+def test_a_tab_name_too_wide_in_its_bolder_weight_is_found_and_the_apps_tabs_have_room(qapp, window):
+    """11 Dec 2026: Qt measures a tab with the plain font, but theme.qss draws the names at 500,
+    and the chosen one at 600: on the Mac "ကောင်တာ" came out "ကောင်…". A plain tab bar is found
+    out; the app's (main_window.TabBar) is as wide as each name in either weight, and never cuts one."""
+    from PySide6.QtCore import Qt
+
+    from pawnshop.ui.main_window import TabBar
+
+    names = ["ကောင်တာ", "Night entry", "Lost receipts", "Counter"]
+    window.resize(900, 300)  # room for every tab: no scroll arrows
+    plain = QTabBar(window)
+    for name in names:
+        plain.addTab(name)
+    plain.setStyleSheet("QTabBar::tab { padding: 0px 2px; }")  # no padding to hide it in
+    plain.adjustSize()
+    window.show()
+    qapp.processEvents()
+    assert [problem for problem in cut_off(window) if "wide in weight" in problem]
+    plain.hide()
+    tabs = TabBar()
+    tabs.setParent(window)
+    for name in names:
+        tabs.addTab(name)
+    tabs.setStyleSheet("QTabBar::tab { padding: 0px 2px; }")
+    tabs.adjustSize()
+    tabs.show()
+    qapp.processEvents()
+    assert tabs.elideMode() == Qt.TextElideMode.ElideNone
+    for index in range(tabs.count()):
+        tabs.setCurrentIndex(index)  # chosen: drawn bolder
+        tabs.adjustSize()  # as the header's layout does
+        qapp.processEvents()
+        assert cut_off(window) == [], tabs.tabText(index)

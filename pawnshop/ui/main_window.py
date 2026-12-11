@@ -8,12 +8,13 @@ receipts is open to staff, with a count of the customers due back today."""
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QCloseEvent, QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtGui import QCloseEvent, QFont, QFontMetricsF, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -50,6 +51,12 @@ BOSS_TEXT_FROM = 1500
 CUSTOMER_TEXT_FROM = 1700  # and the Customer screen button
 
 
+def weighed(font: QFont, weight: QFont.Weight) -> QFont:
+    heavier = QFont(font)
+    heavier.setWeight(weight)
+    return heavier
+
+
 class TabBar(QTabBar):
     """The header's tabs. The last one, Lost receipts, can carry a count pill (the
     customers due back today): while it does, theme.qss gives that tab room on the
@@ -57,9 +64,14 @@ class TabBar(QTabBar):
     style puts it, not inside the tab's padding."""
 
     PILL_RIGHT = 10 + 2  # the tab's right padding and the gap after it (theme.qss)
+    # The weights theme.qss draws a tab's name in: 500, and 600 for the chosen tab. Qt measures a
+    # tab with the plain font, so a name was a pixel or two wider than its room, and the Mac's
+    # style cut it short: "ကောင်…" (11 Dec 2026). Each tab is as wide as its widest name.
+    WEIGHTS = (QFont.Weight.Medium, QFont.Weight.DemiBold)
 
     def __init__(self):
         super().__init__()
+        self.setElideMode(Qt.TextElideMode.ElideNone)  # a name is never cut short, on any computer
         self.badge = Chip("", "tabBadge")
         self.badge.setParent(self)
         self.badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -71,6 +83,13 @@ class TabBar(QTabBar):
         set_prop(self, "badge", n > 0)
         self.badge.setVisible(n > 0)
         self._place_badge()
+
+    def tabSizeHint(self, index: int) -> QSize:
+        size = super().tabSizeHint(index)
+        text = self.tabText(index)
+        plain = QFontMetricsF(self.font()).horizontalAdvance(text)
+        widest = max(QFontMetricsF(weighed(self.font(), weight)).horizontalAdvance(text) for weight in self.WEIGHTS)
+        return QSize(size.width() + max(0, math.ceil(widest - plain)) + 1, size.height())
 
     def tabLayoutChange(self) -> None:
         super().tabLayoutChange()
