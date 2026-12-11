@@ -2018,12 +2018,67 @@ def screen_label(number: int, name: str, width: int, height: int) -> str:
 
 
 APP_SIZE_FIELD = "App size"
-APP_SIZE_NAMES = {"fit": "Fit to screen", "100": "100%", "90": "90%", "80": "80%"}
+APP_SIZE_NAMES = {"fit": "Fit to screen", "100": "100%", "90": "90%", "80": "80%", "75": "75%", "67": "67%"}
 APP_SIZE_HINT = (
     "How large the main window's text and buttons are drawn. Fit to screen draws it smaller only when "
     "this screen has less room than the app needs ({width} × {height}), as on a laptop at 150%. "
-    "The Boss screen and Customer screen keep their size. A change applies the next time the app starts."
+    "The Boss screen and Customer screen keep their size. To change it, the app starts again by itself."
 )
+
+
+def app_size_looks(own: int, fit: int) -> str:
+    """Under the choices: what each looks like on this screen (11 Dec 2026). `own`: the screen's own
+    scale (Windows' 125%); `fit`: what Fit to screen gives here.
+    Windows is at 125% on this screen. … 80%: looks like 100%. …"""
+    lines = [f"Windows is at {own}% on this screen." if own != 100 else "Windows is at 100% on this screen."]
+    for choice, name in APP_SIZE_NAMES.items():
+        percent = fit if choice == "fit" else int(choice)
+        looks = round(own * percent / 100)
+        if percent > fit:
+            what = "too big for this screen: its right side and bottom are cut off."
+        elif percent == 100:
+            what = f"as big as Windows makes it ({own}%)." if own != 100 else "as big as Windows makes it."
+        else:
+            what = f"looks like {looks}%."
+        lines.append(f"{name} ({percent}% here): {what}" if choice == "fit" else f"{name}: {what}")
+    return "\n".join(lines)
+
+
+# Changing the size: the app starts again by itself (11 Dec 2026)
+SIZE_NOT_CHANGED_TITLE = "Size not changed yet"
+SIZE_RESTART_TITLE = "Change the size"
+SIZE_CHANGED = "Size changed to {size}"
+RESTART_OTHER_RECORDS = (
+    "The app started again with other records ({found}), not the ones it had open ({wanted}). "
+    "Nothing was opened. Open the app from the desktop icon."
+)
+OPEN_COUNTER_LOAN = "Counter: {name}'s loan is open."
+OPEN_COUNTER_SEARCH = "Counter: a search is typed."
+OPEN_COUNTER_STRIP = "Counter: a receipt for the boss is being answered."
+OPEN_COUNTER_PAPER = "Counter: payments taken on paper are being entered."
+OPEN_NIGHT_TYPING = "Night entry: a loan is being typed."
+OPEN_LOST = "Lost receipts: a search, a case or a step is being typed."
+OPEN_ADMIN_EDIT = "Admin → Edit a loan: changes not saved."
+OPEN_ADMIN_PHONE = "Admin → Boss's phones: a phone is being added."
+OPEN_BOSS_ASKED = "The boss's phone is being asked to OK something."
+
+
+def open_night_unsaved(n: int) -> str:
+    return f"Night entry: {n} loan{'' if n == 1 else 's'} not saved."
+
+
+def open_money_to_count(n: int) -> str:
+    return f"Money to count: {n} waiting to be counted."
+
+
+def finish_first(things: list[str]) -> str:
+    """Not changed yet. Finish these first: …"""
+    return "Not changed yet. Finish these first, then choose the size again:\n\n" + "\n".join(f"• {thing}" for thing in things)
+
+
+def size_restart_question(size: str) -> str:
+    return (f"The app starts again now at {size}.\n\n"
+            "If the app doesn't open again by itself, open it from the desktop icon.")
 
 
 def app_size_now(percent: int | None, room: tuple[int, int] | None, saved: str, started_with: str) -> str:

@@ -2281,6 +2281,21 @@ class CounterScreen(QWidget):
         self.stack.setCurrentWidget(self.result_page)
         self.next_button.setFocus()
 
+    def what_is_open(self) -> list[str]:
+        """What starting the app again would lose (Admin → Screens → App size, 11 Dec 2026)."""
+        found = []
+        if self.stack.currentWidget() is self.paper_scroll and self.paper_page.form.isEnabled():
+            found.append(s.OPEN_COUNTER_PAPER)
+        if self.loan is not None:
+            found.append(s.OPEN_COUNTER_LOAN.format(name=self.loan.customer_name))
+        elif self.date_input.edit.text().strip() or self.amount_input.text().strip():
+            found.append(s.OPEN_COUNTER_SEARCH)
+        asking = [card for card in self.strip.cards
+                  if card.confirm.isVisibleTo(card) or (card.cancel_ask is not None and card.cancel_ask.isVisibleTo(card))]
+        if asking:
+            found.append(s.OPEN_COUNTER_STRIP)
+        return found
+
     def next_customer(self) -> None:
         self.cancelled_note.hide()
         self.loan = None

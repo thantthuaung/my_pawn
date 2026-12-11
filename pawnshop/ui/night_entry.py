@@ -777,6 +777,14 @@ class NightEntryScreen(QWidget):
         self.notice.set(s.saved_text(count, total), "success", body)
         self.name_input.setFocus()
 
+    def what_is_open(self) -> list[str]:
+        """What starting the app again would lose (Admin → Screens → App size, 11 Dec 2026)."""
+        found = [s.open_night_unsaved(self.unsaved_count())] if self.unsaved_count() else []
+        boxes = (self.name_input, self.address_input, self.amount_input, self.description_input)
+        if self.editing is not None or any(box.text().strip() for box in boxes):
+            found.append(s.OPEN_NIGHT_TYPING)
+        return found
+
     def unsaved_count(self) -> int:
         return len(self.entries)
 

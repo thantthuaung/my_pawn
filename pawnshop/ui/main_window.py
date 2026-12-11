@@ -13,7 +13,7 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QFont, QFontMetricsF, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
@@ -124,6 +124,10 @@ class MainWindow(QMainWindow):
         self.customer_screen = CustomerScreen(store)
         self.closing = False
         self.starting = False
+        # Started again by the app itself (Admin → Screens → App size): the note it shows, and which
+        # other windows were open, for app.py to start it again with (11 Dec 2026).
+        self.restart_note: str | None = None
+        self.reopen: list[str] = []
         self.setWindowTitle(s.APP_TITLE)
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
 
@@ -175,6 +179,9 @@ class MainWindow(QMainWindow):
         self.backup_warning = Chip("", "warning")
         self.backup_warning.hide()
         when.addWidget(self.backup_warning, 0, Qt.AlignmentFlag.AlignRight)
+        self.note_chip = Chip("", "success")  # after the app started again: "Size changed to 80%"
+        self.note_chip.hide()
+        when.addWidget(self.note_chip, 0, Qt.AlignmentFlag.AlignRight)
         when.addStretch()
         row.addLayout(when)
         self.lock_button = button(s.LOCK, icon="lock")
@@ -359,6 +366,53 @@ class MainWindow(QMainWindow):
         """The shop's backup phone away 30 minutes in shop hours: said in the header (24 Nov 2026)."""
         self.backup_warning.set(self.store.backup_phone_warning(), "warning")
 
+    # ------------------------------------------------------- the size (11 Dec 2026)
+
+    NOTE_MS = 30_000  # how long "Size changed to 80%" shows
+
+    def what_is_open(self) -> list[str]:
+        """Everything half done, which starting the app again would lose: each screen says."""
+        found = [*self.counter.what_is_open(), *self.night_entry.what_is_open()]
+        waiting = len(self.store.repo.waiting_count_jobs())
+        if waiting:
+            found.append(s.open_money_to_count(waiting))
+        found += [*self.lost.what_is_open(), *self.admin.what_is_open()]
+        if self.store.phones is not None and self.store.phones.signin.asking() is not None:
+            found.append(s.OPEN_BOSS_ASKED)
+        return found
+
+    def change_size(self, choice: str) -> bool:
+        """Admin → Screens → App size: Qt sets the size as the app starts, so the app starts again,
+        by itself: only once nothing is open, and after a Yes. True if it is starting again."""
+        open_now = self.what_is_open()
+        if open_now:
+            QMessageBox.warning(self, s.SIZE_NOT_CHANGED_TITLE, s.finish_first(open_now))
+            return False
+        size = s.APP_SIZE_NAMES[choice]
+        answer = QMessageBox.question(
+            self, s.SIZE_RESTART_TITLE, s.size_restart_question(size),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        self.store.set_app_size(choice)
+        self.restart(s.SIZE_CHANGED.format(size=size))
+        return True
+
+    def restart(self, note: str) -> None:
+        """Close as usual (its backup), but as one going to start again: no closing summary to the
+        boss's phones, and the windows open now open again (app.py starts it, with the same command
+        and the same records)."""
+        log.info("Starting again: %s", note)
+        self.restart_note = note
+        self.reopen = ["boss"] if self.boss_screen.isVisible() else []
+        self.close()
+
+    def show_note(self, note: str) -> None:
+        """After starting again: what changed, under the date, for a while."""
+        self.note_chip.set(note, "success")
+        QTimer.singleShot(self.NOTE_MS, self.note_chip.hide)
+
     def closeEvent(self, event: QCloseEvent) -> None:
         unsaved = self.night_entry.unsaved_count()
         if unsaved and not self.close_anyway(unsaved):
@@ -375,7 +429,8 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error):
             log.error("The automatic backup when closing failed", exc_info=True)
         self.closing = True
-        self.store.check_closing(app_closing=True)  # before closing time: the closing summary goes now (0.2.4)
+        if self.restart_note is None:  # starting again is not closing for the day: no summary then
+            self.store.check_closing(app_closing=True)  # before closing time: the closing summary goes now (0.2.4)
         self.store.day_timer.stop()  # the app is ending: no more looks at the clock
         self.boss_screen.close()
         self.customer_screen.close()

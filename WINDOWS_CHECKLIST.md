@@ -94,11 +94,24 @@ venv\Scripts\python scripts\time_lists.py
 - [ ] **Given back:** click the slim "receipts for the boss" bar at the top, then
   **Given back** on a card. "Does the paper now end with …?" shows with **No, back
   to boss** and **Yes, given back** both in view. Press **No, back to boss**.
-- [ ] **Other sizes:** Admin → Screens → App size → **90%**. It says "90% from the
-  next start". Close the app and open the sample again: everything is a little
-  smaller and still sharp. Do the same with **80%** and **100%** (at 100% on this
-  laptop the right side and the bottom are cut off again; that is expected).
-  Then choose **Fit to screen** again, and close and open the app once more.
+- [ ] **Other sizes, and the app starting again by itself** (11 Dec 2026), with the
+  sample opened from its practice icon (`PawnShop.exe --sample`):
+  - Under the sizes it says what each looks like here ("Windows is at 150% on this
+    screen … 67%: looks like 100%").
+  - On the Counter, find a customer and leave the loan open. Admin → Screens →
+    **80%**: it says "Not changed yet. Finish these first" with the Counter's loan.
+    Press OK: the size stays. Go back to the Counter and press **Next customer**.
+  - Open the **Boss screen**. Admin → Screens → **80%**: it asks "The app starts again
+    now at 80%". Press **Yes**. The app closes and opens again by itself within a few
+    seconds, with no intro: still the **SAMPLE DATA**, "Size changed to 80%" under the
+    date, the Boss screen open again, everything a little smaller and sharp. The boss's
+    phones reconnect by themselves.
+  - If the app doesn't open again by itself: open it from the desktop icon, and send
+    `D:\PawnShop\Data\pawnshop_sample.log`.
+  - Do the same with **67%** and **100%** (at 100% on this laptop the right side and
+    the bottom are cut off again; that is expected). Then choose **Fit to screen**.
+  - With Windows at **125%** (Settings → System → Display → Scale), **80%** looks as
+    Windows at 100%. Put Windows back as it was.
 - [ ] **Burmese words** (11 Dec 2026): the first tab says **ကောင်တာ**, and on the
   Counter the four choices say ရွေး · တိုးရှင်း · ရင်းသွင်း · ထပ်ယူ. Find a loan pawned
   14 months ago: its card has the red **ရက်လွန်နေပါသည်။**. Nothing is cut off at the top

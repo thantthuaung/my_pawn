@@ -9,15 +9,16 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sqlite3
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QProcess, Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QKeyEvent, QTextLayout
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
@@ -165,9 +166,13 @@ class Startup(QObject):
     GRACE_MS = 300  # how long the first frame waits for the database before moving
     POLL_MS = 15
 
-    def __init__(self, db_path: Path, sample: bool, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, db_path: Path, sample: bool, clock: Callable[[], float] = time.monotonic,
+                 restarted: str | None = None, reopen: Sequence[str] = ()):
+        """`restarted`: started again by the app itself (App size, 11 Dec 2026), with this note to
+        show; no intro then. `reopen`: the other windows open before ("boss")."""
         super().__init__()
         self.db_path, self.sample = db_path, sample
+        self.restarted, self.reopen = restarted, list(reopen)
         # Admin → Screens → Words (11 Dec 2026): the shop's Burmese words, or English everywhere.
         # The screens read their texts as they are built, so before any of them is.
         s.use_words(app_size.saved_setting(db_path, WORDS) or WORDS_BURMESE)
@@ -227,11 +232,16 @@ class Startup(QObject):
         self.intro.over(window)
         # Maximized: on a 1366×768 screen a normal window would reach under the taskbar.
         window.showMaximized()
-        if screens.targets(repo).boss is not None:
+        if screens.targets(repo).boss is not None or "boss" in self.reopen:
             show_boss_screen(boss)
         window.reopen_customer_screen()
         window.activateWindow()  # the keyboard stays on the Counter, not the other screens
-        self.intro.start()
+        if self.restarted:  # started again by the app itself: straight to the Counter, saying why
+            self.intro.finish()
+            window.show_note(self.restarted)
+            log.info("Started again: %s", self.restarted)
+        else:
+            self.intro.start()
         font = QApplication.instance().font()
         burmese = ", ".join(sorted(burmese_families(font))) or "nothing"
         log.info("Started with %s, font %s, Burmese in %s", self.db_path, QFontInfo(font).family(), burmese)
@@ -259,9 +269,60 @@ def new_app() -> QApplication:
     return app
 
 
+# What the app adds to its own command when it starts itself again (Admin → Screens → App size,
+# 11 Dec 2026): the note to show, the records it had open (it opens no others), the windows to open.
+RESTARTED, RECORDS, REOPEN = "--restarted", "--records", "--reopen"
+
+
+def own_arguments(argv: Sequence[str]) -> list[str]:
+    """The arguments the app was started with, without what a restart added to them."""
+    own, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+        elif arg in (RESTARTED, RECORDS, REOPEN):
+            skip = True
+        elif arg.split("=", 1)[0] not in (RESTARTED, RECORDS, REOPEN):
+            own.append(arg)
+    return own
+
+
+def restart_command(argv: Sequence[str], note: str, reopen: Sequence[str], records: Path, *,
+                    frozen: bool | None = None, executable: str | None = None,
+                    module: str | None = None) -> tuple[str, list[str]]:
+    """How to start the app again exactly as it was started: the same program and arguments (the
+    practice icon's --sample too), with the note, the records it has open and the windows to open
+    again. It runs with this app's own environment, so the same records folder (PAWNSHOP_DATA_DIR).
+    The built app is its own program; from the source, Python runs the same module (`python -m`)."""
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    executable = sys.executable if executable is None else executable
+    if module is None:
+        spec = getattr(sys.modules.get("__main__"), "__spec__", None)
+        module = spec.name if spec is not None else None
+    start = [] if frozen else (["-m", module] if module else [sys.argv[0]])
+    extra = [RESTARTED, note, RECORDS, str(records)] + ([REOPEN, ",".join(reopen)] if reopen else [])
+    return executable, [*start, *own_arguments(argv), *extra]
+
+
+def start_again(argv: Sequence[str], window: MainWindow, records: Path) -> bool:
+    """Once the app has closed (its records and the phones' port free): start it again."""
+    program, arguments = restart_command(argv, window.restart_note or "", window.reopen, records)
+    started = QProcess.startDetached(program, arguments, os.getcwd())
+    ok = started[0] if isinstance(started, tuple) else bool(started)
+    if ok:
+        log.info("Started again with: %s %s", program, " ".join(arguments))
+    else:
+        log.error("Could not start again with: %s %s", program, " ".join(arguments))
+    return ok
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description="Pawn shop counter app")
     parser.add_argument("--sample", action="store_true", help="open the sample database")
+    parser.add_argument(RESTARTED, help=argparse.SUPPRESS)
+    parser.add_argument(RECORDS, help=argparse.SUPPRESS)
+    parser.add_argument(REOPEN, default="", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     app = new_app()
@@ -269,6 +330,11 @@ def main(argv: list[str] | None = None) -> int:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     log_path = db_path.with_suffix(".log")
     setup_error_log(log_path)
+    if args.records and Path(args.records).resolve() != db_path.resolve():
+        # Started again by itself, but it would open other records: never (11 Dec 2026)
+        log.error("Started again with other records: %s, not %s. Nothing was opened.", db_path, args.records)
+        QMessageBox.critical(None, s.ERROR_TITLE, s.RESTART_OTHER_RECORDS.format(found=db_path, wanted=args.records))
+        return 1
     # Admin's App size (spec 6.11): on a screen with too little room, the app is made again,
     # drawing the main window smaller. Before anything else uses the app.
     app = app_size.start(app, db_path, new_app)
@@ -280,10 +346,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if paths.is_overridden():
         log.warning("%s is set: using %s, not the shop's data folder", paths.DATA_DIR_VARIABLE, paths.data_folder())
-    startup = Startup(db_path, args.sample)
+    startup = Startup(db_path, args.sample, restarted=args.restarted, reopen=[w for w in args.reopen.split(",") if w])
     code = app.exec()
     if startup.conn is not None:
         startup.conn.close()
+    if startup.window is not None and startup.window.restart_note:
+        start_again(argv, startup.window, db_path)
     return code
 
 

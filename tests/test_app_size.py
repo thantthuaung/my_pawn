@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel
 from PySide6.QtTest import QTest
 
 from helpers import PASSWORD, TODAY, add_app, cut_off, fully_visible
@@ -60,10 +61,11 @@ def test_it_is_always_the_largest_size_that_fits():
                 assert fits(width, height, percent)
 
 
-def test_100_90_and_80_are_what_they_say_whatever_the_room():
+def test_100_90_80_75_and_67_are_what_they_say_whatever_the_room():
     for room in [(1280, 649), (1920, 1040)]:
-        assert [percent_for(choice, room) for choice in ("100", "90", "80")] == [100, 90, 80]
+        assert [percent_for(choice, room) for choice in ("100", "90", "80", "75", "67")] == [100, 90, 80, 75, 67]
     assert percent_for("fit", (1280, 649)) == 93
+    assert percent_for("fit", (1536, 785)) == 100  # Windows at 125%: room enough, so Fit stays at 100%
 
 
 # ------------------------------------------------------- what Qt is told
@@ -85,6 +87,17 @@ def test_below_1_the_whole_app_is_scaled_and_the_other_screens_get_it_back():
     for index, (_, own) in enumerate(screens[1:], 1):  # each other screen ends where it was
         factor = float(qt_environment(80, screens, 0)["QT_SCREEN_SCALE_FACTORS"].split(";")[index - 1].split("=")[1])
         assert factor * 0.8 == pytest.approx(own)
+
+
+def test_exactly_1_goes_the_whole_app_way_as_qt_ignores_a_screen_factor_of_1():
+    """Windows at 125% and 80%: exactly 1. Told as the main screen's own factor, Qt left it at 1.25,
+    so 80% changed nothing (found 11 Dec 2026)."""
+    assert qt_environment(80, [("Laptop", 1.25)], 0) == {"QT_SCALE_FACTOR": "0.8"}
+    assert qt_environment(80, [("Laptop", 1.25), ("Boss", 1.0)], 0) == {
+        "QT_SCALE_FACTOR": "0.8", "QT_SCREEN_SCALE_FACTORS": "Boss=1.25",
+    }
+    assert qt_environment(90, [("Laptop", 1.25)], 0) == {"QT_SCREEN_SCALE_FACTORS": "Laptop=1.125"}
+    assert qt_environment(67, [("Laptop", 1.5)], 0) == {"QT_SCREEN_SCALE_FACTORS": "Laptop=1.005"}
 
 
 def test_screens_with_one_name_go_by_place_with_every_screen_listed():
@@ -115,12 +128,12 @@ def test_the_choice_is_read_before_the_app_opens_the_database(tmp_path):
     assert saved_choice(not_a_database) == "fit"
 
 
-def test_only_the_four_choices_are_kept(tmp_path):
+def test_only_the_six_choices_are_kept(tmp_path):
     conn = db.connect(tmp_path / "pawnshop.db")
     repo = Repo(conn)
     with pytest.raises(InvalidInput):
-        repo.remember(APP_SIZE, "75")
-    for choice in ("fit", "100", "90", "80"):
+        repo.remember(APP_SIZE, "50")
+    for choice in ("fit", "100", "90", "80", "75", "67"):
         repo.remember(APP_SIZE, choice)
         assert repo.app_size() == choice
     conn.close()
@@ -133,26 +146,51 @@ def open_screens_section(shop):
     return admin.screens
 
 
-def test_admin_offers_fit_100_90_and_80_and_says_it_applies_next_time(shop, monkeypatch):
-    monkeypatch.setattr(app_size, "in_use", app_size.Size("fit", 93, (1280, 649)))
+def yes_and_no_restart(monkeypatch, shop):
+    """The app's question answered Yes, and its starting again kept to a note (tests/test_app_restart.py)."""
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    restarts = []
+    monkeypatch.setattr(shop.window, "restart", restarts.append)
+    return restarts
+
+
+def test_admin_offers_six_sizes_and_says_what_each_looks_like_here(shop, monkeypatch):
+    """Windows at 125% on the shop laptop's screen (1920 × 1080): room 1536 × 785, Fit gives 100%."""
+    monkeypatch.setattr(app_size, "in_use", app_size.Size("fit", 100, (1536, 785), 125))
+    restarts = yes_and_no_restart(monkeypatch, shop)
     section = open_screens_section(shop)
-    assert [button.text() for button in section.size_row.buttons.values()] == ["Fit to screen", "100%", "90%", "80%"]
+    assert [button.text() for button in section.size_row.buttons.values()] == [
+        "Fit to screen", "100%", "90%", "80%", "75%", "67%"]
     assert section.size_row.buttons["fit"].isChecked()
-    assert "applies the next time the app starts" in " ".join(
-        label.text() for label in section.findChildren(type(section.size_now)) if label.isVisible()
+    assert section.size_looks.text() == (
+        "Windows is at 125% on this screen.\n"
+        "Fit to screen (100% here): as big as Windows makes it (125%).\n"
+        "100%: as big as Windows makes it (125%).\n"
+        "90%: looks like 112%.\n"
+        "80%: looks like 100%.\n"
+        "75%: looks like 94%.\n"
+        "67%: looks like 84%."
     )
-    assert section.size_now.text() == "Now 93% (room on this screen at 100%: 1280 × 649)."
-    section.size_row.buttons["90"].click()
+    assert any("the app starts again by itself" in label.text() for label in section.findChildren(QLabel))
+    section.size_row.buttons["80"].click()
     shop.settle()
-    assert shop.repo.app_size() == "90"
-    assert section.size_row.buttons["90"].isChecked()
-    assert section.size_now.text() == "Now 93% (room on this screen at 100%: 1280 × 649). 90% from the next start."
-    section.size_row.buttons["fit"].click()
-    shop.settle()
-    assert section.size_now.text() == "Now 93% (room on this screen at 100%: 1280 × 649)."
+    assert shop.repo.app_size() == "80" and restarts == ["Size changed to 80%"]
 
 
-def test_the_choice_is_about_this_computer_not_the_change_log_and_a_restore_keeps_it(shop):
+def test_at_150_percent_100_is_said_to_be_too_big_and_67_to_look_like_100(shop, monkeypatch):
+    monkeypatch.setattr(app_size, "in_use", app_size.Size("fit", 93, (1280, 649), 150))
+    section = open_screens_section(shop)
+    lines = section.size_looks.text().split("\n")
+    assert lines[0] == "Windows is at 150% on this screen."
+    assert lines[1] == "Fit to screen (93% here): looks like 140%."
+    assert lines[2] == "100%: too big for this screen: its right side and bottom are cut off."
+    assert lines[-1] == "67%: looks like 100%."
+
+
+def test_the_choice_is_about_this_computer_not_the_change_log_and_a_restore_keeps_it(shop, monkeypatch):
+    yes_and_no_restart(monkeypatch, shop)
     section = open_screens_section(shop)
     section.size_row.buttons["80"].click()
     shop.settle()
@@ -642,6 +680,27 @@ def test_100_percent_leaves_the_laptop_as_it_was(tmp_path):
     result = start_on(tmp_path, [("A laptop", 1920, 1080, 150)], choice="100")
     assert not result["made_again"] and result["percent"] == 100
     assert result["main"]["ratio"] == 1.5 and result["main"]["screen_size"] == [1280, 720]
+
+
+@pytest.mark.parametrize("scale, height, choice, ratio", [
+    (125, 1080 - 60 - 39, "fit", 1.25),  # 1920 × 1080 at 125%, less the taskbar and title bar: room enough
+    (125, 1080 - 60 - 39, "90", 1.125),
+    (125, 1080 - 60 - 39, "80", 1.0),  # as at 100%: this changed nothing until 11 Dec 2026
+    (125, 1080 - 60 - 39, "75", 0.9375),
+    (125, 1080 - 60 - 39, "67", 0.8375),
+    (150, 1080 - 72 - 35, "80", 1.2),
+    (150, 1080 - 72 - 35, "75", 1.125),
+    (150, 1080 - 72 - 35, "67", 1.005),  # about as at 100%
+], ids=lambda value: str(value))
+def test_every_size_at_125_and_150_percent_is_drawn_at_its_own_scale(tmp_path, scale, height, choice, ratio):
+    result = start_on(tmp_path, [("A laptop", 1920, height, scale), ("B boss", 1920, 1080, 100)], choice=choice)
+    main = result["main"]
+    assert main["ratio"] == ratio and result["boss"]["ratio"] == 1.0  # the Boss screen keeps its size
+    assert main["size"] == [round(1920 / ratio), round(height / ratio)] and main["on_it"]
+    assert result["left_in_environment"] == []
+    # Nothing cut off. (A window this tall keeps the receipts strip open, so the customers' list may
+    # scroll, as at Windows 100%: counter_fits is for the small screens, where it folds away.)
+    assert result["counter_cut_off"] == [] and result["given_back_cut_off"] == []
 
 
 def test_a_scale_set_on_the_computer_is_left_to_it(tmp_path):

@@ -15,7 +15,9 @@ therefore applies the next time the app starts.
 Qt never gives a screen less than 1 by its own factor (QT_SCREEN_SCALE_FACTORS): enough at
 150% (1.5 × 93%), but not for 90% on a screen at 100%, or on the Mac, where the system scales
 and Qt's factor is 1. Then the whole app is scaled (QT_SCALE_FACTOR) and every other screen
-gets the opposite factor, so the Boss screen and the Customer screen keep their size.
+gets the opposite factor, so the Boss screen and the Customer screen keep their size. Nor does
+it take a factor of exactly 1 (it leaves the screen at the system's): at 125%, 80% is exactly
+1, and changed nothing until 11 Dec 2026; so 1 goes the whole-app way too.
 """
 from __future__ import annotations
 
@@ -50,6 +52,7 @@ class Size:
     choice: str  # what Admin had picked when the app started (APP_SIZES)
     percent: int | None  # None: left to QT_SCALE_FACTOR / QT_SCREEN_SCALE_FACTORS set on this computer
     room: tuple[int, int] | None = None  # the main screen's room at 100%, inside a maximized window
+    own: int | None = None  # the main screen's own scale, in percent (Windows' 125%), before App size
 
 
 in_use = Size(APP_SIZE_FIT, 100)  # set by start(); the tests' windows are never made smaller
@@ -131,7 +134,7 @@ def qt_environment(percent: int, screens: Sequence[tuple[str, float]], main: int
         return ";".join(_number(changed.get(index, own)) for index, (_, own) in enumerate(screens))
 
     main_factor = screens[main][1] * zoom
-    if main_factor >= 1:  # only the main screen changes
+    if main_factor > 1.001:  # only the main screen changes (Qt ignores a screen factor of 1)
         return {SCREEN_FACTORS: factors({main: main_factor})}
     others = {index: own / zoom for index, (_, own) in enumerate(screens) if index != main}
     environment = {SCALE_FACTOR: _number(zoom)}
@@ -154,7 +157,7 @@ def start(app: QApplication, db_path: Path, make_app: Callable[[], QApplication]
     main = QGuiApplication.primaryScreen()  # the main window opens there (ui/screens.py)
     measured = room(main, title_bar())
     percent = percent_for(choice, measured)
-    in_use = Size(choice, percent, measured)
+    in_use = Size(choice, percent, measured, round(own_factor(main) * 100))
     log.info(
         "App size: %s gives %d%% (room %d × %d on %s, which needs %d × %d)",
         choice, percent, *measured, main.name(), MIN_WIDTH, MIN_HEIGHT,

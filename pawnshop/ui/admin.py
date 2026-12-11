@@ -1463,6 +1463,8 @@ class ScreensSection(QWidget):
         self.size_row.set_options(list(s.APP_SIZE_NAMES.items()), APP_SIZE_FIT)
         size = field(s.APP_SIZE_FIELD, self.size_row)
         size.addWidget(label(s.APP_SIZE_HINT.format(width=app_size.MIN_WIDTH, height=app_size.MIN_HEIGHT), "secondary", wrap=True))
+        self.size_looks = label("", "secondary", wrap=True)  # what each size looks like on this screen
+        size.addWidget(self.size_looks)
         self.size_now = message("", "info")
         size.addWidget(self.size_now)
         card.body.addLayout(size)
@@ -1481,7 +1483,11 @@ class ScreensSection(QWidget):
         self.words_row.changed.connect(self._words_picked)
 
     def _size_picked(self, choice: str) -> None:
-        self.store.set_app_size(choice)
+        """The app starts again at the new size, once nothing is open (11 Dec 2026): the main window
+        asks first. Until then, and if not, the choice in use stays chosen."""
+        main = self.window()
+        if choice != self.store.repo.app_size() and hasattr(main, "change_size"):
+            main.change_size(choice)
         self._show_size()
 
     def _words_picked(self, choice: str) -> None:
@@ -1497,6 +1503,9 @@ class ScreensSection(QWidget):
         saved, now = self.store.repo.app_size(), app_size.in_use
         self.size_row.set_current(saved)
         set_message(self.size_now, s.app_size_now(now.percent, now.room, saved, now.choice), "info")
+        looks = now.own is not None and now.room is not None
+        self.size_looks.setText(s.app_size_looks(now.own, app_size.fit_percent(*now.room)) if looks else "")
+        self.size_looks.setVisible(looks)
 
     def refresh(self) -> None:
         self._show_size()
@@ -1668,6 +1677,15 @@ class AdminScreen(QWidget):
         store.item_numbers_changed.connect(self._data_changed)
         self.current = ""
         self.show_section("edit")
+
+    def what_is_open(self) -> list[str]:
+        """What starting the app again would lose (Screens → App size, 11 Dec 2026)."""
+        found = []
+        if self.edit.loan is not None and self.edit.changes():
+            found.append(s.OPEN_ADMIN_EDIT)
+        if self.phones is not None and not self.phones.add_box.isHidden():
+            found.append(s.OPEN_ADMIN_PHONE)
+        return found
 
     def show_section(self, key: str) -> None:
         self.current = key

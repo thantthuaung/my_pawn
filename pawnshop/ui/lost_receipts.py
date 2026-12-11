@@ -720,6 +720,16 @@ class LostReceiptsScreen(QWidget):
         self.search_input.textChanged.connect(self._fill_list)
         return content
 
+    def what_is_open(self) -> list[str]:
+        """What starting the app again would lose (Admin → Screens → App size, 11 Dec 2026)."""
+        form = self.find_form
+        typed = any(box.text().strip() for box in (*form.boxes(), form.amount_input, form.new_amount_input,
+                                                  form.date_input.edit, form.renew_date_input.edit))
+        if (typed or self.start_card.isVisibleTo(self) or self.mode not in (IDLE, DONE)
+                or self.visit_note.toPlainText().strip()):
+            return [s.OPEN_LOST]
+        return []
+
     def show_list(self) -> None:
         self.case = None
         self.mode = IDLE
