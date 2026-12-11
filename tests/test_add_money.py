@@ -377,7 +377,7 @@ def test_staff_type_the_amount_and_choose_how_the_interest_is_paid(shop):
     assert c.r_new_line.value.text() == "1 Oct 2026 · 1,500,000"
     assert c.r_new_line.detail.text() == "The last line's date: all 1,500,000 Ks counts from 1 Oct 2026."
     assert (c.total_value.text(), c.total_chip.text()) == ("0", "Nothing to collect now")
-    assert c.main_button.text() == "Save: add 500,000 Ks"
+    assert c.main_button.text() == "Save: additional 500,000 Ks"  # "add" until 11 Dec 2026
     c.main_button.click()
     assert c.confirm.question.text() == "Add 500,000 Ks to U Mya's loan?"
     assert c.confirm.detail.text() == (
@@ -401,7 +401,7 @@ def test_pay_interest_now_on_screen_then_the_bosss_card(shop):
     c.pay_when.buttons["now"].click()
     c.main_button.click()
     assert c.confirm.question.text() == "Collect 30,000 Ks interest from U Mya?"
-    assert c.confirm.yes_button.text() == "Yes, money collected"
+    assert c.confirm.yes_button.text() == "ငွေသိမ်းပြီး။"  # Yes, money collected
     shop.collect()
     texts = visible_texts(c.result_page)
     assert "Saved. Money added on the same item." in texts and "Collected 30,000 Ks interest from U Mya." in texts
@@ -536,9 +536,9 @@ def test_reports_show_the_money_given_out_and_the_net_cash(shop, tmp_path):
     assert reports.given_tile.value.text().startswith("700,000") and reports.given_tile.isVisible()
     assert reports.net_cash_value.text() == "-187,500 Ks"
     assert reports.net_cash_text.text() == "Total collected 512,500 Ks − money given out 700,000 Ks"
-    assert reports.filters.buttons[TxType.ADD_MONEY].text() == "Add money (2)"
+    assert reports.filters.buttons[TxType.ADD_MONEY].text() == "ထပ်ယူ (2)"
     rows = reports.table.rows
-    assert rows[0].cells[0].text == "Add money" and [cell.text for cell in rows[0].cells[6:]] == ["500,000", "30,000"]
+    assert rows[0].cells[0].text == "ထပ်ယူ" and [cell.text for cell in rows[0].cells[6:]] == ["500,000", "30,000"]
     assert [cell.text for cell in rows[1].cells[6:]] == ["200,000", "0"]
     assert [cell.text for cell in rows[2].cells[6:]] == ["–", "482,500"]
     assert [cell.text for cell in rows[-1].cells[6:]] == ["700,000", "512,500"]  # the totals row, for everyone
@@ -571,7 +571,7 @@ def test_history_shows_each_add_money_with_its_line(shop, tmp_path):
     ]
     assert [e.kind for e in loan_events(shop.repo, now.id)] == [EventKind.PAWN, EventKind.ADD_MONEY]
     history = shop.open_tab(4)
-    assert history.filters.buttons[EventKind.ADD_MONEY].text() == "Add money (2)"
+    assert history.filters.buttons[EventKind.ADD_MONEY].text() == "ထပ်ယူ (2)"
     history.filters.buttons[EventKind.ADD_MONEY].click()
     assert [row.cells[4].text for row in history.table.rows] == ["30,000", "–"]
 

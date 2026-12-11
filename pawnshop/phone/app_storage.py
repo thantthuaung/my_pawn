@@ -136,7 +136,7 @@ class RepoStorage:
     @staticmethod
     def _line(item: FetchItem) -> dict:
         # type_key: the tag's colour (0.2.1); state: counting, paid or cancelled (0.2.3)
-        return {"id": item.id, "code": item.item_code, "type": s.ITEM_TYPE_NAMES[item.item_type],
+        return {"id": item.id, "code": item.item_code, "type": s.ENGLISH.ITEM_TYPE_NAMES[item.item_type],
                 "type_key": item.item_type.value, "state": item.state}
 
     @staticmethod
@@ -259,7 +259,7 @@ class RepoStorage:
         if loan.status is Status.DONE:
             return "done", s.CHIP_DONE_NO_RECEIPT if loan.redeemed_without_receipt else s.CHIP_DONE
         if loan.status is Status.FORFEITED:
-            return "forfeited", s.CHIP_FORFEITED
+            return "forfeited", s.ENGLISH.CHIP_FORFEITED
         if loan.count_number is not None:
             return "counting", s.TAG_COUNTING
         if with_boss:
@@ -268,7 +268,7 @@ class RepoStorage:
 
     def _found_line(self, loan: Loan) -> dict:
         key, tag = self._tag(loan, loan.has_open_job)
-        return {"id": loan.id, "code": loan.item_code, "type": s.ITEM_TYPE_NAMES[loan.item_type],
+        return {"id": loan.id, "code": loan.item_code, "type": s.ENGLISH.ITEM_TYPE_NAMES[loan.item_type],
                 "type_key": loan.item_type.value, "name": loan.customer_name,
                 "amount": calc.format_ks(loan.original_amount), "tag": tag, "tag_key": key}
 
@@ -289,7 +289,7 @@ class RepoStorage:
         if loan.count_number is not None:
             notes.append(s.CHIP_WAITING_COUNT.format(n=loan.count_number))
         if loan.reported_lost:
-            notes.append(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number))
+            notes.append(s.ENGLISH.CHIP_REPORTED_LOST.format(number=loan.lost_case_number))
         if loan.redeemed_without_receipt:
             notes.append(s.CHIP_DONE_NO_RECEIPT)
         past_year = loan.status is Status.ACTIVE and calc.can_forfeit(loan.forfeit_from_date, today)
@@ -314,7 +314,7 @@ class RepoStorage:
             "extra": extra,
             "type_key": loan.item_type.value,
             "code": loan.item_code,
-            "type": s.ITEM_TYPE_NAMES[loan.item_type],
+            "type": s.ENGLISH.ITEM_TYPE_NAMES[loan.item_type],
             "name": loan.customer_name,
             "address": loan.address,
             "description": loan.description,
@@ -322,7 +322,7 @@ class RepoStorage:
             "original": calc.format_ks(loan.original_amount),
             "amount": calc.format_ks(loan.current_amount),
             "rate": s.CHIP_SPECIAL.format(rate=rate) if loan.special_rate else rate,
-            "status": s.STATUS_NAMES[loan.status],
+            "status": s.ENGLISH.STATUS_NAMES[loan.status],
             "active": loan.status is Status.ACTIVE,
             "notes": notes,
             "forfeit": calc.format_date(loan.forfeit_date),

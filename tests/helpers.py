@@ -12,16 +12,23 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6 import QtGui
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QPainterPath, QTextLayout
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractScrollArea,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QStyle,
+    QStyleOptionButton,
     QStyleOptionFrame,
+    QStyleOptionTab,
+    QTabBar,
     QWidget,
 )
 
@@ -30,11 +37,12 @@ from pawnshop.phone import certs as certs_module
 from pawnshop.phone.signin import app_add_message, app_approve_message
 from pawnshop.repo import CaseStep, NewLoan, Repo
 from pawnshop.ui.boss_screen import BossScreen
-from pawnshop.ui.fast_table import FastTable
+from pawnshop.ui.fast_table import BURMESE_LETTERS, FastTable, line_height
 from pawnshop.ui.lock import new_password_problem
 from pawnshop.ui.main_window import MIN_HEIGHT, MIN_WIDTH, MainWindow
 from pawnshop.ui.phone_service import PhoneService
 from pawnshop.ui.store import Store
+from pawnshop.ui.widgets import Label, letters
 
 TODAY = date(2026, 10, 21)
 PASSWORD = "gold-1234"
@@ -377,9 +385,108 @@ def _text_cut(widget):
     return None
 
 
+def _ink(text, font):
+    """One line of `text` in `font` as Qt lays it out: (the line's height, its ascent, the ink's
+    top and bottom from the baseline). With Burmese the line is Noto Sans Myanmar's (35 px for
+    16 px letters), far taller than Inter's, which Qt sizes buttons, tabs and boxes by."""
+    layout = QTextLayout(text, font)
+    layout.beginLayout()
+    line = layout.createLine()
+    layout.endLayout()
+    path = QPainterPath()
+    path.addText(QPointF(0, 0), font, text)
+    ink = path.boundingRect()
+    return line.height(), line.ascent(), ink.top(), ink.bottom()
+
+
+def _ink_outside(text, font, rect, align, clip=None):
+    """How far the letters of one line, drawn by Qt in `rect` (cut off at its edges, or at
+    `clip`'s), reach past its top or bottom, in pixels: 0 when the whole of them is drawn. As Qt
+    draws a label's or a button's text (drawItemText): the line centred, or at the top or the bottom."""
+    height, ascent, top, bottom = _ink(text, font)
+    rect = QRectF(rect)
+    if align & Qt.AlignmentFlag.AlignTop:
+        line_top = rect.top()
+    elif align & Qt.AlignmentFlag.AlignBottom:
+        line_top = rect.bottom() - height
+    else:
+        line_top = rect.top() + (rect.height() - height) / 2
+    baseline = line_top + ascent
+    edges = rect if clip is None else rect & QRectF(clip)
+    return max(0.0, edges.top() - (baseline + top), baseline + bottom - edges.bottom())
+
+
+def _burmese_cut(widget):
+    """Why the widget's Burmese letters are cut at the top or the bottom, or None (11 Dec 2026).
+    Qt gives buttons, tabs and boxes the height of an Inter line; Burmese marks reach far above
+    and below it, so this measures the letters themselves, where Qt draws them."""
+    if isinstance(widget, QTabBar):
+        for index in range(widget.count()):
+            text = widget.tabText(index)
+            if BURMESE_LETTERS.search(text):
+                option = QStyleOptionTab()
+                widget.initStyleOption(option, index)
+                rect = widget.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, option, widget)
+                # The style lays the text out at the tab's usual height; the tab itself cuts it.
+                outside = _ink_outside(text, widget.font(), rect, Qt.AlignmentFlag.AlignVCenter, widget.tabRect(index))
+                if outside > 0.25:
+                    return f"tab {text!r}: letters cut by {outside:.1f}px"
+        return None
+    if isinstance(widget, QLineEdit):
+        # A box draws its text in its own way: it needs a whole Burmese line inside it.
+        text = widget.text() or widget.placeholderText()
+        if not BURMESE_LETTERS.search(text):
+            return None
+        option = QStyleOptionFrame()
+        option.initFrom(widget)
+        option.lineWidth = widget.style().pixelMetric(QStyle.PixelMetric.PM_DefaultFrameWidth, option, widget)
+        inside = widget.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, widget)
+        need = line_height(text, widget.font())
+        return f"Burmese needs {need} high, the box has {inside.height()}" if inside.height() < need else None
+    if isinstance(widget, Label) and widget.draws_letters():
+        # Drawn by the app, its letters centred (widgets.Label): they need their own height.
+        _, top, bottom = letters(widget.text(), widget.font())
+        outside = (bottom - top + Label.EDGE - widget.height()) / 2  # they may use its padding too
+        return f"letters cut by {outside:.1f}px" if outside > 0.01 else None
+    if isinstance(widget, QLabel) and not widget.wordWrap() and widget.pixmap().isNull():
+        text = widget.text()
+        if not BURMESE_LETTERS.search(text) or widget.textFormat() == Qt.TextFormat.RichText or QtGui.Qt.mightBeRichText(text):
+            return None  # rich text: laid out as a document, which its size already allows for
+        rect = widget.contentsRect().adjusted(widget.margin(), widget.margin(), -widget.margin(), -widget.margin())
+        outside = _ink_outside(text, widget.font(), rect, widget.alignment())
+        return f"letters cut by {outside:.1f}px" if outside > 0.25 else None
+    if isinstance(widget, QPushButton) and BURMESE_LETTERS.search(widget.text()):
+        option = QStyleOptionButton()
+        widget.initStyleOption(option)
+        rect = widget.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, widget)
+        outside = _ink_outside(widget.text(), widget.font(), rect, Qt.AlignmentFlag.AlignVCenter)
+        return f"letters cut by {outside:.1f}px" if outside > 0.25 else None
+    return None
+
+
+def _drawn_over(widget):
+    """The widgets beside `widget` (in the same parent) that it is drawn over, or across."""
+    parent = widget.parentWidget()
+    if parent is None or isinstance(parent, QStackedWidget) or widget.isWindow():
+        return []
+    area = parent.parentWidget()
+    if isinstance(area, QAbstractScrollArea) and area.viewport() is parent:
+        return []
+    mine = widget.geometry()
+    return [
+        other for other in parent.children()
+        if isinstance(other, QWidget) and other is not widget and other.isVisible() and not other.isWindow()
+        and not other.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        and not widget.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        and (mine & other.geometry()).width() > 1 and (mine & other.geometry()).height() > 1
+        and parent.children().index(other) > parent.children().index(widget)  # each pair once
+    ]
+
+
 def cut_off(window):
     """Everything in `window` that is cut off: outside it, clipped where no scrolling reaches,
-    or text that doesn't fit its label, button or box. Empty when all is well."""
+    text that doesn't fit its label, button or box (Burmese letters too, at the top and the
+    bottom), and widgets drawn over one beside them. Empty when all is well."""
     found = []
     for widget in window.findChildren(QWidget):
         if not widget.isVisible() or widget.window() is not window:
@@ -387,7 +494,8 @@ def cut_off(window):
         parent = _cut_by(window, widget)
         if parent is not None:
             found.append(f"{_named(widget)} cut off by {_named(parent)}")
-        why = _text_cut(widget)
+        why = _text_cut(widget) or _burmese_cut(widget)
         if why:
             found.append(f"{_named(widget)}: {why}")
+        found += [f"{_named(widget)} drawn over {_named(other)}" for other in _drawn_over(widget)]
     return found

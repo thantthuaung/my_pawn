@@ -1,15 +1,19 @@
 # Pawn Shop Counter, made by Thant Thu Aung (Teddy).
 # Copyright © 2026 Thant Thu Aung. All rights reserved. Proprietary: see LICENSE.
-"""Every piece of text shown on screen, in one place so Burmese can be added later.
+"""Every piece of text shown on screen, in one place.
 
 Plain text is a constant. Text with values in it is a template for
 str.format, or a small function when it needs a choice (e.g. 1 month / 2 months).
 The wording follows the approved mockups in design/mockup/.
+
+The texts are written in English here; the ones on the shop's list of Burmese words
+(design/burmese_words.txt, 11 Dec 2026) are shown in Burmese: see BURMESE at the end.
 """
 from __future__ import annotations
 
 import json
 import re
+from types import SimpleNamespace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -20,8 +24,8 @@ from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
     CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAPER_DAY, PAPER_MISMATCH, PAPER_PAYMENT, PAPER_RETRY, PHONE_LOG,
-    SUMMARY_LOG, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase, LostStep, Snapshot, Status, Told, Transaction,
-    TxType,
+    SUMMARY_LOG, WORDS_BURMESE, WORDS_ENGLISH, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase,
+    LostStep, Snapshot, Status, Told, Transaction, TxType,
 )
 
 # ------------------------------------------------------------ main window
@@ -82,8 +86,14 @@ ITEM_TYPE_NAMES = {ItemType.NORMAL: "Normal", ItemType.SMALL_BOX: "Small box", I
 
 
 def item_label(item: object) -> str:
-    """W-1234 · Small box: anything with an item_code and an item_type (spec 3.11)."""
+    """W-1234 · Small box: anything with an item_code and an item_type (spec 3.11). On its own
+    (a title, a table cell, a line of labels), so with the item type in Burmese (BURMESE)."""
     return f"{item.item_code} · {ITEM_TYPE_NAMES[item.item_type]}"
+
+
+def item_label_en(item: object) -> str:
+    """W-1234 · Small box, always in English: inside an English sentence, in Excel and on Boss OK."""
+    return f"{item.item_code} · {ENGLISH.ITEM_TYPE_NAMES[item.item_type]}"
 
 
 FIRST_LINE = "First line on the paper: {line}"
@@ -161,6 +171,7 @@ CHIP_REPORTED_LOST = "Receipt reported lost ({number})"
 CHIP_DONE_NO_RECEIPT = "Done · no receipt"
 CHIP_WAITING_COUNT = "Waiting to be counted: Count {n}"
 CHIP_SPECIAL = "Special {rate}"
+CHIP_PAST_YEAR = "Overdue"  # red, in Active's place: past its 1-year date (11 Dec 2026; Burmese on the shop's list)
 # Boss OK's Look up (0.2.3): the status as one short coloured tag, and what the tag leaves out
 TAG_COUNTING = "Counting"
 TAG_REPORTED_LOST = "Receipt reported lost"
@@ -234,7 +245,7 @@ ADD_BOSS_NOTE_MORE = "After saving, the receipt goes in the boss's tray and show
 ADD_GIVE = "The boss gives {name} {money} Ks"
 ADD_NOTHING_NOW = "Nothing to collect now"
 BUTTON_ADD_NOW = "Collect {total} Ks interest"
-BUTTON_ADD_LATER = "Save: add {money} Ks"
+BUTTON_ADD_LATER = "Save: additional {money} Ks"  # "add" until 11 Dec 2026 (the shop's list)
 NEXT_ADD_NOW = "Collect the interest. The receipt goes to the boss, who writes {line} and gives the {money} Ks."
 NEXT_ADD_LATER = "Nothing is paid now. The receipt goes to the boss, who writes {line} and gives the {money} Ks."
 NEXT_ADD_CHOOSE = "Choose how the interest is paid."
@@ -1330,7 +1341,7 @@ def fetch_log_text(event: str | None, details: str | None) -> str:
     except ValueError:
         d = {}
     try:
-        kind = ITEM_TYPE_NAMES[ItemType(d.get("type", "normal"))]
+        kind = ENGLISH.ITEM_TYPE_NAMES[ItemType(d.get("type", "normal"))]  # the change log stays English
     except ValueError:
         kind = d.get("type", "")
     item = f"{d.get('code', '')} · {kind}"
@@ -1542,7 +1553,7 @@ def change_value(what: str, value: str | None) -> str:
     if what == "status":
         return XL_STATUS[Status(value)]
     if what == "item_type":
-        return ITEM_TYPE_NAMES[ItemType(value)]
+        return ENGLISH.ITEM_TYPE_NAMES[ItemType(value)]  # the change log stays English
     if what == "lost_receipt":
         return YES if value == "1" else NO
     if what == "special_rate":
@@ -1679,7 +1690,7 @@ def paper_log_text(what: str, old: str | None, new: str | None) -> str:
         day = calc.format_date(date.fromisoformat(old)) if old else "–"
         return f"the boss allowed another try at the payment of {day} ({d.get('by', '')})"
     try:
-        kind = TYPE_NAMES[TxType(old)]
+        kind = ENGLISH.TYPE_NAMES[TxType(old)]  # the change log stays English
     except ValueError:
         kind = old or ""
     day = calc.format_date(date.fromisoformat(d["day"])) if d.get("day") else "–"
@@ -1703,7 +1714,7 @@ def cancel_log_text(old: str | None, new: str | None) -> str:
     except ValueError:
         d = {}
     try:
-        kind = TYPE_NAMES[TxType(old)]
+        kind = ENGLISH.TYPE_NAMES[TxType(old)]  # the change log stays English
     except ValueError:
         kind = old or ""
     text = CANCEL_LOG.format(type=kind, total=calc.format_ks(int(d.get("total") or 0)))
@@ -1950,10 +1961,10 @@ def records_filter_text(
         parts.append(f"Up to {calc.format_date(end)}")
     else:
         parts.append("Every date")
-    if choice is not None:
-        parts.append(STATUS_NAMES[choice] if isinstance(choice, Status) else TYPE_NAMES[choice])
+    if choice is not None:  # Excel is in English
+        parts.append(ENGLISH.STATUS_NAMES[choice] if isinstance(choice, Status) else ENGLISH.TYPE_NAMES[choice])
     if item_type is not None:
-        parts.append(ITEM_TYPE_NAMES[item_type])
+        parts.append(ENGLISH.ITEM_TYPE_NAMES[item_type])
     if special:
         parts.append(SPECIAL_RATE)
     if text.strip():
@@ -2026,6 +2037,21 @@ def app_size_now(percent: int | None, room: tuple[int, int] | None, saved: str, 
     if saved == started_with:
         return now
     return f"{now} {APP_SIZE_NAMES[saved]} from the next start."
+
+
+WORDS_FIELD = "Words"
+WORDS_NAMES = {"burmese": "Burmese", "english": "English"}
+WORDS_HINT = (
+    "Burmese shows the shop's Burmese words (tabs, buttons, chips and the rest on the list); English shows "
+    "English everywhere, for help from abroad. Boss OK, Excel and the change log are always in English. "
+    "A change applies the next time the app starts."
+)
+
+
+def words_now(shown: str, saved: str) -> str:
+    """Now Burmese. English from the next start."""
+    now = f"Now {WORDS_NAMES[shown]}."
+    return now if saved == shown else f"{now} {WORDS_NAMES[saved]} from the next start."
 
 
 SHOP_TITLE = "Shop name"
@@ -2525,7 +2551,7 @@ def closed_text(case: LostCase, total: int | None) -> tuple[str, str]:
 
 def lost_event_text(event: Event, id_number: IdNumber) -> str:
     """History: one step of a case. LR-12: Case opened. Remembers original amount 455,000. ..."""
-    code = item_label(event.snapshot) if event.snapshot else None
+    code = item_label_en(event.snapshot) if event.snapshot else None  # in an English sentence
     total = event.transaction.total_paid if event.transaction else None
     return f"{event.case.number}: {step_text(event.step, event.case, code, total, id_number)}"
 
@@ -2535,3 +2561,98 @@ def xl_case(loan: Loan) -> str | None:
     if loan.lost_case is None:
         return None
     return f"{loan.lost_case_number} · {CASE_STATUS[loan.lost_case_status]}"
+
+
+# ------------------------------------------------------------ Burmese words (11 Dec 2026)
+# The shop's list, design/burmese_words.txt ("English : Burmese"; Teddy). Each text below is shown
+# in Burmese instead of its English above, wherever it stands on its own: a tab, a title, a button,
+# a chip, a filter button, a value in a table, or an item's type after its number (W-12 · ဘူး).
+# Inside an English sentence, in Excel, in the change log and on Boss OK the English stays: they use
+# ENGLISH (and item_label_en). Written as on the list, without its hidden characters (a zero-width
+# non-joiner in "New amount (Ks)"). A list line with no Burmese stays in English. Admin → Screens →
+# Words: English shows the English everywhere, from the next start (use_words, called as the app
+# starts, before any window is made). tests/test_burmese.py checks this against the list.
+REDEEM_WORD, RENEW_WORD, PARTIAL_WORD, ADD_MONEY_WORD = "ရွေး", "တိုးရှင်း", "ရင်းသွင်း", "ထပ်ယူ"
+FORFEITED_WORD = "အပေါင်ဆုံး"
+BURMESE: dict[str | tuple[str, Enum | None], str] = {
+    # Tabs
+    "TAB_COUNTER": "ကောင်တာ",
+    # Counter
+    "FIND_TITLE": "1 · ရှာပါ။",  # the list has ရှာပါ။; the step's number kept, as for steps 2 and 3
+    "SEARCH": "ရှာမည်။",
+    ("ITEM_TYPE_NAMES", ItemType.NORMAL): "ပုံမှန်",
+    ("ITEM_TYPE_NAMES", ItemType.SMALL_BOX): "ဘူး",
+    ("ITEM_TYPE_NAMES", ItemType.PACKAGE): "ထုပ်",
+    "CHIP_FORFEITED": FORFEITED_WORD,
+    "LOAN_FORFEITED_NO_DATE": FORFEITED_WORD,
+    ("STATUS_NAMES", Status.FORFEITED): FORFEITED_WORD,  # History's Status filter and column
+    "CHIP_PAST_YEAR": "ရက်လွန်နေပါသည်။",  # the list's note under Forfeited: past its 1-year date, not forfeited yet
+    "CHIP_REPORTED_LOST": "စာရွက်ပျောက်({number})",
+    # Redeem, Renew, Partial payment, Add money: the Counter's choice, the chips of History, Reports,
+    # the Boss screen and the receipts for the boss, the Diary, and the filter buttons ("Partial" there)
+    "MODE_REDEEM": REDEEM_WORD,
+    ("TYPE_NAMES", TxType.REDEEM): REDEEM_WORD,
+    ("EVENT_NAMES", EventKind.REDEEM): REDEEM_WORD,
+    ("FILTER_LABELS", TxType.REDEEM): REDEEM_WORD,
+    ("EVENT_FILTERS", EventKind.REDEEM): REDEEM_WORD,
+    "MODE_RENEW": RENEW_WORD,
+    ("TYPE_NAMES", TxType.RENEW): RENEW_WORD,
+    ("EVENT_NAMES", EventKind.RENEW): RENEW_WORD,
+    ("FILTER_LABELS", TxType.RENEW): RENEW_WORD,
+    ("EVENT_FILTERS", EventKind.RENEW): RENEW_WORD,
+    "MODE_PARTIAL": PARTIAL_WORD,
+    ("TYPE_NAMES", TxType.PARTIAL): PARTIAL_WORD,
+    ("EVENT_NAMES", EventKind.PARTIAL): PARTIAL_WORD,
+    ("FILTER_LABELS", TxType.PARTIAL): PARTIAL_WORD,
+    ("EVENT_FILTERS", EventKind.PARTIAL): PARTIAL_WORD,
+    "MODE_ADD_MONEY": ADD_MONEY_WORD,
+    ("TYPE_NAMES", TxType.ADD_MONEY): ADD_MONEY_WORD,
+    ("EVENT_NAMES", EventKind.ADD_MONEY): ADD_MONEY_WORD,
+    ("FILTER_LABELS", TxType.ADD_MONEY): ADD_MONEY_WORD,
+    ("EVENT_FILTERS", EventKind.ADD_MONEY): ADD_MONEY_WORD,
+    "TILE_GIVEN_DETAIL": ADD_MONEY_WORD + " · {n}",  # Reports' Money given out: Add money · 3
+    "ROW_ADD_HOW_MUCH": "ထပ်ယူသောပမာဏ",
+    "PAY_NOW": "တိုးရှင်းမည်။",
+    "PAY_LATER": "အတိုးမရှင်းပါ။",
+    "ROW_PAYING_OFF": "ရင်းသွင်းပမာဏ",
+    "YES_COLLECTED": "ငွေသိမ်းပြီး။",
+    # Lost receipts
+    "CASE_SEARCH": "အမည်၊ လိပ်စာ၊",
+    "TOLD_ORIGINAL_DATE": "စပေါင်သောရက်",
+    "TOLD_ORIGINAL_AMOUNT": "စပေါင်သောတန်ဖိုးငွေ",
+    "TOLD_RENEW_DATE": "အတိုးရှင်းသောရက်",
+    "TOLD_NEW_AMOUNT": "ကျန်ရှိသောအပေါင်တန်ဖိုးငွေ",
+    "VISIT_TITLE": "ပြန်လာရမည့်ရက်ချိန်း",
+    "SAVE_VISIT": "သိမ်းမည်။",
+    "REDEEM_NO_RECEIPT": "ရွေးမည်(စာရွက်ပျောက်)",
+    "REDEEM_NOTE": "မှတ်ချက်(optional)",
+}
+
+# The English of every text above that has Burmese (a dict's in full), kept as it is: Excel,
+# Boss OK, the change log and English sentences use it, and Words: English brings it back.
+ENGLISH = SimpleNamespace(**{
+    name: dict(globals()[name]) if isinstance(globals()[name], dict) else globals()[name]
+    for name in sorted({key if isinstance(key, str) else key[0] for key in BURMESE})
+})
+words_shown = WORDS_BURMESE
+
+
+def use_words(choice: str) -> None:
+    """Show the texts on the list in Burmese (WORDS_BURMESE, the default) or in English, before
+    any window is made: they are read as each screen is built. A dict is changed in place, so
+    every module that holds it sees the change."""
+    global words_shown
+    burmese = choice != WORDS_ENGLISH
+    for key, text in BURMESE.items():
+        if isinstance(key, tuple):
+            name, member = key
+            english = getattr(ENGLISH, name)
+            if member not in english:  # never quietly fill a gap in a table (tests/test_choice_tables.py)
+                raise KeyError(f"BURMESE has {name}[{member!r}], which the English {name} doesn't")
+            globals()[name][member] = text if burmese else english[member]
+        else:
+            globals()[key] = text if burmese else getattr(ENGLISH, key)
+    words_shown = WORDS_BURMESE if burmese else WORDS_ENGLISH
+
+
+use_words(WORDS_BURMESE)

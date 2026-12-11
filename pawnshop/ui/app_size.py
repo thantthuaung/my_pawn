@@ -68,20 +68,27 @@ def percent_for(choice: str, room: tuple[int, int]) -> int:
     return fit_percent(*room) if choice == APP_SIZE_FIT else int(choice)
 
 
-def saved_choice(db_path: Path) -> str:
-    """Admin's choice, read from the database file before the app opens it (read-only: a
-    missing file is not made). Fit to screen when it is not set or can't be read."""
+def saved_setting(db_path: Path, key: str) -> str | None:
+    """A setting about this computer, read from the database file before the app opens it
+    (read-only: a missing file is not made). None when it is not set or can't be read. Also
+    Admin → Screens → Words, which the screens must know before they are built (app.py)."""
     if not db_path.is_file():
-        return APP_SIZE_FIT
+        return None
     try:
         conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
         try:
-            row = conn.execute("SELECT value FROM settings WHERE key = ?", (APP_SIZE,)).fetchone()
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         finally:
             conn.close()
     except sqlite3.Error:  # not a database yet, no settings table, locked: start as usual
-        return APP_SIZE_FIT
-    return row[0] if row and row[0] in APP_SIZES else APP_SIZE_FIT
+        return None
+    return row[0] if row else None
+
+
+def saved_choice(db_path: Path) -> str:
+    """Admin's choice, read before the app opens the database. Fit to screen when it is not set or can't be read."""
+    value = saved_setting(db_path, APP_SIZE)
+    return value if value in APP_SIZES else APP_SIZE_FIT
 
 
 def title_bar() -> int:

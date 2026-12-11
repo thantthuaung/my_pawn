@@ -99,6 +99,13 @@ venv\Scripts\python scripts\time_lists.py
   smaller and still sharp. Do the same with **80%** and **100%** (at 100% on this
   laptop the right side and the bottom are cut off again; that is expected).
   Then choose **Fit to screen** again, and close and open the app once more.
+- [ ] **Burmese words** (11 Dec 2026): the first tab says **ကောင်တာ**, and on the
+  Counter the four choices say ရွေး · တိုးရှင်း · ရင်းသွင်း · ထပ်ယူ. Find a loan pawned
+  14 months ago: its card has the red **ရက်လွန်နေပါသည်။**. Nothing is cut off at the top
+  or the bottom of any Burmese word. Admin → Screens → **Words** → **English**: it says
+  "English from the next start". Close the app and open the sample again: everything
+  is in English (the red chip says **Overdue**). Choose **Burmese** again, and close
+  and open the app once more.
 - [ ] **Burmese names:** the name ဒေါ်နီနီဝင်း shows as Burmese letters, not
   boxes or `?`, in the app's own font (Noto Sans Myanmar), whatever Burmese fonts
   the laptop has: `D:\PawnShop\Data\pawnshop_sample.log` says `Burmese in Noto Sans Myanmar`

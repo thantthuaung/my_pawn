@@ -128,7 +128,7 @@ class CancelPaymentBox(QFrame):
         payment, loan = self.payment, self.loan
         if payment is None or loan is None:
             return
-        code = s.item_label(loan)
+        code = s.item_label_en(loan)
         self.question.setText(s.CANCEL_PAYMENT_QUESTION[payment.type].format(code=code))
         self.detail.setText(s.CANCEL_PAYMENT_DETAIL.format(code=code, total=calc.format_ks(payment.total_paid or 0)))
         self.yes_button.setText(s.CANCEL_PAYMENT_YES[payment.type])
@@ -166,7 +166,7 @@ class CancelPaymentBox(QFrame):
             self.reason.setFocus()
             return
         action = s.ACTION_CANCEL_PAYMENT[payment.type].format(
-            loan=s.item_label(loan), total=calc.format_ks(payment.total_paid or 0), reason=reason)
+            loan=s.item_label_en(loan), total=calc.format_ks(payment.total_paid or 0), reason=reason)
         how = self.boss_ok.check(action, loan.id)
         if how == ASK:
             return
@@ -191,7 +191,7 @@ class CancelPaymentBox(QFrame):
 def cancelled_text(done: CancelledPayment) -> tuple[str, str]:
     """What was cancelled, and what staff do now: the money back (or for the customer's other loan),
     the receipt back, and the boss's part (the item back in its box, a written line crossed out)."""
-    code = s.item_label(done)
+    code = s.item_label_en(done)
     parts = [s.CANCELLED_GIVE_BACK.format(total=calc.format_ks(done.give_back), code=code)]
     if done.transaction.type is TxType.REDEEM:
         parts.append(s.CANCELLED_PUT_BACK_PHONE.format(code=code) if done.put_back else s.CANCELLED_PUT_BACK.format(code=code))

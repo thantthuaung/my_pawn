@@ -115,7 +115,7 @@ def test_without_a_case_nothing_is_blocked(repo):
     found = possible_matches("U Mya", "Pyay Road", Told(), candidates(repo), "necklace")
     assert [m.loan.id for m in found] == [loan.id]  # found, and no case started
     loan = repo.get_loan(loan.id)
-    assert not loan.reported_lost and loan_chips(loan) == [("Active", "active")]
+    assert not loan.reported_lost and loan_chips(loan, TODAY) == [("Active", "active")]
     repo.redeem(loan.id, today=TODAY, expected_total=482_500)
 
 
@@ -128,7 +128,7 @@ def test_linking_the_loan_blocks_its_receipt_at_the_counter(repo):
     ]
     loan = repo.get_loan(loan.id)
     assert loan.reported_lost and loan.lost_case_number == "LR-1"
-    assert loan_chips(loan) == [("Receipt reported lost (LR-1)", "danger")]
+    assert loan_chips(loan, TODAY) == [("စာရွက်ပျောက်(LR-1)", "danger")]  # Burmese on the shop's list
     with pytest.raises(ReportedLost):
         repo.redeem(loan.id, today=TODAY, expected_total=482_500)
     with pytest.raises(ReportedLost):
@@ -227,7 +227,7 @@ def test_receipt_found_closes_the_case_and_frees_the_loan(repo):
     case = repo.close_lost_case(case.id, CaseStatus.RECEIPT_FOUND)
     assert not case.is_open and case.closed_at == "2026-10-21 10:00:00"
     loan = repo.get_loan(loan.id)
-    assert not loan.reported_lost and loan_chips(loan) == [("Active", "active")]
+    assert not loan.reported_lost and loan_chips(loan, TODAY) == [("Active", "active")]
     repo.redeem(loan.id, today=TODAY, expected_total=482_500)  # the Counter works again
     with pytest.raises(InvalidInput, match="closed"):
         repo.add_lost_visit(case.id, "Too late", NEXT_WEEK, today=TODAY)
@@ -265,7 +265,7 @@ def test_redeem_without_receipt_needs_the_proof_ticked_and_is_a_normal_redeem(re
     assert (case.status, case.transaction_id, case.is_open, case.proof) == (CaseStatus.REDEEMED, t.id, False, None)
     loan = repo.get_loan(loan.id)
     assert loan.status is Status.DONE and loan.redeemed_without_receipt and not loan.reported_lost
-    assert loan_chips(loan) == [("Done · no receipt", "done")]
+    assert loan_chips(loan, TODAY) == [("Done · no receipt", "done")]
     steps = repo.lost_steps(case.id)
     assert [step.step for step in steps] == [CaseStep.OPENED, CaseStep.LINKED, CaseStep.REDEEMED]
     assert steps[-1].note == "Village head letter seen"
@@ -352,7 +352,7 @@ def test_admins_old_receipt_lost_marks_become_closed_cases(tmp_path):
     [step] = repo.lost_steps(case.id)
     assert (step.step, step.note) == (CaseStep.MARKED, "Checked NRC against the book")
     marked = repo.get_loan(1)
-    assert not marked.reported_lost and loan_chips(marked) == [("Active", "active")]
+    assert not marked.reported_lost and loan_chips(marked, TODAY) == [("Active", "active")]
     assert s.xl_case(marked) == "LR-1 · Marked lost in Admin" and repo.get_loan(2).lost_case is None
     # History keeps the change-log row only, not the case's copy of it.
     assert [e.kind for e in loan_events(repo, 1)] == [EventKind.ADMIN]
@@ -673,7 +673,7 @@ def test_a_loan_in_another_case_done_or_forfeited_cannot_be_chosen(shop):
     buttons = {card.loan_id: card.button for card in lost.find_matches.cards}
     assert (buttons[taken.id].text(), buttons[taken.id].isEnabled()) == ("In case LR-1", False)
     assert (buttons[done.id].text(), buttons[done.id].isEnabled()) == ("Already done", False)
-    assert (buttons[old.id].text(), buttons[old.id].isEnabled()) == ("Forfeited", False)
+    assert (buttons[old.id].text(), buttons[old.id].isEnabled()) == ("အပေါင်ဆုံး", False)  # Forfeited
 
 
 def test_the_cases_search_by_name_address_item_or_case_number(shop):
@@ -706,7 +706,7 @@ def test_the_counter_blocks_a_receipt_reported_lost_and_opens_its_case(shop):
     loan = shop.add_loan(date(2026, 9, 10), 455_000, code="B-19", name="U Mya")
     with_loan(shop.repo, loan)
     c = shop.find(loan)
-    assert [chip for chip in loan_chips(c.loan)] == [("Receipt reported lost (LR-1)", "danger")]
+    assert [chip for chip in loan_chips(c.loan, TODAY)] == [("စာရွက်ပျောက်(LR-1)", "danger")]  # Burmese on the shop's list
     assert c.lost_block.isVisible() and c.collect_card.isHidden() and c.total_box.isHidden()
     assert c.lost_block.title.text() == "This receipt was reported lost"
     assert c.lost_block.text.text() == (
@@ -907,7 +907,7 @@ def test_redeem_without_receipt_needs_the_tick_and_the_password_then_the_old_rec
     lost.redeem_note.setPlainText("Village head letter and ID card seen")
     lost.redeem_password.setText(PASSWORD)
     lost.redeem_yes.click()
-    assert lost.done_card.isVisible() and lost.done_code.text() == "B-19 · Normal"
+    assert lost.done_card.isVisible() and lost.done_code.text() == "B-19 · ပုံမှန်"
     assert lost.done_collected.text() == "Collected 482,500 Ks from U Mya (LR-1)."
     texts = visible_texts(lost.done_card)
     assert s.KEEP_PAWNED in texts and "Keep the proof papers with the paper book, marked LR-1." in texts

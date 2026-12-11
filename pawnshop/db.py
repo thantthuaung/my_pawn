@@ -775,7 +775,7 @@ SCHEMA_VERSION = len(MIGRATIONS)
 COPY_LEFT_OUT = (
     "password_hash", "password_salt", "phone_settings", "phones", "phone_laptop", "phone_laptop_key",
     "copy_generation", "copy_restored", "backup_folder", "export_folder", "last_backup_at", "last_backup_file",
-    "boss_screen_on", "customer_screen_on", "customer_screen_open", "app_size",
+    "boss_screen_on", "customer_screen_on", "customer_screen_open", "app_size", "words",
 )
 COPY_INTERNAL = ("copy_changes", "copy_phones")  # the copy's own bookkeeping: never copied
 COPY_GENERATION = "copy_generation"  # a new one after an upgrade or a restore: the phones take a fresh full copy
@@ -826,6 +826,16 @@ def install_copy_triggers(conn: sqlite3.Connection) -> None:
             f'CREATE TRIGGER "copy_{table}_delete" AFTER DELETE ON "{table}"{when_old} BEGIN'
             f" INSERT INTO copy_changes (tbl, row_id) VALUES ('{table}', OLD.rowid); END"
         )
+
+
+def copy_triggers_current(conn: sqlite3.Connection) -> bool:
+    """The settings' triggers leave out every one of COPY_LEFT_OUT: false for a database whose
+    triggers were made before a setting was added to it (Words, 11 Dec 2026)."""
+    left_out = ", ".join(f"'{key}'" for key in COPY_LEFT_OUT)
+    found = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'copy\\_settings\\_%' ESCAPE '\\'"
+    ).fetchall()
+    return all(left_out in sql for (sql,) in found)
 
 
 def new_copy_generation(conn: sqlite3.Connection) -> None:
@@ -921,6 +931,11 @@ def connect(path: Path, now: Callable[[], datetime] = datetime.now) -> sqlite3.C
             except (OSError, sqlite3.Error) as error:
                 raise NoCopyBeforeUpgrade(f"no copy of {path} could be saved: {error}") from error
         migrate(conn)
+        if has_live_copy(conn) and not copy_triggers_current(conn):
+            # A setting about this computer added since the triggers were made: never copied.
+            # The rows the phones have stay as they are, so no fresh copy is needed.
+            with transaction(conn):
+                install_copy_triggers(conn)
     except BaseException:
         conn.close()
         raise

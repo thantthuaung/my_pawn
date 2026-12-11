@@ -123,6 +123,31 @@ def test_secrets_and_this_computers_own_settings_never_leave_the_pc(shop):
     assert status == 200 and PASSWORD not in json.dumps(data)
 
 
+def test_a_database_made_before_words_leaves_it_out_once_opened(tmp_path):
+    """Admin → Screens → Words (11 Dec 2026) is this computer's own: never in the phones' copy,
+    also in a database whose copy triggers were made before it (they are made again as it opens,
+    with no fresh copy for the phones: they have nothing of it)."""
+    path = tmp_path / "pawnshop.db"
+    conn = db.connect(path)
+    left_out = ", ".join(f"'{key}'" for key in db.COPY_LEFT_OUT)
+    older = left_out.replace(", 'words'", "")
+    for (name, sql) in conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'copy_settings_%'").fetchall():
+        conn.execute(f'DROP TRIGGER "{name}"')
+        conn.execute(sql.replace(left_out, older))  # as the version of 10 Dec 2026 made them
+    generation = live_copy.generation(conn)
+    assert not db.copy_triggers_current(conn)
+    conn.close()
+    conn = db.connect(path)
+    assert db.copy_triggers_current(conn) and live_copy.generation(conn) == generation
+    start = live_copy.latest_change(conn)
+    from pawnshop.repo import WORDS, Repo
+
+    Repo(conn).remember(WORDS, "english")
+    assert live_copy.latest_change(conn) == start  # not numbered: never copied
+    assert '"english"' not in gzip.decompress(live_copy.full_copy(conn).body).decode()
+    conn.close()
+
+
 # ============================================================== a full copy, and the changes after it
 
 

@@ -15,7 +15,9 @@ from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QFontMetrics, QKeyEvent, QPainter, QTextLayout
+from PySide6.QtGui import (
+    QBrush, QColor, QDesktopServices, QFont, QFontMetrics, QKeyEvent, QPainter, QResizeEvent, QTextLayout,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -337,13 +339,27 @@ class RecordsView(QWidget):
         self.clear_dates_button = button(s.CLEAR_DATES, "link")
         filters.addWidget(self.clear_dates_button, 0, Qt.AlignmentFlag.AlignBottom)
         filters.addSpacing(8)
+        # The Status or Type buttons, and the rates: beside the dates, or under them when they
+        # don't fit there (11 Dec 2026: the payments' seven types with their counts, in English).
+        self.choice_box = QWidget()
+        choice_row = QHBoxLayout(self.choice_box)
+        choice_row.setContentsMargins(0, 0, 0, 0)
+        choice_row.setSpacing(8)
         self.choices = ButtonRow("segment")  # Status (loans) or Type (payments), with counts
-        filters.addWidget(self.choices, 0, Qt.AlignmentFlag.AlignBottom)
-        filters.addSpacing(8)
+        choice_row.addWidget(self.choices, 0, Qt.AlignmentFlag.AlignBottom)
         self.rates = ButtonRow("segment")  # All rates | Special rate, with counts (Loans only)
-        filters.addWidget(self.rates, 0, Qt.AlignmentFlag.AlignBottom)
+        choice_row.addWidget(self.rates, 0, Qt.AlignmentFlag.AlignBottom)
+        self.beside = QHBoxLayout()
+        self.beside.setContentsMargins(0, 0, 0, 0)
+        self.beside.addWidget(self.choice_box, 0, Qt.AlignmentFlag.AlignBottom)
+        filters.addLayout(self.beside)
         filters.addStretch()
+        self.filter_line = filters
         card.body.addLayout(filters)
+        self.under = QHBoxLayout()
+        self.under.setContentsMargins(0, 0, 0, 0)
+        card.body.addLayout(self.under)
+        self.filter_card = card
 
         self.summary = label("", "secondary", wrap=True)
         card.body.addWidget(self.summary)
@@ -433,6 +449,8 @@ class RecordsView(QWidget):
         for row in (self.choices, self.rates):
             for widget in row.buttons.values():
                 set_prop(widget, "variant", "small")
+        self._place_choices()
+        QTimer.singleShot(0, self, self._place_choices)  # again once Qt has laid the new buttons out
         self._set_widths()
         self._show_summary(filters)
         shown = self.model.rowCount() > 0
@@ -458,6 +476,28 @@ class RecordsView(QWidget):
             rows=s.record_rows(self.which, self.total()), column=HEADINGS[self.which][self.sort.column],
             direction=direction,
         ))
+
+    def _place_choices(self) -> None:
+        """Beside the dates when they fit there, else on a line of their own under them."""
+        for row in (self.choices, self.rates):  # new buttons: their style first, then their sizes
+            for widget in row.buttons.values():
+                widget.ensurePolished()
+            row.layout().invalidate()
+        self.choice_box.layout().invalidate()
+        self.filter_line.invalidate()
+        beside = self.choice_box.parentWidget() is not None and self.beside.indexOf(self.choice_box) >= 0
+        line = self.filter_line.sizeHint().width() + (0 if beside else self.choice_box.sizeHint().width())
+        room = self.filter_card.contentsRect().width() - self.filter_card.body.contentsMargins().left() \
+            - self.filter_card.body.contentsMargins().right()
+        fits = line <= room
+        if fits != beside:
+            (self.beside if beside else self.under).removeWidget(self.choice_box)
+            (self.beside if fits else self.under).addWidget(self.choice_box, 0, Qt.AlignmentFlag.AlignBottom)
+            self.choice_box.show()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._place_choices()
 
     def _set_widths(self) -> None:
         header = self.table.horizontalHeader()

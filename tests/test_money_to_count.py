@@ -397,10 +397,10 @@ def test_the_item_number_never_shows_before_the_money_is_collected(shop):
     shop.phones.signin.cancel_all()
     c = shop.find(loan)
     shop.collect()  # the money is collected: now the item, big, to fetch
-    assert c.result_big.text() == "W-1 · Small box" and fully_visible(shop.window, c.result_big)
+    assert c.result_big.text() == "W-1 · ဘူး" and fully_visible(shop.window, c.result_big)
     c.next_customer()
     c = shop.find(loan)  # done: the closed loan shows its item
-    assert c.item_band.isVisible() and c.item_code.text() == "W-1 · Small box" and c.item_caption.text() == "Item"
+    assert c.item_band.isVisible() and c.item_code.text() == "W-1 · ဘူး" and c.item_caption.text() == "Item"
     assert app
 
 
@@ -443,7 +443,7 @@ def test_send_to_count_sits_next_to_collect_and_clears_for_the_next_customer(sho
     assert shop.repo.transactions_for_loan(loan.id)[-1].type is TxType.PAWN  # saved nothing
     [card] = c.count_strip.cards
     shown = visible_texts(card)
-    assert "Count 1" in shown and "U Kyaw Min" in shown and "Redeem" in shown
+    assert "Count 1" in shown and "U Kyaw Min" in shown and "ရွေး" in shown
     assert "482,500 Ks" in shown and not [text for text in shown if "B-14" in text]  # no item number until Counted ✓
 
 
@@ -529,9 +529,9 @@ def test_a_waiting_loan_is_freed_on_screen_when_cancelled(shop):
 
 @pytest.mark.parametrize(
     "mode, saved, chip", [
-        ("redeem", "Saved. Loan marked Done.", "Redeem"),
-        ("renew", "Saved. Put the receipt in the boss's tray: No. 1", "Renew"),
-        ("partial", "Saved. Put the receipt in the boss's tray: No. 1", "Partial payment"),
+        ("redeem", "Saved. Loan marked Done.", "ရွေး"),
+        ("renew", "Saved. Put the receipt in the boss's tray: No. 1", "တိုးရှင်း"),
+        ("partial", "Saved. Put the receipt in the boss's tray: No. 1", "ရင်းသွင်း"),
     ],
 )
 def test_counted_saves_and_the_card_says_what_happened(shop, mode, saved, chip):

@@ -249,7 +249,7 @@ def _counter_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) 
     loan_detail = s.loan_detail(report.count(TxType.REDEEM), report.count(TxType.PARTIAL))
     out.line([s.TILE_LOAN, totals.loan_paid, loan_detail], fit=2)
     out.line([s.TILE_TOTAL, totals.total, s.TILE_TOTAL_DETAIL], fit=2)
-    out.line([s.TILE_GIVEN, totals.money_given, s.TILE_GIVEN_DETAIL.format(n=report.count(TxType.ADD_MONEY))], fit=2)
+    out.line([s.TILE_GIVEN, totals.money_given, s.ENGLISH.TILE_GIVEN_DETAIL.format(n=report.count(TxType.ADD_MONEY))], fit=2)
     out.line([s.NET_CASH, totals.net_cash, s.NET_CASH_TEXT.format(
         total=calc.format_ks(totals.total), given=calc.format_ks(totals.money_given),
     )], font=BOLD, fit=2)
@@ -277,7 +277,7 @@ def _entry_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) ->
     out.line([s.TILE_NEW_LOAN_COUNT, len(report.new_loans)], formats={1: "0"}, fit=2)
     out.line([s.TILE_MONEY_LENT, report.money_lent], fit=2)
     for item_type in ItemType:
-        out.line([s.ITEM_TYPE_NAMES[item_type], report.count_of_type(item_type)], formats={1: "0"}, fit=2)
+        out.line([s.ENGLISH.ITEM_TYPE_NAMES[item_type], report.count_of_type(item_type)], formats={1: "0"}, fit=2)
     out.line([s.TILE_SPECIAL, report.special_count], formats={1: "0"}, fit=2)
     out.gap()
 
@@ -286,7 +286,7 @@ def _entry_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime) ->
     for entry in report.new_loans:  # by item number; the rate as it was on the pawn day
         loan = entry.loan
         rate, rate_format = _rate(entry.rate)
-        item = CellRichText(s.item_label(loan), "\n", TextBlock(LATE_FONT, s.LATE)) if entry.late else s.item_label(loan)
+        item = CellRichText(s.item_label_en(loan), "\n", TextBlock(LATE_FONT, s.LATE)) if entry.late else s.item_label_en(loan)
         row = out.line(
             [item, loan.customer_name, loan.address, loan.original_amount, rate,
              s.XL_YES if entry.special_rate else None, loan.description],
@@ -313,7 +313,7 @@ def _forfeits_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime)
     out.heading_row(s.XL_FORFEIT_SOON_COLUMNS)
     for loan in report.forfeit_soon:
         days = (loan.forfeitable_from - report.today).days
-        out.line([loan.customer_name, s.item_label(loan), loan.current_amount, loan.forfeit_from_date,
+        out.line([loan.customer_name, s.item_label_en(loan), loan.current_amount, loan.forfeit_from_date,
                   loan.forfeit_date, loan.forfeitable_from, days], formats={6: "0"})
     if not report.forfeit_soon:
         out.line([s.XL_NOTHING], font=GREY)
@@ -323,7 +323,7 @@ def _forfeits_sheet(out: _Sheet, report: DayReport, sample: bool, now: datetime)
     out.heading_row(s.XL_PAST_FORFEIT_COLUMNS)
     for loan in report.past_forfeit:
         days = (report.today - loan.forfeit_date).days
-        out.line([loan.customer_name, s.item_label(loan), loan.current_amount, loan.forfeit_from_date,
+        out.line([loan.customer_name, s.item_label_en(loan), loan.current_amount, loan.forfeit_from_date,
                   loan.forfeit_date, days], formats={5: "0"})
     if not report.past_forfeit:
         out.line([s.XL_NOTHING], font=GREY)
@@ -338,7 +338,7 @@ def _payment_line(out: _Sheet, payment: Payment) -> None:
     months, months_format = _months(t.months_paid)
     out.line(
         [
-            s.TYPE_NAMES[t.type], payment.customer_name, s.item_label(payment), t.interest_exact,
+            s.ENGLISH.TYPE_NAMES[t.type], payment.customer_name, s.item_label_en(payment), t.interest_exact,
             t.interest_collected, rounding, t.principal_paid, t.money_given, t.total_paid, months, rate,
             t.new_amount, t.new_start_date,
         ],
@@ -372,7 +372,7 @@ def _history_sheet(
     for event in events:
         if event.kind is EventKind.NIGHT_ENTRY:
             out.line(
-                [event.at, s.EVENT_NAMES[event.kind], s.loans_count(len(event.loans)), *[None] * 10, event.lent],
+                [event.at, s.ENGLISH.EVENT_NAMES[event.kind], s.loans_count(len(event.loans)), *[None] * 10, event.lent],
                 font=BOLD, formats={0: TIME if day else DATE_TIME},
             )
             for loan in event.loans:
@@ -422,9 +422,9 @@ def _history_line(out: _Sheet, event: Event, day: date | None) -> None:
     out.line(
         [
             event.at if event.kind is not EventKind.PAWN else None,
-            ("  " if event.kind is EventKind.PAWN else "") + s.EVENT_NAMES[event.kind],
+            ("  " if event.kind is EventKind.PAWN else "") + s.ENGLISH.EVENT_NAMES[event.kind],
             name,
-            s.item_label(snapshot) if snapshot else None,
+            s.item_label_en(snapshot) if snapshot else None,
             address,
             snapshot.first_line_date if snapshot else None,
             snapshot.first_line_amount if snapshot else None,
@@ -469,7 +469,7 @@ def _loan_values(loan: Loan) -> tuple[list[object], dict[int, str]]:
     """One loan's row (XL_LOAN_COLUMNS), and the number formats that differ from the usual."""
     rate, rate_format = _rate(loan.current_rate)
     values = [
-        s.item_label(loan), loan.customer_name, loan.address, loan.description, loan.pawn_date,
+        s.item_label_en(loan), loan.customer_name, loan.address, loan.description, loan.pawn_date,
         loan.original_amount, loan.current_amount, rate, loan.current_start_date,
         loan.forfeit_date if loan.status is Status.ACTIVE else None,  # only active loans forfeit
         s.XL_STATUS[loan.status], loan.done_date,
@@ -486,8 +486,8 @@ def _payment_values(t: Transaction) -> tuple[list[object], dict[int, str]]:
     months, months_format = _months(t.months_paid)
     rate, rate_format = _rate(t.rate_used)
     values = [
-        t.business_date, datetime.fromisoformat(t.created_at), s.TYPE_NAMES[t.type], snapshot.customer_name,
-        s.item_label(snapshot), snapshot.address, snapshot.first_line_date, snapshot.first_line_amount, months, rate,
+        t.business_date, datetime.fromisoformat(t.created_at), s.ENGLISH.TYPE_NAMES[t.type], snapshot.customer_name,
+        s.item_label_en(snapshot), snapshot.address, snapshot.first_line_date, snapshot.first_line_amount, months, rate,
         t.interest_exact, t.interest_collected, rounding, (t.principal_paid or None) if money else None,
         t.total_paid, lent(t),
         t.new_amount if t.type in (TxType.PARTIAL, TxType.ADD_MONEY) else None,

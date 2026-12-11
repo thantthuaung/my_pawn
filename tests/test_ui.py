@@ -93,7 +93,7 @@ def test_cursor_waits_in_the_date_box(shop):
     assert shop.window.focusWidget() is edit  # when the Counter opens
     assert edit.text() == ""  # empty, so typing goes straight in
     assert edit.placeholderText() == "10 Sep 2026"
-    assert visible_texts(c.find_card)[:3] == ["1 · Find the loan", "Original date", "Original amount"]
+    assert visible_texts(c.find_card)[:3] == ["1 · ရှာပါ။", "Original date", "Original amount"]  # the shop's Burmese
 
     loan = shop.add_loan(date(2026, 9, 10), 455_000)
     shop.find(loan)
@@ -360,7 +360,7 @@ def test_redeem_scenario_1(shop):
     assert c.confirm.question.text() == "Collect 482,500 Ks from U Aung Kyaw?"
     c.confirm.yes_button.click()
     assert c.stack.currentWidget() is c.result_page
-    assert c.result_big.text() == "B-14 · Normal"
+    assert c.result_big.text() == "B-14 · ပုံမှန်"
     assert shop.repo.get_loan(loan.id).status is Status.DONE
 
 

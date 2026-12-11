@@ -134,21 +134,21 @@ def test_reports_shows_todays_figures_like_the_mockup(shop):
     assert not hasattr(reports, "new_loans_tile")  # the Entry report has the new loans now
     assert reports.payments_title.text() == "Payments today"
     assert [b.text() for b in reports.filters.buttons.values()] == [
-        "All (4)", "Redeem (2)", "Renew (1)", "Partial (1)", "Add money (0)"
+        "All (4)", "ရွေး (2)", "တိုးရှင်း (1)", "ရင်းသွင်း (1)", "ထပ်ယူ (0)"
     ]
     assert table_rows(reports) == [
-        ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "–", "482,500"],
-        ["Renew", "Daw Myint Myint", "A-09 · Normal", "6,000", "−150", "–", "–", "6,000"],
-        ["Partial payment", "U Aung Ko", "C-03 · Normal", "22,500", "−180", "400,000", "–", "422,500"],
-        ["Redeem", "Ma Thida", "B-02 · Normal", "4,500", "–", "150,000", "–", "154,500"],
+        ["ရွေး", "U Kyaw Min", "B-14 · ပုံမှန်", "27,500", "+200", "455,000", "–", "482,500"],
+        ["တိုးရှင်း", "Daw Myint Myint", "A-09 · ပုံမှန်", "6,000", "−150", "–", "–", "6,000"],
+        ["ရင်းသွင်း", "U Aung Ko", "C-03 · ပုံမှန်", "22,500", "−180", "400,000", "–", "422,500"],
+        ["ရွေး", "Ma Thida", "B-02 · ပုံမှန်", "4,500", "–", "150,000", "–", "154,500"],
         ["4 payments", "", "", "60,500", "−130", "1,005,000", "0", "1,065,500"],
     ]
     soon = visible_texts(reports.soon_card)
     # Forfeited only from the day after the 1-year date (spec 10.5): 2 Nov 2026 -> 3 Nov, in 13 days.
-    assert "Daw Khin Mar · A-05 · Normal" in soon and "In 13 days" in soon and "In 26 days" in soon
+    assert "Daw Khin Mar · A-05 · ပုံမှန်" in soon and "In 13 days" in soon and "In 26 days" in soon
     assert "250,000 Ks · 1-year date 2 Nov 2026 · can be forfeited from 3 Nov 2026" in soon
     past = visible_texts(reports.past_card)
-    assert "Ko Min Thu · K-07 · Normal" in past and "18 days past" in past and "2 days past" in past
+    assert "Ko Min Thu · K-07 · ပုံမှန်" in past and "18 days past" in past and "2 days past" in past
     assert "120,000 Ks · 1-year date was 3 Oct 2026" in past
     assert not reports.forfeit_note.isVisible()
 
@@ -196,17 +196,17 @@ def test_the_entry_report(shop):
     reports = open_reports(shop)
     assert reports.entry_count_tile.text() == "3 · With this pawn date"
     assert reports.lent_tile.text() == "3,350,000 Ks · 3 new loans"
-    assert reports.types_tile.text() == "Normal 2 · Small box 1 · Package 0"
+    assert reports.types_tile.text() == "ပုံမှန် 2 · ဘူး 1 · ထုပ် 0"
     assert reports.special_tile.text() == "1 · Of the new loans"
     assert reports.entries_title.text() == "Loans pawned today"
     assert entry_rows(reports) == [
-        ["C-08 · Normal", "ဒေါ်နီနီဝင်း", "2,400,000", "2.5%", "Gold bangles"],
-        ["B-15 · Normal", "U Thein Naing", "800,000", "Special 2.5%", "Gold chain"],
-        ["A-31 · Small box", "Daw Su Su", "150,000", "3%", "Gold ring"],
+        ["C-08 · ပုံမှန်", "ဒေါ်နီနီဝင်း", "2,400,000", "2.5%", "Gold bangles"],
+        ["B-15 · ပုံမှန်", "U Thein Naing", "800,000", "Special 2.5%", "Gold chain"],
+        ["A-31 · ဘူး", "Daw Su Su", "150,000", "3%", "Gold ring"],
         ["3 loans", "", "3,350,000", "", ""],
     ]
     assert [b.text() for b in reports.entry_filters.buttons.values()] == [
-        "All (3)", "Normal (2)", "Small box (1)", "Package (0)",
+        "All (3)", "ပုံမှန် (2)", "ဘူး (1)", "ထုပ် (0)",
     ]
 
 
@@ -368,7 +368,7 @@ def test_filter_buttons_show_one_type_with_its_own_totals(shop):
     show_figures(shop, reports)
     reports.filters.buttons[TxType.REDEEM].click()
     rows = table_rows(reports)
-    assert [row[2] for row in rows[:-1]] == ["B-14 · Normal", "B-02 · Normal"]
+    assert [row[2] for row in rows[:-1]] == ["B-14 · ပုံမှန်", "B-02 · ပုံမှန်"]
     assert rows[-1] == ["2 payments", "", "", "32,000", "+200", "605,000", "0", "637,000"]
     reports.filters.buttons[None].click()
     assert len(table_rows(reports)) == 5
@@ -417,7 +417,7 @@ def test_new_payments_show_straight_away(shop):
     shop.collect()  # redeem at the Counter
     reports = open_reports(shop)
     assert reports.total_tile.text().startswith("154,500 Ks")
-    assert table_rows(reports)[0][:3] == ["Redeem", "Ma Thida", "B-02 · Normal"]
+    assert table_rows(reports)[0][:3] == ["ရွေး", "Ma Thida", "B-02 · ပုံမှန်"]
 
 
 def test_mark_them_in_admin_opens_admin(shop):
@@ -642,9 +642,9 @@ def test_reports_hides_some_figures_until_the_boss_shows_them(shop):
     assert [count.text() for count in reports.types_tile.counts.values()] == [s.HIDDEN_COUNT] * 3
     # The numbers are nowhere on screen.
     assert not any(figure in text for text in shown for figure in ("60,500", "1,005,000", "27,500", "−130", "+200"))
-    assert reports.entry_filters.buttons[ItemType.NORMAL].text() == "Normal (2)"  # its type buttons stay
+    assert reports.entry_filters.buttons[ItemType.NORMAL].text() == "ပုံမှန် (2)"  # its type buttons stay
     # The forfeit lists stay as they are.
-    assert "Daw Khin Mar · A-05 · Normal" in visible_texts(reports.soon_card)
+    assert "Daw Khin Mar · A-05 · ပုံမှန်" in visible_texts(reports.soon_card)
 
 
 def test_an_eye_asks_for_the_password_then_every_hidden_figure_shows(shop):
@@ -672,9 +672,9 @@ def test_an_eye_asks_for_the_password_then_every_hidden_figure_shows(shop):
     assert reports.figures_shown and not reports.ask.isVisible()
     assert bar.value() == where  # back where it was
     assert reports.interest_tile.value.text().startswith("60,500") and not reports.interest_tile.eye.isVisible()
-    assert reports.types_tile.text() == "Normal 2 · Small box 1 · Package 0"
+    assert reports.types_tile.text() == "ပုံမှန် 2 · ဘူး 1 · ထုပ် 0"
     assert [count.text() for count in reports.types_tile.counts.values()] == ["2", "1", "0"]
-    assert table_rows(reports)[0] == ["Redeem", "U Kyaw Min", "B-14 · Normal", "27,500", "+200", "455,000", "–", "482,500"]
+    assert table_rows(reports)[0] == ["ရွေး", "U Kyaw Min", "B-14 · ပုံမှန်", "27,500", "+200", "455,000", "–", "482,500"]
     assert table_rows(reports)[-1] == ["4 payments", "", "", "60,500", "−130", "1,005,000", "0", "1,065,500"]
     assert not reports.payments_eye.isVisible()
     assert reports.shown_note.isVisible() and reports.shown_note.text() == s.FIGURES_SHOWN
@@ -740,7 +740,7 @@ def test_excel_entry_report_marks_late_receipts_as_on_screen(shop, tmp_path):
     *_, block = rich
     assert str(block) == "Late" and block.font.b and block.font.color.rgb.endswith("7A3A05")  # bold, orange
     reports = open_reports(shop)
-    assert entry_rows(reports)[0][:2] == ["W-1 · Normal", "Late"]  # the same as on screen
+    assert entry_rows(reports)[0][:2] == ["W-1 · ပုံမှန်", "Late"]  # on screen in Burmese (Excel: English)
 
 
 def test_everyone_sees_each_payment_without_its_interest(shop):
@@ -753,16 +753,16 @@ def test_everyone_sees_each_payment_without_its_interest(shop):
     headings = [heading for heading, _, _ in reports.table.columns]
     assert headings == ["Type", "Customer", "Item code", "Interest", "Rounding", "Loan paid", "Given out", "Total"]
     assert table_rows(reports) == [
-        ["Redeem", "U Kyaw Min", "B-14 · Normal", "••••", "••••", "••••", "–", "482,500"],
-        ["Renew", "Daw Myint Myint", "A-09 · Normal", "••••", "••••", "••••", "–", "6,000"],
-        ["Partial payment", "U Aung Ko", "C-03 · Normal", "••••", "••••", "••••", "–", "422,500"],
-        ["Redeem", "Ma Thida", "B-02 · Normal", "••••", "••••", "••••", "–", "154,500"],
+        ["ရွေး", "U Kyaw Min", "B-14 · ပုံမှန်", "••••", "••••", "••••", "–", "482,500"],
+        ["တိုးရှင်း", "Daw Myint Myint", "A-09 · ပုံမှန်", "••••", "••••", "••••", "–", "6,000"],
+        ["ရင်းသွင်း", "U Aung Ko", "C-03 · ပုံမှန်", "••••", "••••", "••••", "–", "422,500"],
+        ["ရွေး", "Ma Thida", "B-02 · ပုံမှန်", "••••", "••••", "••••", "–", "154,500"],
         ["4 payments", "", "", "••••", "••••", "••••", "0", "1,065,500"],
     ]
     # The filter buttons, with their counts, work for everyone.
     assert reports.filters.isVisible()
     assert [b.text() for b in reports.filters.buttons.values()] == [
-        "All (4)", "Redeem (2)", "Renew (1)", "Partial (1)", "Add money (0)"
+        "All (4)", "ရွေး (2)", "တိုးရှင်း (1)", "ရင်းသွင်း (1)", "ထပ်ယူ (0)"
     ]
     reports.filters.buttons[TxType.REDEEM].click()
     assert table_rows(reports)[-1] == ["2 payments", "", "", "••••", "••••", "••••", "0", "637,000"]

@@ -44,7 +44,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QScrollArea, QScrollBar, QSizePolicy, QToolTip, QWidget
 
 from pawnshop.ui import drawing, icons
-from pawnshop.ui.widgets import TEXT_2, TONES, Chip
+from pawnshop.ui.widgets import BURMESE_LETTERS, TEXT_2, TONES, Chip  # BURMESE_LETTERS: also for the tests
 
 CELL_GAP = 28  # 14px either side of a cell
 # The keys for a row's end button: Delete (on a Mac keyboard, the key marked "delete" is Backspace).
@@ -82,7 +82,6 @@ ELLIPSIS = "…"
 MYANMAR_CONSONANTS = range(0x1000, 0x1022)  # က to အ
 STACKER = "္"  # ္ : the next consonant is drawn under this one
 ASAT = "်"  # ် : this consonant ends the syllable before it
-BURMESE_LETTERS = re.compile("[\u1000-\u109f\ua9e0-\ua9ff\uaa60-\uaa7f]")
 BURMESE_SAMPLE = "ဦးကြို့"  # marks above and below
 _burmese_lines: dict[str, int] = {}  # a font's line of Burmese (by QFont.key)
 DOT_BELOW = "့"  # ့ : may come between a consonant and its ်

@@ -156,6 +156,16 @@ many frames a second it paints at its busiest moment, SLOW under 30:
 
 It works in a temporary folder and never touches the shop's data.
 
+The deliberate-break checks show that the tests would catch a mistake: each set in
+`scripts/break_checks/` makes small breaks, one at a time, in a copy of the project and
+says whether its tests caught each one (`--list` names the sets). They take a while
+(the Burmese words' set about half an hour):
+
+- Mac: `venv/bin/python scripts/break_checks/run.py burmese_2026_12_11`
+- Windows: `venv\Scripts\python scripts\break_checks\run.py burmese_2026_12_11`
+
+They also work in a temporary folder and never touch the project folder or the shop's data.
+
 ## The code on GitHub
 
 The code is backed up in a private repository,

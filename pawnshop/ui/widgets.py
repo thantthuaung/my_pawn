@@ -3,19 +3,26 @@
 """Small building blocks shared by the screens: inputs, chips, cards, rows."""
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QRegularExpression, QSize, Qt, QTimer, Signal
+from PySide6 import QtGui
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QRegularExpression, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetricsF,
     QKeyEvent,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPaintEvent,
+    QPalette,
     QPen,
     QRegularExpressionValidator,
     QResizeEvent,
+    QTextLayout,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -68,8 +75,103 @@ def tabular(widget: QWidget, spacing: float = 100) -> QWidget:
     return widget
 
 
+BURMESE_LETTERS = re.compile("[\u1000-\u109f\ua9e0-\ua9ff\uaa60-\uaa7f]")
+_letters: dict[tuple[str, str], tuple[float, float, float]] = {}
+
+
+def letters(text: str, font: QFont) -> tuple[float, float, float]:
+    """One line of `text` in `font`: (the line's height as Qt lays it out, and where its letters
+    reach above and below the baseline: negative up). With Burmese Qt's line is Noto Sans
+    Myanmar's, 35 px for 16 px letters, as its marks can reach far above and below; the letters
+    of a text take about 24 of it, a little more than an English line (20)."""
+    key = (text, font.key())
+    if key not in _letters:
+        layout = QTextLayout(text, font)
+        layout.beginLayout()
+        line = layout.createLine()
+        layout.endLayout()
+        path = QPainterPath()
+        path.addText(QPointF(0, 0), font, text)
+        ink = path.boundingRect()
+        if len(_letters) > 2000:
+            _letters.clear()
+        _letters[key] = (line.height(), ink.top(), ink.bottom())
+    return _letters[key]
+
+
+class Label(QLabel):
+    """A label as tall as its letters (11 Dec 2026). Qt gives a label with Burmese the height of
+    a whole Noto Sans Myanmar line and centres that line in it, about 15 px more than an English
+    label: with the shop's Burmese words every title, caption and chip grew, and the Counter and
+    Night entry no longer fitted at 1366 × 690. One line of plain Burmese is drawn here instead,
+    with its letters (not Qt's line) centred, at the top or at the bottom as the label is aligned,
+    in a label as tall as they are and never shorter than an English one. Every mark shows
+    (tests/helpers.cut_off checks it); anything else is drawn by Qt as before."""
+
+    EDGE = 1  # px in all, above and below the letters, for their smoothed edges
+
+    def draws_letters(self) -> bool:
+        text = self.text()
+        return bool(BURMESE_LETTERS.search(text)) and not (
+            self.wordWrap() or "\n" in text or not self.pixmap().isNull()
+            or self.textFormat() == Qt.TextFormat.RichText or QtGui.Qt.mightBeRichText(text)
+            or self.textInteractionFlags() & ~Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+
+    def letters_height(self) -> int:
+        """What the letters need: their own height, all of the label's (its padding too, as a
+        chip's: air around English letters, room for Burmese ones), never less than English."""
+        _, top, bottom = letters(self.text(), self.font())
+        around = self.rect().height() - self.contentsRect().height() + 2 * self.margin()
+        return max(math.ceil(bottom - top + self.EDGE), self.fontMetrics().height() + around)
+
+    def sizeHint(self) -> QSize:
+        return self._for_letters(super().sizeHint())
+
+    def minimumSizeHint(self) -> QSize:
+        return self._for_letters(super().minimumSizeHint())
+
+    def heightForWidth(self, width: int) -> int:
+        return self.letters_height() if self.draws_letters() else super().heightForWidth(width)
+
+    def _for_letters(self, size: QSize) -> QSize:
+        return QSize(size.width(), self.letters_height()) if self.draws_letters() else size
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if not self.draws_letters():
+            super().paintEvent(event)
+            return
+        text, font = self.text(), self.font()
+        _, top, bottom = letters(text, font)
+        margin = self.margin()
+        box = QRectF(self.contentsRect()).adjusted(margin, margin, -margin, -margin)
+        align = self.alignment()
+        if align & Qt.AlignmentFlag.AlignTop:
+            baseline = box.top() + self.EDGE / 2 - top
+        elif align & Qt.AlignmentFlag.AlignBottom:
+            baseline = box.bottom() - self.EDGE / 2 - bottom
+        else:
+            baseline = box.center().y() - (top + bottom) / 2
+        # Up and down they may use the padding too, rather than be cut (a chip's: air in English).
+        whole = QRectF(self.rect())
+        baseline = min(max(baseline, whole.top() + self.EDGE / 2 - top), whole.bottom() - self.EDGE / 2 - bottom)
+        width = QFontMetricsF(font).horizontalAdvance(text)
+        if align & Qt.AlignmentFlag.AlignRight:
+            x = box.right() - width
+        elif align & Qt.AlignmentFlag.AlignHCenter:
+            x = box.center().x() - width / 2
+        else:
+            x = box.left()
+        painter = QPainter(self)
+        self.drawFrame(painter)
+        painter.setFont(font)
+        group = QPalette.ColorGroup.Active if self.isEnabled() else QPalette.ColorGroup.Disabled
+        painter.setPen(self.palette().color(group, self.foregroundRole()))
+        painter.drawText(QPointF(x, baseline), text)
+
+
 def label(text: str = "", role: str | None = None, wrap: bool = False) -> QLabel:
-    widget = QLabel(text)
+    widget = Label(text)
     if role:
         widget.setProperty("role", role)
     widget.setWordWrap(wrap)
@@ -371,7 +473,7 @@ class Card(QFrame):
             self.body.addLayout(heading)
 
 
-class Chip(QLabel):
+class Chip(Label):
     """Small coloured status label, e.g. Active or Rounded up 200.
 
     theme.qss sets the text; the pill is drawn here, because Qt draws square

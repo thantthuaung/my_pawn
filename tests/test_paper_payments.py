@@ -172,12 +172,12 @@ def test_reports_history_and_excel_mark_it_entered_later_from_paper(shop, tmp_pa
     screen.set_day(PAPER)
     shop.settle()
     row = screen.table.rows[0]
-    assert cell_texts(row.cells[0]) == ["Redeem", "From paper"] and cell_texts(row.cells[1]) == ["Daw Nu", line]
+    assert cell_texts(row.cells[0]) == ["ရွေး", "From paper"] and cell_texts(row.cells[1]) == ["Daw Nu", line]
     from pawnshop.ui.history import HistoryScreen
 
     [redeemed] = [e for e in day_events(repo, PAPER) if e.kind is EventKind.REDEEM]
     row = HistoryScreen._row(redeemed, "10:00 AM", PAPER)
-    assert cell_texts(row.cells[0]) == ["On paper"] and cell_texts(row.cells[1]) == ["Redeem", "From paper"]
+    assert cell_texts(row.cells[0]) == ["On paper"] and cell_texts(row.cells[1]) == ["ရွေး", "From paper"]
     assert cell_texts(row.cells[3])[-1] == line
     row = HistoryScreen._row(redeemed, "x", None)  # every day, or the loan's history: its day
     assert cell_texts(row.cells[0]) == ["9 Oct 2026 · on paper"]

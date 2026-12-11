@@ -19,6 +19,11 @@ from pawnshop.ui.fast_table import HIGHLIGHT
 from pawnshop.ui.main_window import MIN_HEIGHT
 
 
+
+def added_text(night):
+    """The box above the form: the number to write on the item, and its type beside it."""
+    return f"{night.added_code.text()} · {night.added_type.text()}"
+
 def open_night_entry(shop):
     return shop.open_tab(1)
 
@@ -80,7 +85,7 @@ def test_enter_adds_the_loan_with_the_next_number_and_the_cursor_goes_back_to_th
         ("W-1", "Daw Su Su", 500_000)
     ]
     assert night.entries[0].pawn_date == TODAY
-    assert "W-1 · Normal" in visible_texts(night.table)
+    assert "W-1 · ပုံမှန်" in visible_texts(night.table)
     assert night.count_text.text() == "1 waiting to save · 500,000 Ks lent"
     assert night.save_button.text() == "Save 1 loan"
     # The boxes are empty again, but the date stays for the next receipt.
@@ -106,7 +111,7 @@ def test_what_to_write_on_the_item_has_its_own_box_above_the_form(shop):
     type_loan(night, name="U Kyaw Min", description="Gold chain 8 pè")
     shop.settle()
     assert night.added.isVisible()
-    assert night.added_code.text() == "W-1 · Package"
+    assert added_text(night) == "W-1 · ထုပ်"
     assert night.added_details.text() == "(U Kyaw Min · Gold chain 8 pè)"
     assert "Added. Write on the item:" in visible_texts(night.added)
     # Out of the form, and above it.
@@ -120,27 +125,27 @@ def test_the_box_stays_until_the_next_line_is_added_then_shows_that_one(shop):
     night = open_night_entry(shop)
     type_loan(night, name="Daw Su Su")
     night.clear_button.click()
-    assert night.added.isVisible() and night.added_code.text() == "W-1 · Normal"
+    assert night.added.isVisible() and added_text(night) == "W-1 · ပုံမှန်"
     night.type_row.buttons[ItemType.SMALL_BOX].click()
     type_loan(night, name="U Hla", description="Bangle")
-    assert night.added_code.text() == "W-2 · Small box"
+    assert added_text(night) == "W-2 · ဘူး"
     assert night.added_details.text() == "(U Hla · Bangle)"
 
     # Editing another line isn't adding one: it goes on showing the newest.
     night.edit(0)
     shop.settle()
-    assert night.added.isVisible() and night.added_code.text() == "W-2 · Small box"
+    assert night.added.isVisible() and added_text(night) == "W-2 · ဘူး"
     night.name_input.setText("Daw Su Su Win")
     night.add_button.click()
-    assert night.added_code.text() == "W-2 · Small box"
+    assert added_text(night) == "W-2 · ဘူး"
     assert night.added_details.text() == "(U Hla · Bangle)"
 
     # Saving isn't either: the number may not be written yet.
     night.save_button.click()
     shop.settle()
-    assert night.added.isVisible() and night.added_code.text() == "W-2 · Small box"
+    assert night.added.isVisible() and added_text(night) == "W-2 · ဘူး"
     type_loan(night, name="Ko Aye")
-    assert night.added_code.text() == "W-3 · Normal"
+    assert added_text(night) == "W-3 · ပုံမှန်"
 
 
 def test_editing_the_line_the_box_shows_changes_it(shop):
@@ -150,7 +155,7 @@ def test_editing_the_line_the_box_shows_changes_it(shop):
     night.name_input.setText("Daw Su Su Win")
     night.type_row.buttons[ItemType.PACKAGE].click()
     night.add_button.click()
-    assert night.added_code.text() == "W-1 · Package"
+    assert added_text(night) == "W-1 · ထုပ်"
     assert night.added_details.text() == "(Daw Su Su Win · Gold chain)"
 
 
@@ -159,12 +164,12 @@ def test_removing_the_line_the_box_shows_hides_it(shop):
     night = open_night_entry(shop)
     type_loan(night)
     type_loan(night, name="U Hla")
-    assert night.added_code.text() == "W-2 · Normal"
+    assert added_text(night) == "W-2 · ပုံမှန်"
     night.remove(1)
     assert not night.added.isVisible()
     assert night.code_input.text() == "W-2"
     type_loan(night, name="Ko Aye")
-    assert night.added.isVisible() and night.added_code.text() == "W-2 · Normal"
+    assert night.added.isVisible() and added_text(night) == "W-2 · ပုံမှန်"
 
 
 def test_the_form_box_is_the_next_number_greyed_and_smaller(shop):
@@ -238,7 +243,7 @@ def test_it_all_fits_on_a_1366x768_screen(shop, height):
     type_loan(night, name="U Kyaw Min")
     shop.settle()
     on_screen = [
-        night.added, night.added_code, night.added_details, night.date_box, night.code_input, night.type_row,
+        night.added, night.added_code, night.added_type, night.added_details, night.date_box, night.code_input, night.type_row,
         night.special_switch, night.name_input, night.address_input, night.amount_input, night.description_input,
         night.add_button, night.clear_button, night.save_button,
     ]
@@ -251,13 +256,13 @@ def test_it_all_fits_on_a_1366x768_screen(shop, height):
 def test_each_item_has_a_type_normal_by_default(shop):
     night = open_night_entry(shop)
     assert list(night.type_row.buttons) == list(ItemType)
-    assert [b.text() for b in night.type_row.buttons.values()] == ["Normal", "Small box", "Package"]
+    assert [b.text() for b in night.type_row.buttons.values()] == ["ပုံမှန်", "ဘူး", "ထုပ်"]  # the shop's Burmese
     assert night.type_row.current() is ItemType.NORMAL
     night.type_row.buttons[ItemType.PACKAGE].click()
     type_loan(night)
     assert night.entries[0].item_type is ItemType.PACKAGE
     assert night.type_row.current() is ItemType.NORMAL  # back to the default for the next line
-    assert "W-1 · Package" in visible_texts(night.table)
+    assert "W-1 · ထုပ်" in visible_texts(night.table)
     night.save_button.click()
     [loan] = shop.repo.loans_pawned_on(TODAY)
     assert loan.item_type is ItemType.PACKAGE
@@ -444,7 +449,7 @@ def test_edit_an_earlier_line_it_keeps_its_number(shop):
     assert night.add_button.text() == "Add loan" and night.clear_button.text() == "Clear boxes"
     assert night.date_box.text() == "21 Oct 2026"
     assert night.code_input.text() == "W-3"
-    assert night.added_code.text() == "W-2 · Normal"  # it goes on showing the newest line
+    assert added_text(night) == "W-2 · ပုံမှန်"  # it goes on showing the newest line
 
 
 def test_f2_edits_the_chosen_line(shop):
@@ -957,7 +962,7 @@ def test_saving_logs_each_late_receipt_and_goes_back_to_today(shop):
     reports = shop.open_tab(2)
     reports.set_day(date(2026, 10, 17))
     shop.settle()
-    assert reports.entry_table.texts(0)[:2] == ["W-1 · Normal", "Late"]  # the Entry report for that date
+    assert reports.entry_table.texts(0)[:2] == ["W-1 · ပုံမှန်", "Late"]  # the Entry report for that date
 
 
 def test_the_boss_date_goes_back_to_today_when_night_entry_locks(shop):

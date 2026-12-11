@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
-from pawnshop.repo import Repo
+from pawnshop.repo import WORDS, WORDS_BURMESE, Repo
 from pawnshop.ui import app_size, drawing, screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
@@ -168,6 +168,9 @@ class Startup(QObject):
     def __init__(self, db_path: Path, sample: bool, clock: Callable[[], float] = time.monotonic):
         super().__init__()
         self.db_path, self.sample = db_path, sample
+        # Admin → Screens → Words (11 Dec 2026): the shop's Burmese words, or English everywhere.
+        # The screens read their texts as they are built, so before any of them is.
+        s.use_words(app_size.saved_setting(db_path, WORDS) or WORDS_BURMESE)
         self.conn: sqlite3.Connection | None = None
         self.window: MainWindow | None = None
         self.boss: BossScreen | None = None

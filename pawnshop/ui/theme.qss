@@ -1283,6 +1283,11 @@ QLabel[role="writeCode"] {
     font-weight: 900; /* ExtraBold, see the top of this file */
 }
 
+QLabel[role="writeType"] {
+    font-size: 20px;
+    font-weight: 700;
+}
+
 QLabel[role="fieldWarning"] {
     font-size: 14px;
     font-weight: 600;

@@ -145,6 +145,10 @@ class NightEntryScreen(QWidget):
         row.addWidget(label(s.WRITE_ON_ITEM, "addedCaption"), 0, Qt.AlignmentFlag.AlignVCenter)
         self.added_code = label("", "writeCode")
         row.addWidget(self.added_code, 0, Qt.AlignmentFlag.AlignVCenter)
+        # The item's type beside its number, smaller: the number is what is written (11 Dec 2026:
+        # in Burmese, at the number's size, it made the box too tall for 1366 × 690).
+        self.added_type = label("", "writeType")
+        row.addWidget(self.added_type, 0, Qt.AlignmentFlag.AlignVCenter)
         self.added_details = label("", "addedDetails", wrap=True)
         row.addWidget(self.added_details, 1, Qt.AlignmentFlag.AlignVCenter)
         self.added.hide()
@@ -152,7 +156,8 @@ class NightEntryScreen(QWidget):
 
     def _show_added(self, line: NewLoan) -> None:
         self.added_line = line
-        self.added_code.setText(s.item_label(line))
+        self.added_code.setText(line.item_code)
+        self.added_type.setText(s.ITEM_TYPE_NAMES[line.item_type])
         self.added_details.setText(s.ADDED_DETAILS.format(name=line.customer_name, description=line.description))
         self.added.show()
 

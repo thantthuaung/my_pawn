@@ -1,0 +1,168 @@
+# Burmese words for the PC app (Teddy, 11 Dec 2026)
+# Format: English : Burmese
+# An empty Burmese side means it stays in English (it doesn't need Burmese).
+# Notes in { } are Teddy's instructions, not words to show.
+
+== Tabs ==
+Counter :ကောင်တာ
+Night entry :
+Lost receipts :
+Reports :
+History :
+Admin :
+Lock :
+Customer screen :
+… receipts for the boss :
+Show :
+Hide :
+
+== Counter ==
+1 · Find the loan :ရှာပါ။
+Original date :
+Original amount :
+Search :ရှာမည်။
+2 · Pick the customer :
+… loans match … :
+No customer chosen yet :
+Today :
+Item :
+Normal :ပုံမှန်
+Small box :ဘူး
+Package :ထုပ်
+Active :
+Receipt with boss :
+Done :
+Forfeited :အပေါင်ဆုံး
+{Forfeited မလုပ်ရသေးသောရက်လွန်စာရင်းဆိုလျှင်: ရက်လွန်နေပါသည်။}
+Receipt reported lost (…) :စာရွက်ပျောက်(...)
+Forfeits after … :
+Current amount :
+Rate :
+Counting from :
+Paid ahead :
+Special rate :
+Check the receipt :
+Last line on the paper :
+Waiting for the boss to write :
+3 · Collect :
+Redeem :ရွေး
+Renew :တိုးရှင်း
+Partial payment :ရင်းသွင်း
+Add money :ထပ်ယူ
+Add how much:ထပ်ယူသောပမာဏ
+Interest :
+Pay interest now :တိုးရှင်းမည်။
+Pay later :အတိုးမရှင်းပါ။
+New line on the receipt :
+Amount :
+Time passed :
+Months owed :
+Interest to collect :
+Loan amount :
+New date on the receipt :
+Paying off the loan :ရင်းသွင်းပမာဏ
+New loan amount :
+… months :
+… days :
+Total to collect :
+Collect … Ks and release item :
+Collect … Ks and renew :
+Collect … Ks and update loan :
+Collect … Ks interest :
+Save: add … Ks : {instead of "add", use "additional"}
+Send to count :
+Go back :
+Yes, money collected :ငွေသိမ်းပြီး။
+Yes, save it :
+Fetch the item :
+Put the receipt in the boss's tray :
+No. … in the list :
+Next customer :
+Receipts for the boss to write :
+Boss writes :
+Given back :
+Yes, given back :
+No, back to boss :
+Cancel :
+OK :
+Money to count :
+Counted ✓ :
+Boss allows this payment :
+Use your phone :
+Stop asking :
+Ask again :
+Type the password here instead :
+Refused on phone. :
+No answer in 60 s. :
+Wrong password. :
+
+== Night entry ==
+Unlock :
+Add a loan :
+Date on the receipt :
+Next number :
+Item number :
+Name :
+Address :
+Item description and weight :
+Customer's name :
+House no., street, township :
+Rate is set from the amount :
+Add loan :
+Clear boxes :
+Change date :
+Late :
+Back to today :
+Tonight's entries :
+Edit … :
+Save line :
+Save … loans :
+Yes, add it :
+No, change it :
+Added. Write on the item: :
+Nothing to save :
+
+== Lost receipts ==
+Find a loan without the receipt :
+What item is it? :
+Possible loans :
+Start a case :
+Cases :
+Due back today :
+Overdue since … :
+Name, address, item or case number :အမည်၊ လိပ်စာ၊
+Phone (optional) :
+What they remember :
+Original date : စပေါင်သောရက်
+Original amount (Ks) :စပေါင်သောတန်ဖိုးငွေ
+Renew date :အတိုးရှင်းသောရက်
+New amount (Ks) :ကျန်ရှိသောအ‌ပေါင်တန်ဖိုးငွေ
+Come back on :
+This is the loan :
+Save case … :
+Record a visit :ပြန်လာရမည့်ရက်ချိန်း
+What happened :
+Save visit :သိမ်းမည်။
+Redeem without receipt :ရွေးမည်(စာရွက်ပျောက်)
+Proof checked on paper :
+Note (optional) :မှတ်ချက်(optional)
+Yes, receipt found :
+Close as not found :
+Open (…) :
+Closed (…) :
+
+== Reports (the totals staff see) ==
+Total collected :
+Money lent :
+Money given out :
+Net cash :
+Payments today :
+Loans pawned today :
+
+== Customer screen ==
+Please wait while we count your money :
+
+== Pop-ups ==
+Night entry is not saved :
+Money still to count :
+Something went wrong :

@@ -368,10 +368,10 @@ def test_history_has_a_diary_and_a_table_and_never_changes_a_record(shop):
     assert view.lists.current() is LOANS
     assert view.model.headerData(0, Qt.Orientation.Horizontal) == "Pawn date  ↓"  # newest first
     assert view.summary.text() == "32 loans · sorted by Pawn date, newest first"
-    assert [b.text() for b in view.choices.buttons.values()] == ["All (32)", "Active (20)", "Done (10)", "Forfeited (2)"]
+    assert [b.text() for b in view.choices.buttons.values()] == ["All (32)", "Active (20)", "Done (10)", "အပေါင်ဆုံး (2)"]
     view.lists.buttons[PAYMENTS].click()
     assert view.summary.text() == "49 payments · sorted by Date, newest first"
-    assert view.model.data(view.model.index(0, 1)) in ("Redeem", "Renew", "Forfeit")
+    assert view.model.data(view.model.index(0, 1)) in (s.REDEEM_WORD, s.RENEW_WORD, "Forfeit")
     view.view_switch.buttons[False].click()  # back to the diary
     assert history.pages.currentIndex() == 0 and history.view_switch.current() is False
     assert shop.repo.conn.total_changes == before

@@ -104,21 +104,30 @@ ks = calc.format_ks
 log = logging.getLogger("pawnshop")
 
 
-def loan_chips(loan: Loan) -> list[tuple[str, str]]:
+def loan_chips(loan: Loan, today: date) -> list[tuple[str, str]]:
+    """A loan's status chips: the Counter's cards and its loan, and a loan's page in History and Admin.
+    An active loan past its 1-year date that isn't forfeited yet has a red one (11 Dec 2026): in
+    Active's place, or beside the others (from the day after "Forfeits after …", spec 10.5)."""
     special = []
     if loan.special_rate and loan.status is Status.ACTIVE:
         special = [(s.CHIP_SPECIAL.format(rate=calc.format_rate(loan.current_rate)), "renew")]
+    past = [(s.CHIP_PAST_YEAR, "danger")] if past_year(loan, today) else []
     if loan.reported_lost:
-        return [(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number), "danger"), *special]
+        return [(s.CHIP_REPORTED_LOST.format(number=loan.lost_case_number), "danger"), *past, *special]
     if loan.status is Status.DONE:
         return [(s.CHIP_DONE_NO_RECEIPT if loan.redeemed_without_receipt else s.CHIP_DONE, "done")]
     if loan.status is Status.FORFEITED:
         return [(s.CHIP_FORFEITED, "danger")]
     if loan.count_number is not None:
-        return [(s.CHIP_WAITING_COUNT.format(n=loan.count_number), "warning"), *special]
+        return [(s.CHIP_WAITING_COUNT.format(n=loan.count_number), "warning"), *past, *special]
     if loan.has_open_job:
-        return [(s.CHIP_WITH_BOSS, "warning"), *special]
-    return [(s.CHIP_ACTIVE, "active"), *special]
+        return [(s.CHIP_WITH_BOSS, "warning"), *past, *special]
+    return [*(past or [(s.CHIP_ACTIVE, "active")]), *special]
+
+
+def past_year(loan: Loan, today: date) -> bool:
+    """An active loan past its 1-year date ("Forfeits after …"): it may be forfeited (spec 10.5)."""
+    return loan.status is Status.ACTIVE and calc.can_forfeit(loan.forfeit_from_date, today)
 
 
 def bold(text: str) -> str:
@@ -298,8 +307,13 @@ class JobCard(QFrame):
         number = label(str(job.job_number), "num")
         number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top.addWidget(number)
-        name = s.NAME_AND_BOX.format(name=job.customer_name, code=s.item_label(job))
-        top.addWidget(label(name, "jobName", wrap=True), 1)
+        # The name, then the item on a line of its own (11 Dec 2026: in one wrapped label, its
+        # Burmese item type took a whole Noto Sans Myanmar line, too tall for the strip at 690).
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        names.addWidget(label(job.customer_name, "jobName", wrap=True))
+        names.addWidget(label(s.item_label(job), "jobName"))
+        top.addLayout(names, 1)
         self.given_back_button = button(s.GIVEN_BACK, icon="check")
         top.addWidget(self.given_back_button)
         layout.addLayout(top)
@@ -605,6 +619,10 @@ class JobStrip(QWidget):
     def set_compact(self, compact: bool) -> None:
         if compact != self.compact:
             self.compact = compact
+            # A short window: less room around the cards, as the Counter's cards have (11 Dec 2026:
+            # an Add money card asking the boss, with its item type in Burmese, didn't fit at 690).
+            self.panel.layout().setContentsMargins(24, 10 if compact else 16, 24, 10 if compact else 16)
+            self.panel.layout().setSpacing(8 if compact else 12)
             self._show_mode()
 
     def expand(self) -> None:
@@ -698,7 +716,7 @@ class JobStrip(QWidget):
 
     def _cancelled(self, job: WriteJob, cancelled: CancelledAddMoney) -> None:
         """The boss cancelled an Add money: its card says so (and to give the interest back) until OK."""
-        text = s.CANCELLED_ADD.format(name=cancelled.customer_name, code=s.item_label(cancelled))
+        text = s.CANCELLED_ADD.format(name=cancelled.customer_name, code=s.item_label_en(cancelled))
         if cancelled.interest:
             text += " " + s.CANCELLED_ADD_INTEREST.format(interest=ks(cancelled.interest), name=cancelled.customer_name)
         self.results[job.id] = (job, text)
@@ -1027,7 +1045,7 @@ class CounterScreen(QWidget):
         padding = 14 if compact else 24
         for card in (self.find_card, self.pick_card):
             card.body.setContentsMargins(24, padding, 24, padding)
-        self.find_card.body.setSpacing(10 if compact else 14)
+        self.find_card.body.setSpacing(7 if compact else 14)  # 7, not 10: room for its title in Burmese (11 Dec 2026)
         self.pick_card.body.setSpacing(8 if compact else 14)
         self.cards_layout.setSpacing(6 if compact else 10)
 
@@ -1153,7 +1171,7 @@ class CounterScreen(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(label(loan.customer_name, "cardName", wrap=True), 1)
-        chips = loan_chips(loan)
+        chips = loan_chips(loan, self.store.today())
         roomy = len(chips) == 1 and loan.count_number is None  # otherwise they get a row of their own
         for text, kind in chips if roomy else ():
             top.addWidget(Chip(text, kind), 0, Qt.AlignmentFlag.AlignTop)
@@ -1502,7 +1520,7 @@ class CounterScreen(QWidget):
         self.sum_description.setText(loan.description)
         clear_layout(self.sum_chips)
         self.sum_chips.addStretch()
-        for text, kind in loan_chips(loan):
+        for text, kind in loan_chips(loan, self.store.today()):
             self.sum_chips.addWidget(Chip(text, kind, "medium"), 0, Qt.AlignmentFlag.AlignTop)
         closed_on = self._closed_on() if loan.status is not Status.ACTIVE else None
         if loan.status is Status.ACTIVE:
@@ -2067,8 +2085,7 @@ class CounterScreen(QWidget):
 
     def _past_year(self) -> bool:
         """An active loan past its 1-year date ("Forfeits after …"): it may be forfeited (spec 10.5)."""
-        loan = self.loan
-        return loan is not None and loan.status is Status.ACTIVE and calc.can_forfeit(loan.forfeit_from_date, self.store.today())
+        return self.loan is not None and past_year(self.loan, self.store.today())
 
     def _past_year_blocked(self) -> bool:
         """Collect and Send to count wait for the boss, for this loan and this payment only."""

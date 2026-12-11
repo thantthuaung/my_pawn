@@ -49,7 +49,10 @@ from pawnshop.ui.widgets import (
     tabular,
 )
 
-KINDS = ((TxType.REDEEM, s.MODE_REDEEM), (TxType.RENEW, s.MODE_RENEW), (TxType.PARTIAL, s.MODE_PARTIAL))
+
+def kinds() -> list[tuple[TxType, str]]:
+    """The kinds of payment on the sheet, named as the Counter names them (read when shown: Words, 11 Dec 2026)."""
+    return [(TxType.REDEEM, s.MODE_REDEEM), (TxType.RENEW, s.MODE_RENEW), (TxType.PARTIAL, s.MODE_PARTIAL)]
 
 
 def short_day(day: date) -> str:
@@ -139,7 +142,7 @@ class PaperPage(QWidget):
         self.loan_text.hide()
         self.form.body.addWidget(self.loan_text)
         self.kind = ButtonRow("segment")
-        self.kind.set_options(KINDS, None)  # as written on the sheet: chosen every time
+        self.kind.set_options(kinds(), None)  # as written on the sheet: chosen every time
         self.form.body.addLayout(field(s.PAPER_KIND_CAPTION, self.kind))
         self.months_input = QLineEdit()
         self.months_input.setMaximumWidth(160)
@@ -339,7 +342,7 @@ class PaperPage(QWidget):
             box.clear()
         self.paid_off_input.clear()
         self.written_input.clear()
-        self.kind.set_options(KINDS, None)
+        self.kind.set_options(kinds(), None)
         self.months_row.hide()
         self.paid_off_row.hide()
         self.loan_text.hide()
@@ -377,8 +380,8 @@ class PaperPage(QWidget):
                                                    status=s.STATUS_NAMES[loan.status]))
         self.loan_text.show()
         if loan.status is not Status.ACTIVE:
-            self._say(self.error, s.PAPER_NOT_ACTIVE.format(code=loan.item_code,
-                                                              status=s.STATUS_NAMES[loan.status]), "danger")
+            self._say(self.error, s.PAPER_NOT_ACTIVE.format(code=loan.item_code,  # a sentence: English
+                                                              status=s.ENGLISH.STATUS_NAMES[loan.status]), "danger")
 
     def _kind_chosen(self, kind: object) -> None:
         self.months_row.setVisible(kind == TxType.RENEW)
@@ -456,7 +459,7 @@ class PaperPage(QWidget):
         t = result.transaction
         self._clear_payment()
         self._say(self.result, s.PAPER_SAVED.format(
-            code=s.item_label(t.snapshot), kind=s.TYPE_NAMES[t.type], total=calc.format_ks(t.total_paid or 0),
+            code=s.item_label_en(t.snapshot), kind=s.ENGLISH.TYPE_NAMES[t.type], total=calc.format_ks(t.total_paid or 0),
             date=calc.format_date(t.business_date)), "success")
         self._show_day()
         self.item_input.setFocus()
@@ -506,7 +509,7 @@ class PaperPage(QWidget):
                 principal_paid=self.paid_off_input.value() if kind == TxType.PARTIAL else None))
         except RepoError:
             total = "–"
-        action = s.ACTION_PAPER_RETRY.format(code=loan.item_code, kind=s.TYPE_NAMES[kind], date=short_day(self.day),
+        action = s.ACTION_PAPER_RETRY.format(code=loan.item_code, kind=s.ENGLISH.TYPE_NAMES[kind], date=short_day(self.day),
                                              typed=calc.format_ks(self.written_input.value() or 0), total=total, n=tries)
         how = self.retry_boss.check(action, loan.id, s.ACTION_PAPER_RETRY_SHOWN.format(code=loan.item_code, n=tries))
         if how == OK:

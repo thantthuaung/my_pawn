@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from pawnshop import backup, closing
 from pawnshop.repo import (
     APP_SIZE,
+    WORDS,
     BOSS_SCREEN_ON,
     CUSTOMER_SCREEN_ON,
     ActionResult,
@@ -261,6 +262,10 @@ class Store(QObject):
     def set_app_size(self, choice: str) -> None:
         """Admin: how large the main window is drawn, from the next start (ui/app_size.py)."""
         self.repo.remember(APP_SIZE, choice)
+
+    def set_words(self, choice: str) -> None:
+        """Admin: the shop's Burmese words or English everywhere, from the next start (strings.use_words)."""
+        self.repo.remember(WORDS, choice)
 
     def set_go_live_date(self, day: date, reason: str) -> bool:
         """Admin: the first day in the app (spec 10.6). The Counter, Night entry and Reports use it."""

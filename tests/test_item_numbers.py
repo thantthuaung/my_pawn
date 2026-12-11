@@ -373,12 +373,12 @@ def test_the_table_view_shows_the_type_with_the_code_but_has_no_type_filter(shop
     view = history.records
     shop.settle()
     assert s.ITEM_TYPE not in visible_texts(view) and not hasattr(view, "item_types")
-    assert not any(text.startswith(("Normal (", "Small box (", "Package (")) for text in visible_texts(view))
-    assert [view.model.cells[row][1] for row in range(2)] == ["W-2 · Small box", "W-1 · Normal"]
+    assert not any(text.startswith(("ပုံမှန် (", "ဘူး (", "ထုပ် (")) for text in visible_texts(view))
+    assert [view.model.cells[row][1] for row in range(2)] == ["W-2 · ဘူး", "W-1 · ပုံမှန်"]  # on screen: Burmese
     assert view.total() == 2 and view.filters().item_type is None
     assert [b.text() for b in view.choices.buttons.values()][:2] == ["All (2)", "Active (2)"]
     view.lists.buttons[RecordList.PAYMENTS].click()
-    assert {view.model.cells[row][3] for row in range(2)} == {"W-2 · Small box", "W-1 · Normal"}
+    assert {view.model.cells[row][3] for row in range(2)} == {"W-2 · ဘူး", "W-1 · ပုံမှန်"}
 
 
 # ------------------------------------------------------------ everywhere the code appears
@@ -388,25 +388,25 @@ def test_the_counter_shows_the_type_with_the_big_code(shop):
     loan = shop.repo.add_loans([line("W-1", day=date(2026, 9, 10), amount=455_000, item_type=ItemType.SMALL_BOX)])[0]
     shop.find(loan)
     shop.collect()
-    assert shop.counter.result_big.text() == "W-1 · Small box"
+    assert shop.counter.result_big.text() == "W-1 · ဘူး"
 
 
 def test_the_boss_screen_and_the_counter_strip_show_the_type(shop):
     [loan] = shop.repo.add_loans([line("W-1", day=date(2026, 9, 10), amount=455_000, item_type=ItemType.PACKAGE)])
     shop.store.renew(loan.id, months_paid=1, expected_total=shop.repo.quote_renew(loan, TODAY, 1).total)
     shop.settle()
-    assert "W-1 · Package" in visible_texts(shop.boss)
+    assert "W-1 · ထုပ်" in visible_texts(shop.boss)
     strip = shop.counter.strip
     strip.expand()
     shop.settle()
-    assert "Daw Su Su · W-1 · Package" in visible_texts(strip)
+    assert "Daw Su Su" in visible_texts(strip) and "W-1 · ထုပ်" in visible_texts(strip)  # on two lines (11 Dec 2026)
 
 
 def test_the_diary_shows_the_type(shop):
     shop.repo.add_loans([line("W-1", item_type=ItemType.SMALL_BOX)])
     history = shop.open_tab(4)
     shop.settle()
-    assert any("W-1 · Small box" in text for text in visible_texts(history.table))
+    assert any("W-1 · ဘူး" in text for text in visible_texts(history.table))
 
 
 def test_reports_and_excel_show_the_type(shop, tmp_path):
@@ -417,7 +417,7 @@ def test_reports_and_excel_show_the_type(shop, tmp_path):
     reports.ask_password_box.setText(PASSWORD)
     reports.ask_yes_button.click()
     shop.settle()
-    assert "W-1 · Small box" in visible_texts(reports.table)
+    assert "W-1 · ဘူး" in visible_texts(reports.table)  # Excel: English, below
     path = tmp_path / "report.xlsx"
     export.write_report(path, day_report(shop.repo, TODAY, TODAY), shop.repo.all_loans(), sample=False, now=datetime(2026, 10, 21, 21, 0))
     book = load_workbook(path)

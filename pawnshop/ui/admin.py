@@ -46,6 +46,7 @@ from pawnshop.repo import (
     PAST_FORFEIT_PAYMENT,
     PHONE_LOG,
     SUMMARY_LOG,
+    WORDS_BURMESE,
     AuditEntry,
     ItemCodeInUse,
     ItemNumberNotGiven,
@@ -175,7 +176,7 @@ def log_value(what: str, value: str | None) -> str:
 
 def log_cells(entry: AuditEntry) -> list[Text]:
     if entry.loan_id is not None:
-        loan = s.loan_label(s.item_label(entry), entry.customer_name)
+        loan = s.loan_label(s.item_label_en(entry), entry.customer_name)  # the change log stays English
     elif entry.what in RATE_FIELDS | AMOUNT_FIELDS:
         loan = s.LOG_ALL_NEW_LOANS
     else:
@@ -308,7 +309,7 @@ class LoanSearch(QWidget):
         )
         texts.addWidget(tabular(label(detail, "itemDetail", wrap=True)))
         layout.addLayout(texts, 1)
-        for text, kind in loan_chips(loan):
+        for text, kind in loan_chips(loan, self.store.today()):
             layout.addWidget(Chip(text, kind), 0, Qt.AlignmentFlag.AlignVCenter)
         card.clicked.connect(lambda loan_id=loan.id: self.pick(self.store.repo.get_loan(loan_id)))
         return card
@@ -361,7 +362,7 @@ class EditSection(QWidget):
         self.type_row = ButtonRow("segment")
         self.type_row.set_options([(kind, s.ITEM_TYPE_NAMES[kind]) for kind in ItemType], ItemType.NORMAL)
         self.status_row = ButtonRow("segment")
-        self.status_row.set_options([(st, s.XL_STATUS[st]) for st in Status], Status.ACTIVE)
+        self.status_row.set_options([(st, s.STATUS_NAMES[st]) for st in Status], Status.ACTIVE)  # on screen: Burmese Forfeited
         self.pawn_date_input = DateInput(None, today=self.store.today)
         self.original_input = MoneyInput()
         self.original_box = SuffixField(self.original_input, s.KS)
@@ -1465,14 +1466,32 @@ class ScreensSection(QWidget):
         self.size_now = message("", "info")
         size.addWidget(self.size_now)
         card.body.addLayout(size)
+        # Words (11 Dec 2026): the shop's Burmese words, or English everywhere, from the next start
+        self.words_row = ButtonRow("month")
+        self.words_row.set_options(list(s.WORDS_NAMES.items()), WORDS_BURMESE)
+        words = field(s.WORDS_FIELD, self.words_row)
+        words.addWidget(label(s.WORDS_HINT, "secondary", wrap=True))
+        self.words_now = message("", "info")
+        words.addWidget(self.words_now)
+        card.body.addLayout(words)
         layout.addWidget(card)
         self.boss_row.changed.connect(lambda key: self._picked(key, self.customer_row.current(), True))
         self.customer_row.changed.connect(lambda key: self._picked(self.boss_row.current(), key, False))
         self.size_row.changed.connect(self._size_picked)
+        self.words_row.changed.connect(self._words_picked)
 
     def _size_picked(self, choice: str) -> None:
         self.store.set_app_size(choice)
         self._show_size()
+
+    def _words_picked(self, choice: str) -> None:
+        self.store.set_words(choice)
+        self._show_words()
+
+    def _show_words(self) -> None:
+        saved = self.store.repo.words()
+        self.words_row.set_current(saved)
+        set_message(self.words_now, s.words_now(s.words_shown, saved), "info")
 
     def _show_size(self) -> None:
         saved, now = self.store.repo.app_size(), app_size.in_use
@@ -1481,6 +1500,7 @@ class ScreensSection(QWidget):
 
     def refresh(self) -> None:
         self._show_size()
+        self._show_words()
         others = screens.other_screens()
         self.note.setText(s.SCREENS_ONE if not others else s.SCREENS_TWO if len(others) == 1 else "")
         self.note.setVisible(len(others) < 2)

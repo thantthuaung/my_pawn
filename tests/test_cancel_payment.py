@@ -188,7 +188,7 @@ def test_reports_history_and_excel_keep_it_crossed_out_and_in_no_total(shop, tmp
     shop.settle()
     rows = screen.table.rows
     struck = [cell_texts(c) for c in rows[0].cells]
-    assert struck[0] == ["Redeem", "Cancelled"] and struck[1] == ["Daw Nu", "Cancelled at 10:00 AM · Wrong receipt"]
+    assert struck[0] == ["ရွေး", "Cancelled"] and struck[1] == ["Daw Nu", "Cancelled at 10:00 AM · Wrong receipt"]
     assert all(getattr(c, "role", "cellStruck") in ("cellStruck", "cellNone", "cellDots")
                for c in rows[0].cells[2:] if hasattr(c, "role"))
     assert cell_texts(rows[-1].cells[-1]) == [f"{right.transaction.total_paid:,}"]  # the totals row: the one that stands
@@ -200,7 +200,7 @@ def test_reports_history_and_excel_keep_it_crossed_out_and_in_no_total(shop, tmp
     from pawnshop.ui.history import HistoryScreen
 
     row = HistoryScreen._row(redeemed, "10:00 AM", TODAY)
-    assert cell_texts(row.cells[1]) == ["Redeem", "Cancelled"]
+    assert cell_texts(row.cells[1]) == ["ရွေး", "Cancelled"]
     assert cell_texts(row.cells[3])[-1] == "Cancelled at 10:00 AM · Wrong receipt"
     assert row.cells[4].role == "cellStruck"
     # Excel: crossed out, and when and why under it

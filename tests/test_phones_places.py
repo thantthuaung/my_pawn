@@ -236,7 +236,7 @@ def test_the_change_log_names_the_loan_of_a_request_about_it(shop, phone):
     assert [entry.old_value for entry in rows] == ["approved", "check_failed", "wrong_password"]
     for entry in rows:
         assert entry.loan_id == loan.id
-        assert log_cells(entry)[1].text == s.loan_label(s.item_label(entry), "Daw Aye Aye")
+        assert log_cells(entry)[1].text == s.loan_label(s.item_label_en(entry), "Daw Aye Aye")  # the change log: English
     assert "B-21" in log_cells(rows[0])[1].text
 
 

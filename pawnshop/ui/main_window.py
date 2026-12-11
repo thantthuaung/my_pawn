@@ -75,6 +75,9 @@ class TabBar(QTabBar):
     def tabLayoutChange(self) -> None:
         super().tabLayoutChange()
         self._place_badge()
+        # The chosen tab's letters are bolder, so the row's width changes with the choice (in
+        # Burmese by 2 px): the header must hear of it, or Qt shows its scroll arrows (11 Dec 2026).
+        self.updateGeometry()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

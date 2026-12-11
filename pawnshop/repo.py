@@ -81,10 +81,13 @@ CUSTOMER_SCREEN_OPEN = "customer_screen_open"  # "1" while it is open, so it ope
 APP_SIZE = "app_size"  # how large the main window is drawn (spec 6.11): one of APP_SIZES
 APP_SIZE_FIT = "fit"
 APP_SIZES = (APP_SIZE_FIT, "100", "90", "80")  # Fit to screen (when not set), then whole percents
+WORDS = "words"  # Admin → Screens → Words (11 Dec 2026): the shop's Burmese words, or English everywhere
+WORDS_BURMESE, WORDS_ENGLISH = "burmese", "english"
+WORDS_CHOICES = (WORDS_BURMESE, WORDS_ENGLISH)  # Burmese when not set
 # About this computer, not Admin changes, so saved without a change-log row.
 REMEMBERED_SETTINGS = {
     "export_folder", "last_backup_at", "last_backup_file", BOSS_SCREEN_ON, CUSTOMER_SCREEN_ON, CUSTOMER_SCREEN_OPEN,
-    APP_SIZE,
+    APP_SIZE, WORDS,
 }
 # A restore brings back the records, but these stay as they were on this computer.
 KEPT_ON_RESTORE = ("password_hash", "password_salt", "backup_folder", SAMPLE_MARKER, *sorted(REMEMBERED_SETTINGS))
@@ -1132,6 +1135,11 @@ class Repo:
         value = self.get_setting(APP_SIZE)
         return value if value in APP_SIZES else APP_SIZE_FIT
 
+    def words(self) -> str:
+        """Admin → Screens → Words: Burmese when not set (or not readable)."""
+        value = self.get_setting(WORDS)
+        return value if value in WORDS_CHOICES else WORDS_BURMESE
+
     def _put_setting(self, key: str, value: str) -> None:
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES (?, ?)"
@@ -1160,6 +1168,8 @@ class Repo:
             raise InvalidInput(f"{key} cannot be set here")
         if key == APP_SIZE and value not in APP_SIZES:
             raise InvalidInput(f"the app size must be one of {', '.join(APP_SIZES)}")
+        if key == WORDS and value not in WORDS_CHOICES:
+            raise InvalidInput(f"the words must be one of {', '.join(WORDS_CHOICES)}")
         with transaction(self.conn):
             self._put_setting(key, value)
 

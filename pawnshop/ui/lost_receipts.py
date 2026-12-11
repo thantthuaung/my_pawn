@@ -434,8 +434,8 @@ class ToldForm:
         """Name and address are needed; remembered dates are real and not after today."""
         if not self.name_input.text().strip() or not self.address_input.text().strip():
             return s.NEEDS_NAME_ADDRESS
-        return _date_problem(self.date_input, s.TOLD_ORIGINAL_DATE, today) or _date_problem(
-            self.renew_date_input, s.TOLD_RENEW_DATE, today
+        return _date_problem(self.date_input, s.ENGLISH.TOLD_ORIGINAL_DATE, today) or _date_problem(
+            self.renew_date_input, s.ENGLISH.TOLD_RENEW_DATE, today  # inside an English sentence
         )
 
     def changed_signals(self) -> list:
@@ -644,7 +644,7 @@ class LostReceiptsScreen(QWidget):
         else:
             loan = self.store.repo.get_loan(loan_id)
             line = calc.paper_line(loan.pawn_date, loan.original_amount)
-            self.start_text.setText(s.START_FOR_LOAN.format(code=s.item_label(loan), line=line))
+            self.start_text.setText(s.START_FOR_LOAN.format(code=s.item_label_en(loan), line=line))
         self.phone_input.clear()
         self.come_back_input.set_value(self.store.today() + timedelta(days=COME_BACK_DAYS))
         self.start_error.hide()
@@ -1176,7 +1176,7 @@ class LostReceiptsScreen(QWidget):
         clear_layout(self.visits_layout)
         total = repo.get_transaction(case.transaction_id).total_paid if case.transaction_id else None
         for step in repo.lost_steps(case.id):
-            code = s.item_label(repo.get_loan(step.loan_id)) if step.loan_id else None
+            code = s.item_label_en(repo.get_loan(step.loan_id)) if step.loan_id else None  # in an English sentence
             text = s.step_text(step, case, code, total, s.IdNumber.HIDDEN)  # this tab has no password
             self.visits_layout.addWidget(_visit_item(s.stamp_day(step.at), text))
 
@@ -1339,7 +1339,7 @@ class LostReceiptsScreen(QWidget):
             set_message(self.found_error, s.FOUND_NEEDS_REASON, "danger")
             self.found_reason.setFocus()
             return
-        loan = s.item_label(self.store.repo.get_loan(self.case.loan_id)) if self.case.loan_id else "–"
+        loan = s.item_label_en(self.store.repo.get_loan(self.case.loan_id)) if self.case.loan_id else "–"  # Boss OK: English
         how = self.found_ok.check(s.ACTION_CANCEL_LOST.format(case=self.case.number, loan=loan, reason=reason),
                                   self.case.loan_id)
         if how == ASK:

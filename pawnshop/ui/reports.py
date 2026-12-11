@@ -621,7 +621,7 @@ class ReportsScreen(QWidget):
         if self.filter is None:
             self.payments_empty.setText(s.NO_PAYMENTS)
         else:
-            self.payments_empty.setText(s.NO_PAYMENTS_OF_TYPE.format(type=s.TYPE_NAMES[self.filter].lower()))
+            self.payments_empty.setText(s.NO_PAYMENTS_OF_TYPE.format(type=s.ENGLISH.TYPE_NAMES[self.filter].lower()))
         self.table.setVisible(bool(shown))
         self.payments_empty.setVisible(not shown)
 
@@ -654,7 +654,7 @@ class ReportsScreen(QWidget):
         if self.entry_filter is None:
             self.entries_empty.setText(s.NO_ENTRIES)
         else:
-            self.entries_empty.setText(s.NO_ENTRIES_OF_TYPE.format(type=s.ITEM_TYPE_NAMES[self.entry_filter].lower()))
+            self.entries_empty.setText(s.NO_ENTRIES_OF_TYPE.format(type=s.ENGLISH.ITEM_TYPE_NAMES[self.entry_filter].lower()))
         self.entry_table.setVisible(bool(shown))
         self.entries_empty.setVisible(not shown)
 

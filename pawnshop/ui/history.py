@@ -414,7 +414,7 @@ class HistoryScreen(QWidget):
             detail += s.HISTORY_LOAN_NOW.format(amount=calc.format_ks(loan.current_amount))
         self.loan_detail.setText(detail)
         clear_layout(self.loan_chips)
-        for text, kind in loan_chips(loan):
+        for text, kind in loan_chips(loan, self.store.today()):
             self.loan_chips.addWidget(Chip(text, kind, "medium"), 0, Qt.AlignmentFlag.AlignTop)
         self.loan_table.set_rows(
             [self._row(event, s.moment_text(event.at), None, opens_loan=False) for event in loan_events(self.store.repo, self.loan_id)]
