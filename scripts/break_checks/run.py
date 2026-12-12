@@ -40,18 +40,27 @@ def python() -> str:
 
 COULD_NOT_START = "(the tests could not start)"
 STOPPED = "(the run stopped before its summary)"
+LONGEST = 20 * 60  # seconds a run may take: the longest set needs a few minutes
+TOO_LONG = "(the run took over 20 minutes: it was stopped)"
 
 
 def run_tests(copy: Path, files: list[str], data: Path) -> tuple[int, list[str], str]:
     """pytest in the copy: (its exit code, the tests that failed, the end of what it printed).
     A break that stops the tests from even starting (an error as the app's code is read) fails
     them all: COULD_NOT_START stands for them. A run that ends without its summary (a crash) is
-    STOPPED: it counts as missed, as which tests failed isn't known."""
+    STOPPED: it counts as missed, as which tests failed isn't known. So does a run stopped after
+    LONGEST (TOO_LONG): a break that makes a test wait for ever (12 Dec 2026: a real "Save as"
+    box waited 15 hours, as the Mac's sleep doesn't count towards a time limit) is reported and
+    the next break goes on."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(HERE), PAWNSHOP_DATA_DIR=str(data))
-    done = subprocess.run(
-        [python(), "-m", "pytest", "-p", "exit_fast", "-p", "no:cacheprovider", "-q", "-rfE", *files],
-        cwd=copy, env=env, capture_output=True, text=True, timeout=3600,
-    )
+    try:
+        done = subprocess.run(
+            [python(), "-m", "pytest", "-p", "exit_fast", "-p", "no:cacheprovider", "-q", "-rfE", *files],
+            cwd=copy, env=env, capture_output=True, text=True, timeout=LONGEST,
+        )
+    except subprocess.TimeoutExpired as stopped:  # its output so far comes as bytes
+        out = stopped.stdout.decode("utf-8", "replace") if isinstance(stopped.stdout, bytes) else (stopped.stdout or "")
+        return 1, [TOO_LONG], out[-1200:]
     lines = done.stdout.splitlines()
     failed = [line.split("::")[1].split(" ")[0] for line in lines if line.startswith(("FAILED ", "ERROR ")) and "::" in line]
     if any("errors during collection" in line or line.startswith("ERROR collecting") for line in lines):
@@ -99,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             path.write_text(text.replace(old, new), encoding="utf-8")
             code, failed, out = run_tests(copy, checks.FILES, data)
-            caught = code != 0 and STOPPED not in failed and (
+            caught = code != 0 and STOPPED not in failed and TOO_LONG not in failed and (
                 COULD_NOT_START in failed or all(any(test.startswith(start) for test in failed) for start in expect))
             all_caught &= caught
             print(f"[{'caught' if caught else 'MISSED'}] {what}: {failed}" + ("" if caught else "\n" + out), flush=True)

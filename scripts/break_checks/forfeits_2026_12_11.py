@@ -12,5 +12,5 @@ BREAKS = [
     ("No eye on the forfeit lists", K, "[self.payments_eye, self.soon_card.eye, self.past_card.eye]", "[self.payments_eye]",
      ["test_the_forfeit_lists_show_only_after_the_boss", "test_a_loan_due_today_can_be_forfeited_tomorrow"]),
     ("No hidden line on the lists", K, "            card.hidden_row.setVisible(hidden)\n", "",
-     ["test_reports_hides_some_figures_until_the_boss_shows_them"]),
+     ["test_the_forfeit_lists_show_only_after_the_boss"]),  # it checks the line goes once shown
 ]

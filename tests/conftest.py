@@ -111,6 +111,36 @@ def nothing_fails_while_drawing():
         pytest.fail(f"{len(errors)} error(s) while drawing (the app leaves that part empty): {errors[0]}")
 
 
+@pytest.fixture(autouse=True)
+def no_real_dialogs(monkeypatch):
+    """A file dialog or message box that waits for an answer, opened in a test that didn't stand
+    in for it, fails that test at once instead of waiting for ever: off screen nobody can answer
+    it. A deliberate break made Reports' Export open the real "Save as" box, and the break check
+    waited 15 hours (12 Dec 2026). Here it answers Cancel / No, so the test goes on to its end
+    and fails there, naming the box. A test that means to open one replaces it itself, as before."""
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    opened = []
+
+    def stand_in(kind, answer):
+        def opens(*args, **kwargs):
+            title = args[1] if len(args) > 1 else kwargs.get("caption", kwargs.get("title", ""))
+            opened.append(f"{kind} '{title}'")
+            return answer
+        return staticmethod(opens)
+
+    for name, answer in (("getSaveFileName", ("", "")), ("getOpenFileName", ("", "")),
+                         ("getOpenFileNames", ([], "")), ("getExistingDirectory", "")):
+        monkeypatch.setattr(QFileDialog, name, stand_in(f"QFileDialog.{name}", answer))
+    for name in ("question", "warning", "critical", "information"):
+        answer = QMessageBox.StandardButton.No if name == "question" else QMessageBox.StandardButton.Ok
+        monkeypatch.setattr(QMessageBox, name, stand_in(f"QMessageBox.{name}", answer))
+    yield opened  # a test of this check empties it before it ends
+    if opened:
+        pytest.fail(f"a real {opened[0]} opened in this test: off screen nobody can answer it, so the "
+                    f"run would wait for ever. Stand in for it (monkeypatch) if the test means to open it.")
+
+
 @pytest.fixture
 def shop(tmp_path, qapp):
     from helpers import Shop

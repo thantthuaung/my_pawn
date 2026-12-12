@@ -452,6 +452,16 @@ def test_export_to_excel(shop, tmp_path, monkeypatch):
     assert load_workbook(saved).sheetnames == ["Counter report", "Entry report", "Forfeits", "All loans"]
 
 
+def test_a_real_save_box_in_a_test_is_answered_cancel_and_named_never_waited_for(shop, tmp_path, no_real_dialogs):
+    """tests/conftest.no_real_dialogs: a box nobody stood in for answers Cancel at once (here,
+    Export saves nothing) and the test fails naming it; this test empties the list first."""
+    reports = open_reports(shop)
+    export_with_password(reports)
+    assert no_real_dialogs == [f"QFileDialog.getSaveFileName '{s.EXPORT_TITLE}'"]
+    assert shop.repo.get_setting("export_folder") is None and not reports.notice.isVisible()
+    no_real_dialogs.clear()
+
+
 def test_the_export_folder_is_remembered_after_the_app_closes(shop, tmp_path, monkeypatch):
     folder = tmp_path / "usb"
     folder.mkdir()
