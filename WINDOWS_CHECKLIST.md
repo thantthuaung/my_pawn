@@ -453,6 +453,45 @@ menu isn't there, **search Settings** for the words in bold, and photograph what
   on; and the buzz only works on the shop Wi-Fi.
 - **No phone at hand:** **Type the password here instead** always works on the PC.
 
+## 7. Update with update_laptop.bat
+
+For each new zip, once the app is set up (steps 1 to 3). No admin rights needed; the
+internet only if the package list changed (the window says so).
+
+- [ ] With AnyDesk's file transfer, put three files in `D:\PawnShop`: the zip
+  (`shwe-tha-min-<commit>.zip`), `update_laptop.bat` and `go_back.bat`. An older zip there
+  can stay: the newest is used, and the window says which.
+- [ ] Plug the laptop in and keep it awake: the tests take about half an hour.
+- [ ] Close Pawn Shop, and any File Explorer or Command Prompt window open in
+  `D:\PawnShop\shwe-tha-min` or `D:\PawnShop\App`.
+- [ ] Double-click `D:\PawnShop\update_laptop.bat`. It checks first: the records setting
+  (`PAWNSHOP_DATA_DIR` = `D:\PawnShop\Data`), Pawn Shop closed (if not, it waits), the zip,
+  the `venv`, and room on D:. Then it says what it will do; press **Enter** to start.
+- [ ] What it does, saying how far it is all along (every 15 seconds during the tests):
+  - copies `D:\PawnShop\Data` to `D:\PawnShop\Backups\Data-before-update-<date-time>`
+    (`Data` itself is never changed);
+  - renames `shwe-tha-min` to `shwe-tha-min-old-<date-time>` and unpacks the zip into a
+    new `shwe-tha-min`, then moves the `venv` over;
+  - runs all the tests;
+  - builds the app, renames `App` to `App-old-<date-time>`, and puts the new app in `App`;
+  - makes the desktop icon **Pawn Shop (practice)** again (`PawnShop.exe --sample`);
+  - keeps Boss OK's file (`dist\Boss-OK-*.apk`) and adb (`tools\platform-tools`).
+
+  Nothing is deleted. An older `shwe-tha-min-old` stays as it is.
+- [ ] It ends with **DONE** and the checks to do by hand (from part 4, with the restart
+  check and the Burmese check). Do them.
+- [ ] **If it stops** (red **STOPPED**), it says why and what to do next. If a test fails,
+  nothing is built and `D:\PawnShop\App` is unchanged. Everything it did is in
+  `D:\PawnShop\Logs\update-<date-time>.txt`: send that file.
+- [ ] **To go back** to the app from before: close Pawn Shop and double-click
+  `D:\PawnShop\go_back.bat`. It shows what it will rename and asks first (type **Y**). It
+  puts the old `shwe-tha-min` and `App` back and leaves `Data` as it is. The new app
+  upgrades the records (database 21) the first time it opens them; the old app then says
+  "This database was made by a newer version of the app", and go_back.bat says how to
+  put the records' copy from before the update back too.
+- [ ] The old folders take room on D:. Move them to a USB drive only once the new app has
+  worked for a while.
+
 ## If something goes wrong
 
 - `'py' is not recognized`: run the Python installer again → **Modify**, and
