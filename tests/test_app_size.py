@@ -17,8 +17,9 @@ from PySide6.QtTest import QTest
 
 from helpers import PASSWORD, TODAY, add_app, cut_off, fully_visible
 from pawnshop import db, security
-from pawnshop.repo import APP_SIZE, KEPT_ON_RESTORE, InvalidInput, Repo
+from pawnshop.repo import APP_SIZE, APP_SIZES, KEPT_ON_RESTORE, InvalidInput, Repo
 from pawnshop.ui import app_size
+from pawnshop.ui import strings as s
 from pawnshop.ui.app_size import MIN_HEIGHT, MIN_WIDTH, fit_percent, percent_for, qt_environment, saved_choice
 from test_lost_receipts import new_case, with_loan
 from test_night_entry import type_large
@@ -137,6 +138,7 @@ def test_only_the_six_choices_are_kept(tmp_path):
         repo.remember(APP_SIZE, choice)
         assert repo.app_size() == choice
     conn.close()
+    assert list(s.APP_SIZE_NAMES) == list(APP_SIZES)  # a name for each size, nothing more (Admin offers APP_SIZES)
 
 
 def open_screens_section(shop):

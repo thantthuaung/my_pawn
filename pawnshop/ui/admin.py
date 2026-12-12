@@ -37,6 +37,7 @@ from pawnshop.repo import (
     ADD_MONEY_CANCELLED,
     PAYMENT_CANCELLED,
     APP_SIZE_FIT,
+    APP_SIZES,
     COPY_LOG,
     FETCH_LOG,
     LATE_ENTRY,
@@ -1551,7 +1552,7 @@ class ScreensSection(QWidget):
         card.body.addLayout(field(s.SCREENS_BOSS, self.boss_row))
         card.body.addLayout(field(s.SCREENS_CUSTOMER, self.customer_row))
         self.size_row = ButtonRow("month")
-        self.size_row.set_options(list(s.APP_SIZE_NAMES.items()), APP_SIZE_FIT)
+        self.size_row.set_options([(choice, s.APP_SIZE_NAMES[choice]) for choice in APP_SIZES], APP_SIZE_FIT)
         size = field(s.APP_SIZE_FIELD, self.size_row)
         size.addWidget(label(s.APP_SIZE_HINT.format(width=app_size.MIN_WIDTH, height=app_size.MIN_HEIGHT), "secondary", wrap=True))
         self.size_looks = label("", "secondary", wrap=True)  # what each size looks like on this screen

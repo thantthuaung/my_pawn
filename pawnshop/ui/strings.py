@@ -23,7 +23,7 @@ from pawnshop.calc import Interest, MonthsOwed, MonthsReason, RenewOption, Round
 from pawnshop.history import Event, EventKind
 from pawnshop.lost import Hit
 from pawnshop.repo import (
-    CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAYMENT_NOTE, PAPER_DAY, PAPER_MISMATCH, PAPER_PAYMENT, PAPER_RETRY, PHONE_LOG,
+    APP_SIZE_FIT, APP_SIZES, CLOSING_TIME, COPY_LOG, OPENING_TIME, FETCH_LOG, PAYMENT_NOTE, PAPER_DAY, PAPER_MISMATCH, PAPER_PAYMENT, PAPER_RETRY, PHONE_LOG,
     SUMMARY_LOG, WORDS_BURMESE, WORDS_ENGLISH, CaseStatus, ClosingFigures, PhoneCopy, CaseStep, ItemType, Loan, LostCase,
     LostStep, Snapshot, Status, Told, Transaction, TxType,
 )
@@ -2037,7 +2037,9 @@ def screen_label(number: int, name: str, width: int, height: int) -> str:
 
 
 APP_SIZE_FIELD = "App size"
-APP_SIZE_NAMES = {"fit": "Fit to screen", "100": "100%", "90": "90%", "80": "80%", "75": "75%", "67": "67%"}
+# The name on each of repo.APP_SIZES' buttons: Admin offers what APP_SIZES holds, in its order, so
+# the buttons and what the records accept are one list (a size taken off it goes from both).
+APP_SIZE_NAMES = {APP_SIZE_FIT: "Fit to screen", "100": "100%", "90": "90%", "80": "80%", "75": "75%", "67": "67%"}
 APP_SIZE_HINT = (
     "How large the main window's text and buttons are drawn. Fit to screen draws it smaller only when "
     "this screen has less room than the app needs ({width} × {height}), as on a laptop at 150%. "
@@ -2050,8 +2052,9 @@ def app_size_looks(own: int, fit: int) -> str:
     scale (Windows' 125%); `fit`: what Fit to screen gives here.
     Windows is at 125% on this screen. … 80%: looks like 100%. …"""
     lines = [f"Windows is at {own}% on this screen." if own != 100 else "Windows is at 100% on this screen."]
-    for choice, name in APP_SIZE_NAMES.items():
-        percent = fit if choice == "fit" else int(choice)
+    for choice in APP_SIZES:
+        name = APP_SIZE_NAMES[choice]
+        percent = fit if choice == APP_SIZE_FIT else int(choice)
         looks = round(own * percent / 100)
         if percent > fit:
             what = "too big for this screen: its right side and bottom are cut off."
@@ -2059,7 +2062,7 @@ def app_size_looks(own: int, fit: int) -> str:
             what = f"as big as Windows makes it ({own}%)." if own != 100 else "as big as Windows makes it."
         else:
             what = f"looks like {looks}%."
-        lines.append(f"{name} ({percent}% here): {what}" if choice == "fit" else f"{name}: {what}")
+        lines.append(f"{name} ({percent}% here): {what}" if choice == APP_SIZE_FIT else f"{name}: {what}")
     return "\n".join(lines)
 
 
