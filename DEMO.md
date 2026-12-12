@@ -47,8 +47,8 @@ password here instead** → `1234` always works if the phone is not at hand.
 - Say: "The app works out the interest and rounds it the shop's way. The receipt goes to the boss to write the new line."
 
 **4. Redeem, and Items to fetch (3:30–5:00).** Date *DAY*, amount `300,000` → ဒေါ်ခင်မာ (W-9) → **Redeem** →
-**Collect 309,000 Ks and release item** → **Yes, money collected**. The Counter shows the item number
-only now, once the money is collected. On the phone, **Items**: **W-9 · Normal**, green **Paid**.
+**Collect 309,000 Ks and release item** → **Yes, money collected**. The Counter says **Fetch the item**,
+with its number (shown since the loan was picked). On the phone, **Items**: **W-9 · Normal**, green **Paid**.
 - Say: "The item to fetch is on the boss's phone the moment it's paid."
 
 **5. The wrong loan, cancelled (5:00–6:30).** "She wanted her other loan." On the Counter, find W-9 again
@@ -60,10 +60,10 @@ and the loan is Active again. On the phone, **Items**: W-9 is red, "Cancelled ·
 
 **6. Send to count, and the Customer screen (6:30–8:00).** Date *DAY*, amount `1,500,000` → ကိုအောင်အောင်
 (W-11) → **Redeem** → **Send to count**. Open the **Customer screen** (header, people icon): the name and
-1,545,000 Ks. The **Money to count** card shows the customer and the amount, but no item number. On
+1,545,000 Ks. The **Money to count** card shows the customer, the item number and the amount. On
 the phone, **Items**: W-11 at once, amber **Counting**. Press **Counted ✓**: the phone's line turns
 green **Paid**. Close the Customer screen.
-- Say: "A second person counts the money while we serve the next customer. Staff don't fetch items, so the PC shows the item number only once the money is confirmed; the boss has it on his phone."
+- Say: "A second person counts the money while we serve the next customer. The item number is on the card, and on the boss's phone at once."
 
 **7. The Boss screen (8:00–8:45).** **Boss screen** (header, screen icon): every receipt waiting to be
 written. Back on the Counter, **Show** the receipts and press **Given back** on one.

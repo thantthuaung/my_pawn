@@ -380,7 +380,10 @@ def test_the_item_number_shows_as_soon_as_the_loan_is_picked(shop):
         shop.settle()
         assert c.item_band.isVisible() and fully_visible(shop.window, c.item_code), mode
         assert (c.item_caption.text(), c.item_code.text()) == ("Item", "W-1 · ဘူး"), mode
+        assert "appears" not in c.next_text.text(), mode  # no sentence says it comes later (12 Dec 2026)
     c.mode_control.buttons["redeem"].click()
+    shop.settle()
+    assert c.next_text.text() == "Take the receipt back. The loan is marked Done, then fetch the item."
     c.special_switch.click()  # the special rate: the boss's OK
     shop.settle()
     assert "W-1" in shop.phones.signin.asking().action  # his phone has it, as before
