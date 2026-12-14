@@ -112,6 +112,18 @@ venv\Scripts\python scripts\time_lists.py
     the bottom are cut off again; that is expected). Then choose **Fit to screen**.
   - With Windows at **125%** (Settings → System → Display → Scale), **80%** looks as
     Windows at 100%. Put Windows back as it was.
+- [ ] **One copy at a time** (14 Dec 2026), with the sample open from its practice icon:
+  - Double-click the **Pawn Shop (practice)** icon again: no second app opens, and the
+    open one comes to the front. Press it a third time: the same.
+  - Minimize the app to the taskbar, then double-click the icon: the app comes back,
+    filling the screen as before.
+  - Put another program in front of the app (File Explorer), then double-click the icon:
+    the app comes in front of it. If the taskbar only flashes instead, take a photo.
+  - Open the real app (`D:\PawnShop\App\PawnShop.exe` without `--sample`, from the
+    Command Prompt or the Run box) while the practice app is open: it says "Pawn Shop
+    (practice) is open. Close it first, then open Pawn Shop." Press OK: the practice app
+    comes to the front, and the real one doesn't open.
+  - After the restart check above (80% → Yes), the app opened again by itself, once.
 - [ ] **Burmese words** (11 Dec 2026): the first tab says **ကောင်တာ**, and on the
   Counter the four choices say ရွေး · တိုးရှင်း · ရင်းသွင်း · ထပ်ယူ. Find a loan pawned
   14 months ago: its card has the red **ရက်လွန်နေပါသည်။**. Nothing is cut off at the top
@@ -479,7 +491,7 @@ internet only if the package list changed (the window says so).
 
   Nothing is deleted. An older `shwe-tha-min-old` stays as it is.
 - [ ] It ends with **DONE** and the checks to do by hand (from part 4, with the restart
-  check and the Burmese check). Do them.
+  check, the Burmese check and one copy at a time). Do them.
 - [ ] **If it stops** (red **STOPPED**), it says why and what to do next. If a test fails,
   nothing is built and `D:\PawnShop\App` is unchanged. Everything it did is in
   `D:\PawnShop\Logs\update-<date-time>.txt`: send that file.

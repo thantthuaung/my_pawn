@@ -544,6 +544,8 @@ try {
     Say '  6. Reports: the two forfeit lists are hidden until the eye and the password 1234.'
     Say "  7. Boss OK on the boss's phone connects again (if a phone is set up)."
     Say "  8. Close the app with its X: a new file is in $(P $Data, 'backups')."
+    Say "  9. One copy at a time: with the app open (also minimized), double-click '$Shortcut' again:"
+    Say '     no second app, the open one comes to the front.'
     exit 0
 } catch {
     Stop-Update "something went wrong: $(Reason $_)" @("(at line $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim()))")

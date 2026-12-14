@@ -20,12 +20,12 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QProcess, Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QKeyEvent, QTextLayout
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
 
 from pawnshop import db, night_draft, paths
 from pawnshop import ui as ui_package
 from pawnshop.repo import WORDS, WORDS_BURMESE, Repo
-from pawnshop.ui import app_size, drawing, screens
+from pawnshop.ui import app_size, drawing, one_copy, screens
 from pawnshop.ui import strings as s
 from pawnshop.ui.boss_screen import BossScreen
 from pawnshop.ui.intro import Intro
@@ -335,24 +335,51 @@ def main(argv: list[str] | None = None) -> int:
         log.error("Started again with other records: %s, not %s. Nothing was opened.", db_path, args.records)
         QMessageBox.critical(None, s.ERROR_TITLE, s.RESTART_OTHER_RECORDS.format(found=db_path, wanted=args.records))
         return 1
-    # Admin's App size (spec 6.11): on a screen with too little room, the app is made again,
-    # drawing the main window smaller. Before anything else uses the app.
-    app = app_size.start(app, db_path, new_app)
-    apply_style(app)  # after the log, so a font that fails to load is written there
-    setup_keyboard(app)
+    # One copy at a time (14 Dec 2026): already open, that window comes to the front and this ends.
+    # Started again by itself (App size), it waits for the old copy to close instead.
+    held = one_copy.claim(db_path.parent, one_copy.PRACTICE if args.sample else one_copy.REAL,
+                          wait_ms=one_copy.RESTART_WAIT_MS if args.restarted else 0,
+                          tell=lambda text: tell(app, text))
+    if not isinstance(held, one_copy.Held):
+        return 1 if held == one_copy.NOT_ANSWERING else 0
+    try:
+        # Admin's App size (spec 6.11): on a screen with too little room, the app is made again,
+        # drawing the main window smaller. Before anything else uses the app.
+        app = app_size.start(app, db_path, new_app)
+        apply_style(app)  # after the log, so a font that fails to load is written there
+        setup_keyboard(app)
+        opened: list[Startup] = []
+        held.listen(lambda: front_window(opened))  # a second start brings this one forward
 
-    if args.sample and not db_path.exists():
-        QMessageBox.information(None, s.APP_TITLE, s.NO_SAMPLE_DATABASE)
-        return 1
-    if paths.is_overridden():
-        log.warning("%s is set: using %s, not the shop's data folder", paths.DATA_DIR_VARIABLE, paths.data_folder())
-    startup = Startup(db_path, args.sample, restarted=args.restarted, reopen=[w for w in args.reopen.split(",") if w])
-    code = app.exec()
-    if startup.conn is not None:
-        startup.conn.close()
+        if args.sample and not db_path.exists():
+            QMessageBox.information(None, s.APP_TITLE, s.NO_SAMPLE_DATABASE)
+            return 1
+        if paths.is_overridden():
+            log.warning("%s is set: using %s, not the shop's data folder", paths.DATA_DIR_VARIABLE, paths.data_folder())
+        startup = Startup(db_path, args.sample, restarted=args.restarted, reopen=[w for w in args.reopen.split(",") if w])
+        opened.append(startup)
+        code = app.exec()
+        if startup.conn is not None:
+            startup.conn.close()
+    finally:
+        held.release()  # before it starts itself again: the new copy takes the lock
     if startup.window is not None and startup.window.restart_note:
         start_again(argv, startup.window, db_path)
     return code
+
+
+def tell(app: QApplication, text: str) -> None:
+    """A second start's message (the other icon's app is open, or the open one isn't answering)."""
+    apply_style(app)
+    QMessageBox.information(None, s.APP_TITLE, text)
+
+
+def front_window(opened: list[Startup]) -> QWidget | None:
+    """The window a second start brings forward: the main window, or the intro's while it is still the only one."""
+    if not opened:
+        return None
+    startup = opened[0]
+    return startup.window if startup.window is not None else startup.intro.alone
 
 
 if __name__ == "__main__":

@@ -2074,6 +2074,15 @@ RESTART_OTHER_RECORDS = (
     "The app started again with other records ({found}), not the ones it had open ({wanted}). "
     "Nothing was opened. Open the app from the desktop icon."
 )
+
+# One copy at a time (14 Dec 2026): the desktop icons' names, as staff see them
+ICON_PRACTICE = "Pawn Shop (practice)"
+ICON_REAL = "Pawn Shop"
+OTHER_COPY_OPEN = "{open} is open. Close it first, then open {wanted}."
+ALREADY_OPEN_NOT_ANSWERING = (
+    "Pawn Shop is already open but isn't answering. Wait a minute; if it still doesn't answer, "
+    "end it in Task Manager or restart the laptop."
+)
 OPEN_COUNTER_LOAN = "Counter: {name}'s loan is open."
 OPEN_COUNTER_SEARCH = "Counter: a search is typed."
 OPEN_COUNTER_STRIP = "Counter: a receipt for the boss is being answered."
